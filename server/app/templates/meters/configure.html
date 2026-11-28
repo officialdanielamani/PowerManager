@@ -658,7 +658,7 @@
   });
   // ---- Tune: zero / tare per channel (docs/protocol.md §13); calibration is greyed out until it exists
   (function () {
-    var BASE = "{{ url_for('meters.calibration', pk=d.id) }}";
+    var BASE = "{{ url_for('meters.calibration_status', pk=d.id)[:-7] }}";   // .../calibration
     var LIM = {{ calib_limits|tojson }};
     var state = {{ {'channels': calib_view, 'online': calib_online, 'server_time': 0}|tojson }};
     var $ = function (id) { return document.getElementById(id); };

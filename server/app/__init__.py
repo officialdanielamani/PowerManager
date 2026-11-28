@@ -10,7 +10,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 from .config import Config
 from .extensions import csrf, db, limiter, login_manager, sock
 
-__version__ = "1.2.0"
+__version__ = "1.2.3"
 log = logging.getLogger("powermanager")
 
 
@@ -68,8 +68,6 @@ def create_app(overrides=None):
 
     with app.app_context():
         event.listen(db.engine, "connect", _sqlite_pragmas)
-        from . import migrations
-        migrations.run()  # upgrade tables created by an older version first
         db.create_all()
         _setup_token(app)
         if not app.config["TESTING"]:

@@ -360,7 +360,7 @@ Config `aux[i]`:
 - `sched`: up to 14 entries `{"on", "start", "end"}` (minutes of the local day) with either `"days"` (bit 0 = Monday
   … bit 6 = Sunday) or `"date": [year, month, day]` (year 0 = every year). First match wins.
 - `events` (event mode): **1 to 3 conditions, OR-ed**, each `{"src", "idx", "cmp", "value", "running" | "active"}`, and `ev_on` (bool): while **any** condition is true the relay is ON (`ev_on` true) or OFF; otherwise the opposite. Unknown conditions (sensor missing, no reading) count as false, but when nothing is true and one is unknown the last state is kept. Hysteresis is per condition. The older single `event` object (with its own `on`) is still accepted by the meter (= one condition, `ev_on` = its `on`); the server sends `events` / `ev_on`. More than 3 conditions, or event mode without a condition, is refused (`aux.event`).
-- condition `src`: `temp`, `hum`, `amp`, `watt`, `kwh`, `session`, and new `tamper`, `trip`, `volt`, `wifi`, `server`, and (from 1.1.0, §12) `reboot` = "Wait for Reboot": active during the countdown of a hardware profile change.
+- condition `src`: `temp`, `hum`, `amp`, `watt`, `kwh`, `session`, and new `tamper`, `trip`, `volt`, `wifi`, `server`, and (from 1.2.3, §12) `reboot` = "Wait for Reboot": active during the countdown of a hardware profile change.
   The new ones are on / off conditions: `"active": true|false` (`wifi` / `server` are active while the link is
   missing). `event.idx`: channel / sensor, `255` = all channels together (amp, watt), `254` = any channel (amp,
   watt, kwh, session, trip).
@@ -386,15 +386,15 @@ Config `aux[i]`:
 
 ## 11. Supported firmware
 
-The server works with meter firmware **1.2.0 or newer** (both sketches; weekly session resets and Schedule Next Session
+The server works with meter firmware **1.2.3 or newer** (both sketches; weekly session resets and Schedule Next Session
 of §3, the hardware profile of §12 ...). Older firmware is not supported: the
 meter's Configuration page and the Firmware page show that it must be updated. What a meter can do is taken from
 `hello.caps` (parts switched on in its `config.h`), not from its version number.
 
-## 12. Hardware profile (`hello.caps.hw_cfg`) — design, firmware / server 1.1.0
+## 12. Hardware profile (`hello.caps.hw_cfg`) — design, firmware / server 1.2.3
 
 Status: **implemented** on the server (`services/hwprofile.py`, `tools/sim_meter_mc.py`) and in the rbAmp firmware (`src/hwprofile.cpp`; PC-tested, not yet tried on real hardware). Only the rbAmp sketch (`PowerMeterRBAmp`) takes part; the PZEM
-sketch keeps its compile-time layout until a later version.
+sketch has one measured line and keeps its compile-time layout (its `config.h` is still reported in the `info` message and can be downloaded).
 
 What the wiring looks like (rbAmp modules, relay boards, which input / clamp / relay each channel uses) can be
 changed from the server without recompiling. The compiled tables of `config.h` (`RBAMP_BOARDS`, `RELAY_BOARDS`,
@@ -437,11 +437,11 @@ channel uses are AUX relays as before.
 
 > **rbAmp and I2C scans:** an rbAmp SCT-UI7 ACKs every address (tested alone on the bus at 50 / 20 / 100 kHz), so an ACK does not prove a part is there. `i2c_scan` therefore lists every ACKing address only up to 16; with more ACKs it lists only parts that **prove themselves with data an empty address cannot fake** (a read is not proof either: the rbAmp answers reads at empty addresses) and sets `res.flood = true`: a DS3231 (0x68) with a valid BCD date and time, an SHT sensor (0x40, 0x44-0x46) whose answer has a valid CRC (SHT20 temperature, SHT3x status, SHT4x serial), an I/O expander (0x20-0x27) that stores two test bytes written to register 0x04 (MCP23017 GPINTENA / XL9535 polarity, no effect on the relays; restored afterwards). A PCF8574 / PCF8574A relay board has no register to prove it and is not listed (a configured PCF8574 board is not touched). The rbAmp itself is confirmed by `PRODUCT_ID` (`res.rbamp`).
 
-> **config.h wins over a stored profile (1.1.0):** the meter stores a fingerprint of its compiled default (`hw_dh` in NVS) with every profile it keeps. When a changed `config.h` is flashed (e.g. a clamp 30 A -> 20 A) without erasing the flash, the stored profile no longer belongs to it: the meter drops it (and any trial) and runs `config.h`; its next hello has `hwp = {state: "default", ver: 0, reset: "config", profile}`. The server then forgets its wanted profile (does not send it again) and takes the reported profile as current. A stored profile without a fingerprint (no way to know which config.h it was made for) is dropped the same way: `config.h` always wins until the server sends a new profile. The same when the meter reports `state: default` without `reset` (first start, erased or newly flashed): it runs the tables of its `config.h`, the server forgets the profile it held and takes the reported one as current; it does not send the old profile again. A new profile applies only when the admin saves one on the Update Device I/O page.
+> **config.h wins over a stored profile (1.2.3):** the meter stores a fingerprint of its compiled default (`hw_dh` in NVS) with every profile it keeps. When a changed `config.h` is flashed (e.g. a clamp 30 A -> 20 A) without erasing the flash, the stored profile no longer belongs to it: the meter drops it (and any trial) and runs `config.h`; its next hello has `hwp = {state: "default", ver: 0, reset: "config", profile}`. The server then forgets its wanted profile (does not send it again) and takes the reported profile as current. A stored profile without a fingerprint (no way to know which config.h it was made for) is dropped the same way: `config.h` always wins until the server sends a new profile. The same when the meter reports `state: default` without `reset` (first start, erased or newly flashed): it runs the tables of its `config.h`, the server forgets the profile it held and takes the reported one as current; it does not send the old profile again. A new profile applies only when the admin saves one on the Update Device I/O page.
 
 > **Which clamp value is true:** the module itself. `i2c_scan` returns for every rbAmp `modules[].ct` = the clamp rating (A) the module reports it uses (read back from `APPLIED_CT`); the Update Device I/O page shows it next to every input (red when the profile says something else). After a **live** clamp change the meter sends a fresh hello (new `caps.ratings`) and the server also updates `caps.ratings` from the profile at once; the Configuration page's "clamp N A" comes from `caps.ratings`.
 
-> **Battery in the state (1.1.0):** `state.bat` = battery percentage (integer, only with `caps.battery`), re-sent when it moved by 2 % or more; the server uses it for the "battery below X %" notification.
+> **Battery in the state (1.2.3):** `state.bat` = battery percentage (integer, only with `caps.battery`), re-sent when it moved by 2 % or more; the server uses it for the "battery below X %" notification.
 
 ### 12.3 Commands (server → meter)
 
@@ -509,7 +509,7 @@ offline meter are queued like other commands, except that a newer `hw_profile` r
 
 - One profile per meter, stored as JSON on the device record, with `hw_ver` (wanted) and `hw_ack` (state last
   reported: `default` / `active` / `trial` / `pending` / `rolled_back`, reason). Column added in
-  `migrations.py`.
+  the model (no migration step: a fresh `instance/` folder after a model change).
 - Pages (admin, and a manager for their own meters): Firmware → **Update Device I/O** → select an online meter that
   has `caps.hw_cfg`. Sections: rbAmp boards, relay boards, channel table (clamp dropdown), with **[Scan Address]**,
   **[Update Clamp Model]** (live mode only) and **[Save & Apply]** (reboot mode, with the countdown and **Cancel**).
@@ -520,7 +520,7 @@ offline meter are queued like other commands, except that a newer `hw_profile` r
 - Meter configuration, history and notifications are unchanged; the new events (`hw_reboot_pending`,
   `hw_active`, `hw_rollback`) appear in the meter's event list and as *Meter status* notifications.
 
-## 13. Zero, Tare and Calibration (per channel, all meters) — design, firmware / server 1.1.0
+## 13. Zero, Tare and Calibration (per channel, all meters) — design, firmware / server 1.2.3
 
 Status: **Zero and Tare are implemented** (server, both firmwares, simulators; PC-tested, not yet tried on real hardware). **Calibration is designed here and held** (not implemented yet).
 Every value belongs to **one channel**: a single-channel meter has channel 0, on a multi-channel meter each channel has its own
@@ -562,7 +562,7 @@ The page shows the numbers and why a check failed; **Set zero / Set tare** is on
 The server keeps `Device.calib` = `{"<ch>": {"zero": {"a", "w", "at"}, "tare": {"a", "w", "at"}, "by": "<user>"}}` (`at` = epoch). It is
 sent in the config, per channel: `cfg.ch[i].zero = {"a": 0.012, "w": 1.6}` and `cfg.ch[i].tare = {"a": 0.4, "w": 85}` (absent or
 zeros = none), plus `cfg.tare_limits` (bool, default true) for **all** meters. Setting or clearing a value raises `cfg_ver`; the meter
-stores them with its config. The earlier single-channel `cfg.tare {a, w, limits}` is gone (firmware 1.1.0 and newer only).
+stores them with its config. The earlier single-channel `cfg.tare {a, w, limits}` is gone (firmware 1.2.3 and newer only).
 Changing the hardware profile keeps the values of channels that keep their number; channels that no longer exist lose theirs.
 
 ### 13.4 Zero on the meter
@@ -604,7 +604,7 @@ meter that has a tare on any channel.
 Calibration changes the values that sessions, kWh limits and costs are based on, so it is built after zero / tare have been proven
 on a real meter.
 
-## 14. Firmware update over the air (OTA) and USB flash — firmware / server 1.1.0
+## 14. Firmware update over the air (OTA) and USB flash — firmware / server 1.2.3
 
 Status: **implemented** (server + both sketches); tested with the PC tests and the simulated meter, **not yet on real hardware**. The first OTA-capable firmware has to be
 flashed over USB once; after that, updates go from the server. Transport for now: **HTTP(S) only** (the meter downloads the file).
@@ -668,10 +668,10 @@ end reason "restart"); nothing resumes by itself afterwards. The administrator i
 New notification type `reboot_pending` ("Meter restart pending (hardware change / firmware update)"), on by default for the users
 who get meter status: sent when a restart is announced and when it is done (or rolled back / failed):
 - hardware profile with `mode: reboot` (the 60 s delay of §12.4, event `hw_reboot_pending`): "Meter X restarts in 60 s: hardware change";
-- OTA: "Meter X is updated to 1.3.0 and restarts" then "updated" / "rolled back to 1.2.0" / "failed: reason".
+- OTA: "Meter X is updated to 1.3.0 and restarts" then "updated" / "rolled back to 1.2.3" / "failed: reason".
 The AUX source *reboot* (§12) also stays active for the OTA restart.
 
-### 14.6 Bulk update (planned, not now)
+### 14.6 Bulk update (not built)
 Select several meters of the **same type** and one firmware; the server sends them one after another (not in parallel; the next
 starts when the previous is confirmed or failed) and shows a table of results. The per-meter flow above stays the building block.
 
@@ -707,7 +707,7 @@ without the Arduino IDE.
 ### 14.7 Open points
 The USB way (14.8) needs HTTPS (reverse proxy) or `localhost`: to be tested behind the reverse proxy. `MAX_CONTENT_LENGTH` is 80 MB (a reverse proxy must allow uploads of that size, e.g. nginx `client_max_body_size 100m` with `proxy_request_buffering off` and a long `proxy_read_timeout`; Cloudflare caps a request at 100 MB; a failed big upload shows `ERR_HTTP2_PROTOCOL_ERROR` in the browser. Zip only the `.bin` files and `flash_args`: the form warns above 25 MB); the files live in the instance folder (`instance/firmware/<id>/`); a signature on the image (more than SHA-256) is a later option.
 
-## 15. Disabled channel (multi-channel meters) — firmware / server 1.1.0
+## 15. Disabled channel (multi-channel meters) — firmware / server 1.2.3
 
 An admin / manager can **disable a channel** (Configuration → Channels → *Disable*). This is not the same as a disabled meter (the meter keeps running, its other channels are not affected).
 - Config: `cfg.ch[i].dis` (bool, default false).

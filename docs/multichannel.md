@@ -138,7 +138,7 @@ rbAmp with N channels) keeps the same meter on the server. Both sides handle thi
 
 Example: PZEM AC → rbAmp 5 ch → PZEM DC → rbAmp 2 ch → PZEM AC leaves one live meter and four archives.
 
-## Changing the wiring from the server (planned, 1.1.0)
+## Changing the wiring from the server
 
 The rbAmp addresses, the relay boards and the channel table (input, clamp model, relay) can be edited on the
 server (Firmware → Update Device I/O) and sent to the meter; a clamp model change applies at once, everything

@@ -107,8 +107,7 @@ Switches: kWh exceeded · Voltage out of range · Session renewed · Max amp · 
 | Notifications (admin) | Telegram on/off + bot token (each user adds their own chat ID). The token is write-only like a password: after saving the field is empty with a `••••` placeholder; leave it empty to keep the saved token, or tick *Remove the saved token* |
 
 ### Firmware (admin, manager)
-**List of firmware** with one **Generate config.h** button; the list itself is empty for now (OTA updates are
-coming in a later version). A warning shows when some of your meters run firmware older than 1.2.0.
+**List of firmware** (uploaded zips of the Arduino IDE export) with **Add New Firmware**, **Generate config.h**, **Update Device I/O**, and [Flash] / [Info] / [Edit] per firmware (over the air, scheduled, or by USB from the browser: see *Firmware list, Flash (OTA) and USB flash* below). A warning shows when some of your meters run firmware older than 1.2.3.
 
 **Generate config.h** (own page, `/firmware/config`): choose the meter type, power sensor boards / channels, relay
 boards, temperature / humidity sensors, other parts (RTC, tamper, UPS input, battery) and defaults (WebSocket /
@@ -270,14 +269,14 @@ switch the measured relays; use an AUX relay event for that.
 The Configuration page is split into tabs: **General**, **Limits & protection**, **Channels** (single-channel
 meters: **Tare**), **AUX relays** (when the meter has them), **Data**, **Users** and **Connection**. One **Save**
 bar at the bottom saves every tab at once; Connection has its own *Send to meter* buttons. The page remembers the
-last tab, and a field the browser refuses opens its tab. A meter on firmware older than 1.2.0 shows a warning
+last tab, and a field the browser refuses opens its tab. A meter on firmware older than 1.2.3 shows a warning
 that it must be updated.
 
 
 ## Firmware → Update Device I/O (hardware profile of an rbAmp meter)
 
 Admin, and a manager for their own meters (a viewer gets 403). Reached from the Firmware page, next to **Generate
-config.h**. Needs a multi-channel meter with firmware 1.2.0 or newer (`caps.hw_cfg`).
+config.h**. Needs a multi-channel meter with firmware 1.2.3 or newer (`caps.hw_cfg`).
 Protocol, rollback and rules: [protocol.md §12](protocol.md).
 
 1. **Select meter**: the multi-channel meters the user manages.
@@ -301,13 +300,13 @@ Protocol, rollback and rules: [protocol.md §12](protocol.md).
 6. **Give an rbAmp module a new address** (after a scan): connect only that module, pick its current and a free address, **Set
    address**. Refused while a session runs or if the new address is used.
 
-**Generate config.h** has *Start from a meter* (any meter you manage, rbAmp or PZEM): the server asks the meter for its information in the background (the same as *Get meter info*; up to 5 s) and fills the **whole** form: the parts that are on (RTC, tamper, UPS, battery, DS18B20, SHT sensors, MQTT / WebSocket / mesh), the pins (I2C SDA / SCL, LED, ...), the defaults (read / send interval, LED brightness, hardware note) and, for an rbAmp meter, the boards, relay boards and channels it uses now (including changes sent from *Update Device I/O*). If the meter is offline or does not answer, the last information the server got is used (the message says when it was); with none, only the hardware profile / the form defaults are used. Meters on firmware older than 1.2.0 have no config.h data in their information. **Update Device I/O** has **[Download device config.h]**: the same data, made into the `config.h` file of the meter as it is now (a meter that never reported its information gives an error).
+**Generate config.h** has *Start from a meter* (any meter you manage, rbAmp or PZEM): the server asks the meter for its information in the background (the same as *Get meter info*; up to 5 s) and fills the **whole** form: the parts that are on (RTC, tamper, UPS, battery, DS18B20, SHT sensors, MQTT / WebSocket / mesh), the pins (I2C SDA / SCL, LED, ...), the defaults (read / send interval, LED brightness, hardware note) and, for an rbAmp meter, the boards, relay boards and channels it uses now (including changes sent from *Update Device I/O*). If the meter is offline or does not answer, the last information the server got is used (the message says when it was); with none, only the hardware profile / the form defaults are used. Meters on firmware older than 1.2.3 have no config.h data in their information. **Update Device I/O** has **[Download device config.h]**: the same data, made into the `config.h` file of the meter as it is now (a meter that never reported its information gives an error).
 `config.h` counts relay boards by position (A, B, C … in order), so a gap left by a removed board is closed in the generated file (the page says so).
 
 
 ## Configuration → Tune (all meters, per channel)
 
-Admin, and a manager for their own meters; the *Tune* tab of the configuration page (the old `/calibration` address redirects there). One block per channel: header `CHx – name · clamp rating · now A`, then the rows **Zero**, **Tare** and **Calibration** (not available yet). One block per channel on a multi-channel meter (each channel
+Admin, and a manager for their own meters; the *Tune* tab of the configuration page . One block per channel: header `CHx – name · clamp rating · now A`, then the rows **Zero**, **Tare** and **Calibration** (not available yet). One block per channel on a multi-channel meter (each channel
 has its own zero and tare); the specification is [protocol.md §13](protocol.md).
 
 - **Zero** (sensor offset with *no load*): disconnect the load, **[Check sensor]**, read the result, **[Set zero]**. The meter then subtracts

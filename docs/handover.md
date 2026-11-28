@@ -10,24 +10,23 @@ For whoever takes the project over. Read this first, then `architecture.md` and 
 - **Firmware** (`firmware/`): two Arduino sketches for the ESP32-S3.
   `PowerMeterPZEM` = one channel (PZEM-004T AC or PZEM-017 DC), `PowerMeterRBAmp` = 1–16 channels (rbAmp modules).
   The meter enforces every limit itself and keeps working offline; the server owns the configuration.
-- **Versions**: server 1.2.0 (`server/app/__init__.py`), firmware 1.2.0 (`FW_VERSION` in each `config.h`).
-  The server only supports firmware ≥ `MIN_FW` (`server/app/services/devconfig.py`).
+- **Versions**: server 1.2.3 (`server/app/__init__.py`), firmware 1.2.3 (`FW_VERSION` in each `config.h`).
+  The server only supports firmware ≥ `MIN_FW` (`server/app/services/devconfig.py`, now 1.2.3). The system is experimental: older
+  firmware, older databases and old message forms are not supported (see `CHANGELOG.md`).
 
 ## 2. What is verified, and what is not
 
 | Area | State |
 |---|---|
-| Server logic | Automated tests (`server/tests`, 166 tests) + simulated meters (`server/tools/sim_meter*.py`) |
-| Server UI | Checked by hand / with a headless browser during development; no automated browser tests in the repo |
-| Firmware build | Both sketches and the variants in `firmware/tools/build.sh` compile on Arduino-ESP32 3.3.5 |
-| AUX automation | PC test against the real `auxrelay.cpp` (`firmware/tools/auxrelay_test`) |
-| Hardware profile (rbAmp) | Server: tests (incl. the pages and their access rules), a headless-browser run of the page against the simulator + simulator (`sim_meter_mc.py`). Firmware: PC test of the real `hwprofile.cpp` (rules, JSON, live / restart / confirm / rollback / crash loop, `firmware/tools/hwprofile_test`); the rest of the firmware change was only syntax-checked on a PC, **the ESP32 build has to be run by CI / arduino-cli** |
-| MQTT link | PC test: the firmware's `mqttlink.cpp` + a real broker + the server bridge (`firmware/tools/mqttlink_test`) |
-| Basic metering, relays, sessions on real meters | Used on real hardware by the project owner during development (earlier firmware versions) |
-| **Not yet tried on real hardware** | OTA update (download over HTTP / HTTPS, rollback after an unconfirmed boot, `Update` into the spare slot, boot-slot switch), USB flash from the browser (esptool-js, Web Serial behind the reverse proxy), Zero & Tare (sensor check, zero on the meter, tare in the limits; rbAmp session tare accounting), I2C recovery (relay board re-init, stuck-bus freeing, rbAmp re-probe), hardware profile from the server (I2C scan, rbAmp address, live clamp change, restart + confirm + rollback), 16 MB partition table (boot after a full flash erase, NVS use), MQTT link (also through Cloudflare / TLS), backup Wi-Fi switching, UPS input, battery % event, AUX schedules by date and the newer event sources, changing Wi-Fi from the server, firmware 1.0.0 as a whole after the legacy clean-up |
+| Server logic | Automated tests (`server/tests`, about 200 tests) + simulated meters (`server/tools/sim_meter*.py`) |
+| Server UI | Headless-browser test (`make e2e`, `server/tools/e2e`): Update Device I/O, config.h generator, firmware list / OTA / USB tab / Schedule Firmware Update, days-of-the-week and Schedule Next Session panels; the rest by hand |
+| Firmware build | Both sketches and the variants in `firmware/tools/build.sh` compile on Arduino-ESP32 3.3.5. Without a board the PC checks are `firmware/tools/host_tests.sh` (stubs: syntax only for `net.cpp` snippets, `control.cpp`, `storage.cpp` ...) |
+| PC-tested firmware logic | AUX automation (`auxrelay_test`), hardware profile (`hwprofile_test`), sensor check + zero / tare maths (`sensorcheck_test`), I2C relay board recovery (`i2c_test`), OTA tag scanner + layout hash (`ota_test`), weekly reset times (`weekly_test.cpp`), MQTT link against a real broker (`mqttlink_test`) |
+| Used on real hardware | Basic metering, relays, sessions, the hardware profile from the server (scan, clamp change, relay boards, channels), the config.h generator following the meter, rbAmp ACK flood handling, Zero / Tare (project owner, bench meter with 2 x rbAmp UI7) |
+| **Implemented, not yet tried on real hardware** | OTA update (download over HTTP / HTTPS, rollback after an unconfirmed boot, boot-slot switch) and **Schedule Firmware Update**, USB flash from the browser (esptool-js, Web Serial behind the reverse proxy), Schedule Next Session carried out by the meter (also offline) and the days-of-the-week session reset, Reboot from the server, 16 MB partition table (boot after a full flash erase), MQTT link (also through Cloudflare / TLS), backup Wi-Fi switching, UPS input, battery % event, AUX schedules by date, changing Wi-Fi from the server, the rbAmp clamp model of inputs 4-7 (written through the channel window, see the rbAmp docs) on every module variant |
 | Mesh | Has its own manual test plan in `mesh.md` |
 
-Treat the "not yet tried" row as the first test list on a bench meter before a field roll-out.
+Treat the "implemented, not yet tried" row as the first test list on a bench meter before a field roll-out.
 
 ## 3. Working on it
 
@@ -70,8 +69,7 @@ locally). Expect to fix small things on the first run, e.g. the Arduino cache or
 `docker-compose.yml` builds the image locally; to use the published image instead, replace `build: .` with
 `image: ghcr.io/<owner>/powermanager:<version>`.
 
-Firmware is not released as binaries: each meter is compiled with its own `config.h`. OTA is not implemented
-(the Firmware page only has the generator).
+Firmware is not released as binaries: each meter is compiled with its own `config.h` (the Firmware page can generate it from a meter, `docs/server-ui.md`). The admin uploads the zip of the Arduino IDE export to the Firmware page; a meter is updated from there over the air (also scheduled) or by USB from the browser (`docs/protocol.md` §14).
 
 ## 5. Rules that keep the project consistent
 
@@ -90,8 +88,9 @@ Firmware is not released as binaries: each meter is compiled with its own `confi
 4. **Versions.** Bump `FW_VERSION` in both `config.h` files (and the copies) for any firmware change, and
    `__version__` in `server/app/__init__.py` for a server release. Raise `MIN_FW` only when the server really
    stops working with older firmware, and say so in `CHANGELOG.md`.
-5. **Database.** No migration framework: `server/app/migrations.py` adds columns in place at start-up. A new
-   column needs a line there, or existing installations break. The data lives in `server/instance/` (back it up).
+5. **Database.** No migration framework (the system is experimental): `db.create_all()` creates missing tables at
+   start-up but never alters one. A new column in a model needs a fresh `server/instance/` folder (or an `ALTER TABLE` by
+   hand on an installation you want to keep). The data lives in `server/instance/` (back it up).
 6. **One gunicorn worker.** Live meter connections are held in memory (`services/hub.py`), so the server must run
    with a single worker and many threads (`gunicorn.conf.py`).
 7. **Secrets.** Meter secrets, link keys, the Telegram token and the MQTT password are stored in the database;
@@ -125,10 +124,15 @@ Firmware is not released as binaries: each meter is compiled with its own `confi
 
 ## 8. Open items
 
-- Hardware verification of the list in section 2.
-- OTA firmware update (page placeholder only).
-- Idea discussed, not built: sending hardware settings (clamp model, channel table) from the server so they need
-  no recompile; enable flags would still be compile-time.
+Not built (everything else in `CHANGELOG.md` is implemented):
+
+- **Calibration** with known loads (Tune tab, greyed out; design in `protocol.md` §13.7).
+- **Bulk firmware update** of several meters one after another (`protocol.md` §14.6). One meter at a time, now or
+  scheduled, works.
+- **PZEM hardware profile:** only the rbAmp sketch takes wiring changes from the server; the PZEM sketch keeps its
+  compile-time layout (its `config.h` can still be downloaded from the server).
+- **Bulk Configuration** for multi-channel meters (they are configured one by one).
+- Hardware verification of the "implemented, not yet tried" row in section 2: use it as the first test list on a bench meter.
 - The repository has no `LICENSE` file; the owner should choose one before publishing more widely.
 - `docs/firmware.md` and `docs/architecture.md` describe the original single-channel design in the most detail;
-  later features are documented in `protocol.md` (sections 7–11), `multichannel.md` and `server-ui.md`.
+  later features are documented in `protocol.md`, `multichannel.md` and `server-ui.md`.

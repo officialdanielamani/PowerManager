@@ -1,14 +1,16 @@
 # Changelog
 
-Server and firmware are versioned separately; from 1.0.0 the server needs firmware 1.0.0 or newer.
+Server and firmware share the version number (1.2.3); the server needs firmware 1.2.3 or newer.
 
-## 1.2.0 (server and firmware)
+## 1.2.3 (server and firmware)
 
-- **Breaking, old support removed on both sides:** the server works with firmware **1.2.0 or newer** (`MIN_FW`); the meters read no
+Firmware and server 1.2.3 (everything below was developed as 1.1.0 / 1.2.0 and is released as 1.2.3).
+
+- **Clean-up:** `MIN_FW` is 1.2.3; the database upgrade module (`migrations.py`) and the old `/meters/<id>/calibration` address are gone (the system is experimental: a database of an older version needs a fresh `instance/` folder). Documentation brought up to date (`docs/handover.md`: what is built and what is not, OTA is implemented).
+- **Breaking, old support removed on both sides:** the server works with firmware **1.2.3 or newer** (`MIN_FW`); the meters read no
   older stored settings (config blobs rbAmp 106 / PZEM 8: they take the configuration from the server again). Removed: the
   single AUX `event` form (only `events` + `ev_on`), the `rdy` / `notify_disconnected_min` spellings, the `end` flag of the `quota`
-  event, the server-side execution of Schedule Next Session (the meter does it), the `caps.next` flag, database upgrades from
-  versions before 1.0.0 (a 1.0.0 database is still upgraded), the unused `tare_a` / `tare_w` columns and their migration. The system is experimental: a database from an older version may need a fresh `instance/` folder.
+  event, the server-side execution of Schedule Next Session (the meter does it), the `caps.next` flag, database upgrades (`migrations.py`), the unused `tare_a` / `tare_w` columns and their migration. The system is experimental: a database from an older version may need a fresh `instance/` folder.
 - **Zero / Tare sensor check:** readings below 0 (noise with no load) count as 0, and the allowed spread of the current depends on the clamp (0.1 A up to 30 A ...), so a no-load check of a 30 A clamp no longer fails as "not stable".
 - **Hardware settings:** no more "Hardware profile vN" in the pages and notifications. A meter that reports it runs its `config.h` (first start, erased or newly flashed) is no longer overridden by a profile the server held earlier; a new profile applies only when saved on *Update Device I/O*.
 - **Clamp stayed at the old value:** a stored profile without a config.h fingerprint is now dropped at boot (config.h wins) instead of being kept over a newly flashed `config.h`.

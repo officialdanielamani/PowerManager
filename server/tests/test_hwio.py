@@ -16,7 +16,7 @@ from .test_pairing import _code
 
 @pytest.fixture()
 def mc(app, admin):
-    r = admin.post("/api/v1/pair", json={"code": _code(admin), "device_id": "HWIO0001", "fw": "1.2.0", "proto": 1, "caps": CAPS})
+    r = admin.post("/api/v1/pair", json={"code": _code(admin), "device_id": "HWIO0001", "fw": "1.2.3", "proto": 1, "caps": CAPS})
     assert r.status_code == 200
     with app.app_context():  # (not kept open around the requests: flask-login would reuse the cached user)
         d = Device.query.filter_by(device_id="HWIO0001").one()
@@ -153,7 +153,7 @@ def test_generator_starts_from_the_meter(app, admin, mc):
 
 def test_no_profile_known_yet(app, admin):
     """Nothing known (offline, no info, no profile): the form keeps its defaults."""
-    assert admin.post("/api/v1/pair", json={"code": _code(admin), "device_id": "HWIO0003", "fw": "1.2.0", "proto": 1,
+    assert admin.post("/api/v1/pair", json={"code": _code(admin), "device_id": "HWIO0003", "fw": "1.2.3", "proto": 1,
                                             "caps": CAPS}).status_code == 200
     with app.app_context():
         pk = Device.query.filter_by(device_id="HWIO0003").one().id
@@ -176,7 +176,7 @@ def test_generator_follows_the_info_of_the_meter(app, admin, mc, monkeypatch):
     with app.app_context():
         d = db.session.get(Device, mc)
         d.hw_current = dict(NEW, ver=3)
-        d.last_info = {"fw": "1.2.0", "cfgh": CFGH}
+        d.last_info = {"fw": "1.2.3", "cfgh": CFGH}
         d.last_info_at = now()
         db.session.commit()
     j = admin.get(f"/firmware/config/from-meter/{mc}").get_json()
@@ -198,7 +198,7 @@ def test_generator_asks_the_online_meter(app, admin, mc, monkeypatch):
 
     def fake_issue(device, c, params, user=None):
         asked.append(c)
-        device.last_info = {"fw": "1.2.0", "cfgh": dict(CFGH, pin_sda=11)}
+        device.last_info = {"fw": "1.2.3", "cfgh": dict(CFGH, pin_sda=11)}
         device.last_info_at = (device.last_info_at or 0) + 1
         db.session.commit()
         return None, None
@@ -235,12 +235,12 @@ def test_generator_relay_boards_a_and_b(app, admin):
 
 def test_old_firmware_is_outdated(app):
     from app.services import devconfig
-    assert devconfig.MIN_FW == (1, 2, 0)
+    assert devconfig.MIN_FW == (1, 2, 3)
 
     class D:
         fw = "1.1.0"
     assert devconfig.fw_outdated(D)
-    D.fw = "1.2.0"
+    D.fw = "1.2.3"
     assert not devconfig.fw_outdated(D)
 
 

@@ -74,13 +74,6 @@ def pairing_status(code):
 
 # ------------------------------------------------------------------ zero & tare (docs/protocol.md §13)
 
-@bp.get("/<int:pk>/calibration")
-@staff_required
-def calibration(pk):
-    """Old address of the Zero & Tare page: it is the Tune tab of the configuration now."""
-    return redirect(url_for("meters.configure", pk=_device(pk).id) + "#tune")
-
-
 def _calib_limits():
     return {"min_readings": calib_svc.MIN_READINGS, "min_secs": calib_svc.MIN_SECS,
             "zero_max_a": calib_svc.ZERO_MAX_A, "zero_max_w": calib_svc.ZERO_MAX_W}

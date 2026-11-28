@@ -147,7 +147,7 @@ def download_config(pk):
     _fresh_info(d)
     opts, src = cfggen.from_meter(d)
     if not src["cfgh"]:
-        return jsonify(ok=False, errors=["The meter has not reported its config.h data yet (needs firmware 1.2.0 or newer and one Get meter info)."]), 409
+        return jsonify(ok=False, errors=["The meter has not reported its config.h data yet (needs firmware 1.2.3 or newer and one Get meter info)."]), 409
     text, errors, _notes = cfggen.generate(dict(opts, meter=src["meter"]))
     if text is None:
         return jsonify(ok=False, errors=errors), 409
