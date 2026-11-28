@@ -174,6 +174,7 @@ function check(ok, what) { console.log((ok ? 'ok    ' : 'FAIL  ') + what); if (!
   await page.waitForTimeout(1500);
   check(page.url().includes('/configure') && !page.url().match(/\/meters\/\d+$/), 'after saving the page stays on the configuration');
 
+  check(await page.locator('#btnCheckAll').count() === 1 && await page.locator('#checkAllModal').count() === 1, 'Tune has [Check all sensors] and its modal');
   // ---------------- Days of the week + Schedule Next Session of the whole meter (Shared mode)
   await page.goto(base + '/meters/' + pk + '/configure');
   const weekOk = await page.evaluate(() => {
@@ -214,6 +215,22 @@ function check(ok, what) { console.log((ok ? 'ok    ' : 'FAIL  ') + what); if (!
   await page.selectOption('#mSel', { index: 0 });
   await page.waitForSelector('#mBox');
   check((await page.textContent('#mBox')).includes('1.3.0'), 'the meter now reports 1.3.0');
+  // Schedule Firmware Update: the button waits for the confirmation, the modal takes a date, Pending Update lists it (Edit / Cancel)
+  check(await page.isDisabled('#schedBtn'), 'Schedule Firmware Update waits for the confirmation');
+  await page.check('#okBox');
+  check(await page.isEnabled('#schedBtn'), 'Schedule Firmware Update is available');
+  await page.click('#schedBtn');
+  await page.waitForSelector('#schedModal.show');
+  const sd = new Date(Date.now() + 26 * 3600 * 1000), pd = (n) => String(n).padStart(2, '0');
+  await page.fill('#schedDate', sd.getFullYear() + '-' + pd(sd.getMonth() + 1) + '-' + pd(sd.getDate()) + 'T' + pd(sd.getHours()) + ':' + pd(sd.getMinutes()));
+  await page.click('#schedOk');
+  await page.waitForSelector('#pendCount:not(.d-none)', { timeout: 10000 });
+  await page.click('[data-way=pending]');
+  await page.waitForSelector('#pendRows [data-cancel]');
+  check((await page.textContent('#pendRows')).includes('RB-Amp 16C Relay') && await page.locator('#pendRows [data-edit]').count() === 1, 'Pending Update lists the scheduled update with Edit and Cancel');
+  await page.click('#pendRows [data-cancel]');
+  await page.waitForSelector('#pendRows:has-text("No update is scheduled")');
+  check(true, 'a scheduled update can be cancelled');
   await page.click('[data-way=usb]');
   check(await page.locator('#usbConnect').count() + await page.locator('#usbNo:not(.d-none)').count() >= 1, 'USB tab: Connect button (or the reason why not)');
   await page.goto(base + '/firmware');

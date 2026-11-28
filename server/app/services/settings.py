@@ -111,6 +111,11 @@ def fmt_ts(ts, with_seconds=True):
     return dt.strftime("%Y-%m-%d %H:%M:%S" if with_seconds else "%Y-%m-%d %H:%M")
 
 
+def epoch_to_local_input(ts):
+    """epoch -> 'YYYY-MM-DDTHH:MM' in the display time zone (the value of a datetime-local input)."""
+    return datetime.fromtimestamp(int(ts), timezone.utc).astimezone(tz()).strftime("%Y-%m-%dT%H:%M")
+
+
 def local_to_epoch(text):
     """'YYYY-MM-DDTHH:MM' (display time zone) -> epoch seconds, or None."""
     try:

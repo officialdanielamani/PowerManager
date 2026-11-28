@@ -4,8 +4,8 @@ from flask import (Blueprint, abort, flash, jsonify, redirect, render_template, 
 from flask_login import current_user
 
 from ..extensions import db
-from ..models import Device, Firmware, OtaJob, now
-from ..services import access, firmware as fw_svc, hub
+from ..models import Device, Firmware, FirmwareSchedule, OtaJob, now
+from ..services import access, firmware as fw_svc, fwschedule, hub
 from .decorators import admin_required, staff_required
 
 bp = Blueprint("fw", __name__)
@@ -104,8 +104,10 @@ def delete():
         if fw.id in busy:
             flash(f"{fw.title} is being flashed and cannot be deleted now.", "warning")
             continue
+        fwschedule.cancel_for_firmware(fw.id)
         fw_svc.remove_files(fw.id)
         OtaJob.query.filter_by(firmware_fk=fw.id).update({"firmware_fk": None})  # the history keeps the title
+        FirmwareSchedule.query.filter_by(firmware_fk=fw.id).update({"firmware_fk": None})
         db.session.delete(fw)
         n += 1
     db.session.commit()
@@ -137,7 +139,7 @@ def flash_page(fid):
 def check(fid):
     fw = _fw(fid)
     d = access.device_for_manager(request.args.get("meter", type=int) or 0)
-    return jsonify(ok=True, **fw_svc.verdict(fw, d))
+    return jsonify(ok=True, **fw_svc.verdict(fw, d, scheduling=request.args.get("scheduling") == "1"))
 
 
 @bp.post("/firmware/<int:fid>/ota")
@@ -153,6 +155,58 @@ def start(fid):
     if err:
         return jsonify(ok=False, error=err), 409
     return jsonify(ok=True, job=fw_svc.job_view(job))
+
+
+# ---- Schedule Firmware Update
+@bp.post("/firmware/<int:fid>/schedule")
+@staff_required
+def schedule_create(fid):
+    fw = _fw(fid)
+    body = request.get_json(silent=True) or {}
+    d = access.device_for_manager(int(body.get("meter") or 0))
+    if not body.get("confirm"):
+        return jsonify(ok=False, errors=["Tick the box to confirm."]), 400
+    s, errors = fwschedule.create(fw, d, body, current_user)
+    if errors:
+        return jsonify(ok=False, errors=errors), 400
+    return jsonify(ok=True, schedule=fwschedule.view(s))
+
+
+def _schedule(sid):
+    s = db.session.get(FirmwareSchedule, sid)
+    if s is None:
+        abort(404)
+    access.device_for_manager(s.device_fk)
+    return s
+
+
+@bp.get("/firmware/schedules")
+@staff_required
+def schedule_list():
+    ids = [d.id for d in _meters()]
+    rows = (FirmwareSchedule.query.filter(FirmwareSchedule.device_fk.in_(ids)).order_by(FirmwareSchedule.run_at).all() if ids else [])
+    pending = [fwschedule.view(s) for s in rows if s.state == "pending"]
+    recent = [fwschedule.view(s) for s in sorted((s for s in rows if s.state != "pending"), key=lambda s: -s.updated_at)[:20]]
+    return jsonify(ok=True, pending=pending, recent=recent, server_time=now())
+
+
+@bp.post("/firmware/schedule/<int:sid>/edit")
+@staff_required
+def schedule_edit(sid):
+    s = _schedule(sid)
+    errors = fwschedule.edit(s, request.get_json(silent=True) or {}, current_user)
+    if errors:
+        return jsonify(ok=False, errors=errors), 400
+    return jsonify(ok=True, schedule=fwschedule.view(s))
+
+
+@bp.post("/firmware/schedule/<int:sid>/cancel")
+@staff_required
+def schedule_cancel(sid):
+    s = _schedule(sid)
+    if not fwschedule.cancel(s):
+        return jsonify(ok=False, errors=["This schedule is not pending any more."]), 409
+    return jsonify(ok=True)
 
 
 @bp.get("/firmware/job/<int:jid>")

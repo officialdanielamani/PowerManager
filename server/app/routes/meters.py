@@ -117,6 +117,18 @@ def calibration_apply(pk):
     return jsonify(ok=True, **vals)
 
 
+@bp.post("/<int:pk>/calibration/apply-all")
+@staff_required
+def calibration_apply_all(pk):
+    """[Set Zero] / [Set Tare] for every channel whose last check is good: X of N."""
+    device = _device(pk)
+    body = request.get_json(silent=True) or {}
+    done, total, results = calib_svc.apply_all(device, body.get("kind"), current_user)
+    if not total:
+        return jsonify(ok=False, errors=["Zero or Tare?"]), 400
+    return jsonify(ok=True, done=done, total=total, results=results)
+
+
 @bp.post("/<int:pk>/calibration/clear")
 @staff_required
 def calibration_clear(pk):

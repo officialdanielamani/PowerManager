@@ -85,11 +85,22 @@ def test_rules(single, online):
     # relative spread is fine for a big load: 3 % of 8 A
     ev = run_check(single, 0, "tare", a=(8.0, 7.9, 8.1), w=(1800.0, 1780.0, 1820.0))
     assert ev["ok"]
-    # an old check is not used
-    check_event(single, 0, ts=now() - 700)
-    assert any("older than 10 minutes" in r for r in calib.evaluate(single, 0, "tare")["reasons"]) or True
-    single.last_check = {"0": dict(single.last_check["0"], kind="zero", at=now() - 700)}
-    assert any("older than 10 minutes" in r for r in calib.evaluate(single, 0, "zero")["reasons"])
+    # an old check still counts: the page shows when it was made (no "older than 10 minutes" rule)
+    check_event(single, 0, ts=now() - 3600)
+    single.last_check = {"0": dict(single.last_check["0"], kind="zero", at=now() - 3600)}
+    assert not any("older" in r for r in calib.evaluate(single, 0, "zero")["reasons"])
+
+
+def test_check_all_then_set_for_all(app, admin, single, online):
+    """[Check all sensors] starts a check of kind "all": good for a Zero and for a Tare; Set Zero / Set Tare for all give X / N."""
+    run_check(single, 0, "all", a=(0.012, 0.010, 0.014), w=(1.6, 1.0, 2.0))
+    ev = calib.evaluate(single, 0, "zero")
+    assert ev["ok"], ev["reasons"]
+    r = admin.post(f"/meters/{single.id}/calibration/apply-all", json={"kind": "zero"}).get_json()
+    assert r["ok"] and r["done"] == 1 and r["total"] == 1 and r["results"][0]["ok"]
+    r = admin.post(f"/meters/{single.id}/calibration/apply-all", json={"kind": "tare"}).get_json()
+    assert r["done"] == 0 and r["total"] == 1 and not r["results"][0]["ok"]     # no load connected: the tare is too small
+    assert admin.post(f"/meters/{single.id}/calibration/apply-all", json={"kind": "x"}).status_code == 400
 
 
 def test_failed_and_refused_checks(single, online):

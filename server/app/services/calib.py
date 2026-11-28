@@ -10,12 +10,12 @@ from . import commands, devconfig, hub
 
 MIN_READINGS = 10
 MIN_SECS = 10
-CHECK_MAX_AGE_S = 600          # an older check is not used any more
 STABLE_A = (0.03, 0.03)        # readings are stable when max - min <= max(abs, rel * mean); abs is raised for bigger clamps (stable_a)
 STABLE_W = (3.0, 0.05)
 ZERO_MAX_A, ZERO_MAX_W = 1.0, 100.0   # a zero is small: more means a load is still connected
 TARE_MIN_A = 0.05              # a tare needs something to measure
 KINDS = ("zero", "tare")
+CHECK_KINDS = KINDS + ("all",)   # "all": one check for the whole meter ([Check all sensors]), then Set Zero / Set Tare for all channels
 
 
 def channel_count(device):
@@ -55,7 +55,7 @@ def prune(device):
 
 def start_check(device, ch, kind, user=None):
     """Ask the meter for a sensor check of channel `ch`. Returns (command, error)."""
-    if kind not in KINDS or not isinstance(ch, int) or not 0 <= ch < channel_count(device):
+    if kind not in CHECK_KINDS or not isinstance(ch, int) or not 0 <= ch < channel_count(device):
         return None, "bad_channel"
     cmd, err = commands.issue(device, "sensor_check", {"ch": ch, "n": MIN_READINGS}, user)
     if err:
@@ -117,12 +117,10 @@ def evaluate(device, ch, kind):
                                    "busy": "The meter is busy with another check.", "no_sensor": "The sensor is not answering.",
                                    "offline": "The meter is offline."}.get(chk.get("why"), f"The check failed ({chk.get('why') or 'no answer'})."))
         return out
-    if chk.get("kind") != kind:
+    if chk.get("kind") not in (kind, "all"):
         out["reasons"].append(f"The last check was started for a {chk.get('kind')}: run a new one.")
         return out
     s = chk["stats"]
-    if now() - int(chk.get("at") or 0) > CHECK_MAX_AGE_S:
-        out["reasons"].append("The check is older than 10 minutes: run a new one.")
     if int(s.get("n") or 0) < MIN_READINGS:
         out["reasons"].append(f"Only {s.get('n') or 0} readings (at least {MIN_READINGS} are needed).")
     if float(s.get("secs") or 0) < MIN_SECS:
@@ -155,8 +153,8 @@ def evaluate(device, ch, kind):
 
 # ---------------------------------------------------------------- set / clear
 
-def apply(device, ch, kind, user=None):
-    """Store the zero / tare from the last good check. Returns (values, errors)."""
+def apply(device, ch, kind, user=None, send=True):
+    """Store the zero / tare from the last good check. Returns (values, errors). send=False: the caller sends the config once."""
     if kind not in KINDS or not isinstance(ch, int) or not 0 <= ch < channel_count(device):
         return None, ["No such channel"]
     ev = evaluate(device, ch, kind)
@@ -174,8 +172,24 @@ def apply(device, ch, kind, user=None):
     _bump(device)
     ingest.server_event(device, f"{kind}_set", {"ch": ch, "a": ev["a"], "w": ev["w"], "by": entry["by"]})
     db.session.commit()
-    push(device)
+    if send:
+        push(device)
     return {"a": ev["a"], "w": ev["w"]}, []
+
+
+def apply_all(device, kind, user=None):
+    """[Set Zero] / [Set Tare] after [Check all sensors]: every channel with a good check. -> (done, total, [{ch, ok, reasons}])"""
+    if kind not in KINDS:
+        return 0, 0, []
+    results, done = [], 0
+    n = channel_count(device)
+    for ch in range(n):
+        vals, errors = apply(device, ch, kind, user, send=False)
+        done += 1 if vals else 0
+        results.append({"ch": ch, "ok": bool(vals), "reasons": errors})
+    if done:
+        push(device)
+    return done, n, results
 
 
 def clear(device, ch, what, user=None):
@@ -233,5 +247,6 @@ def view(device):
         out.append({"ch": i, "name": device.channel_name(i) if device.is_mc else "Measured line",
                     "n_ch": channel_count(device), "rating": clamp_rating(device, i), "tare_min": tare_min(device, i), "live_a": _live(device, i),
                     "zero": c.get("zero"), "tare": c.get("tare"), "by": c.get("by"),
-                    "check": chk or None, "eval": evaluate(device, i, chk.get("kind") or "zero") if chk else None})
+                    "check": chk or None,
+                    "evals": {k: evaluate(device, i, k) for k in KINDS if chk.get("kind") in (k, "all")} if chk else {}})
     return out

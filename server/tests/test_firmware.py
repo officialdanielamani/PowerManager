@@ -332,3 +332,89 @@ def test_delete_keeps_job_history(app, admin, online):
     assert admin.post("/firmware/delete", data={"ids": [str(fid)]}).status_code == 302
     with app.app_context():
         assert Firmware.query.count() == 0 and OtaJob.query.one().firmware_fk is None and OtaJob.query.one().fw_title
+
+
+# ------------------------------------------------------------------ Schedule Firmware Update
+
+_APP = {}
+
+
+def _ctx():
+    return _APP['app'].app_context()
+
+def _when(hours=2):
+    from datetime import datetime, timedelta, timezone
+    from app.services import settings
+    with _ctx():
+        return settings.epoch_to_local_input((datetime.now(timezone.utc) + timedelta(hours=hours)).timestamp())
+
+
+def test_schedule_create_edit_cancel(app, admin):
+    _APP['app'] = app
+    from app.models import FirmwareSchedule
+    assert upload(admin).status_code == 302
+    pk = ota_meter(app)                                        # offline: it can still be scheduled
+    with app.app_context():
+        fid = Firmware.query.first().id
+    body = {"meter": pk, "date": _when(), "confirm": True}
+    assert admin.post(f"/firmware/{fid}/schedule", json=dict(body, confirm=False)).status_code == 400
+    assert admin.post(f"/firmware/{fid}/schedule", json=dict(body, date="2001-01-01T10:00")).status_code == 400
+    r = admin.post(f"/firmware/{fid}/schedule", json=body).get_json()
+    assert r["ok"] and r["schedule"]["state"] == "pending" and r["schedule"]["title"] == "RB-Amp 16C Relay"
+    sid = r["schedule"]["id"]
+    assert admin.post(f"/firmware/{fid}/schedule", json=body).status_code == 400          # one pending update per meter
+    lst = admin.get("/firmware/schedules").get_json()
+    assert [x["id"] for x in lst["pending"]] == [sid] and lst["pending"][0]["date"]
+    assert admin.post(f"/firmware/schedule/{sid}/edit", json={"date": _when(5)}).get_json()["ok"]
+    assert admin.post(f"/firmware/schedule/{sid}/edit", json={"date": "2001-01-01T10:00"}).status_code == 400
+    assert admin.post(f"/firmware/schedule/{sid}/cancel", json={}).get_json()["ok"]
+    assert admin.post(f"/firmware/schedule/{sid}/cancel", json={}).status_code == 409
+    lst = admin.get("/firmware/schedules").get_json()
+    assert not lst["pending"] and lst["recent"][0]["state"] == "cancelled"
+    with app.app_context():
+        assert FirmwareSchedule.query.count() == 1
+
+
+def test_schedule_runs_at_its_time(app, admin, online):
+    _APP['app'] = app
+    from app.models import FirmwareSchedule
+    from app.services import fwschedule
+    assert upload(admin).status_code == 302
+    pk = ota_meter(app)
+    with app.app_context():
+        d = db.session.get(Device, pk)
+        fw = Firmware.query.first()
+        s, errors = fwschedule.create(fw, d, {"date": _when(2)}, None)
+        assert not errors
+        fwschedule.run()                                       # not due yet
+        assert s.state == "pending" and OtaJob.query.count() == 0
+        s.run_at = now() - 5
+        db.session.commit()
+        fwschedule.run()
+        assert s.state == "started" and OtaJob.query.count() == 1
+        assert any(m.get("t") == "cmd" and m.get("c") == "ota" for m in online)
+
+
+def test_schedule_missed_and_deleted_firmware(app, admin, monkeypatch):
+    _APP['app'] = app
+    from app.models import FirmwareSchedule
+    from app.services import fwschedule
+    assert upload(admin).status_code == 302
+    pk = ota_meter(app)
+    with app.app_context():
+        d = db.session.get(Device, pk)
+        fw = Firmware.query.first()
+        s, _ = fwschedule.create(fw, d, {"date": _when(2)}, None)
+        s.run_at = now() - 10
+        db.session.commit()
+        fwschedule.run()                                       # offline, inside the hour: waits
+        assert s.state == "pending"
+        s.run_at = now() - fwschedule.GRACE_S - 10
+        db.session.commit()
+        fwschedule.run()
+        assert s.state == "missed"
+        s2, _ = fwschedule.create(fw, d, {"date": _when(3)}, None)
+        fid, sid2 = fw.id, s2.id
+    admin.post("/firmware/delete", data={"ids": [fid]})
+    with app.app_context():
+        assert db.session.get(FirmwareSchedule, sid2).state == "cancelled"

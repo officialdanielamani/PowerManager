@@ -31,6 +31,7 @@ NOTIFY_GROUPS = [
         ("meter_status", "Change of device status", {}),
         ("channel_status", "Change of a channel in the device status", {"mc": True}),
         ("reboot_pending", "Device restart (hardware change / firmware update)", {}),
+        ("fw_schedule", "Schedule Firmware Update", {}),
         ("disconnected", "Device disconnected for", {"param": ("min", 1, 1440, 5)}),
         ("reconnected", "Device reconnected", {}),
     ]),
@@ -38,7 +39,7 @@ NOTIFY_GROUPS = [
 NOTIFY_TYPES = [(t, label) for _g, items in NOTIFY_GROUPS for t, label, _o in items]
 NOTIFY_OPTS = {t: o for _g, items in NOTIFY_GROUPS for t, _l, o in items}
 # Types that are on for every account until the account switches them off.
-NOTIFY_DEFAULT_ON = {"meter_status", "channel_status", "temp_high", "ups", "reboot_pending"}
+NOTIFY_DEFAULT_ON = {"meter_status", "channel_status", "temp_high", "ups", "reboot_pending", "fw_schedule"}
 NOTIFY_LABELS = dict(NOTIFY_TYPES)
 DISCONNECTED_DEFAULT_MIN = 5
 MIN_FW = (1, 2, 0)  # oldest meter firmware this server works with (both sketches)

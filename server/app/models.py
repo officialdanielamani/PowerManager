@@ -401,3 +401,20 @@ class OtaJob(db.Model):
     created_by = db.Column(db.Integer, db.ForeignKey("user.id"))
     created_at = db.Column(db.Integer, nullable=False, default=now)
     updated_at = db.Column(db.Integer, nullable=False, default=now)
+
+
+class FirmwareSchedule(db.Model):
+    """A firmware update of one meter planned for a date and time (Firmware -> Flash -> Schedule Firmware Update)."""
+    id = db.Column(db.Integer, primary_key=True)
+    device_fk = db.Column(db.Integer, db.ForeignKey("device.id"), nullable=False, index=True)
+    firmware_fk = db.Column(db.Integer, db.ForeignKey("firmware.id"), index=True)
+    fw_title = db.Column(db.String(60), nullable=False, default="")     # kept when the firmware is deleted
+    fw_version = db.Column(db.String(24), nullable=False, default="")
+    run_at = db.Column(db.Integer, nullable=False, index=True)
+    # pending (waiting) | started (the OTA job was created) | failed (could not start) | missed (the meter stayed offline) | cancelled
+    state = db.Column(db.String(10), nullable=False, default="pending", index=True)
+    note = db.Column(db.String(200))
+    created_by = db.Column(db.Integer, db.ForeignKey("user.id"))
+    created_at = db.Column(db.Integer, nullable=False, default=now)
+    updated_at = db.Column(db.Integer, nullable=False, default=now)
+

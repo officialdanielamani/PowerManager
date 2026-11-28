@@ -200,11 +200,11 @@ def meter_view(device):
             "channels": (device.caps or {}).get("channels", 1)}
 
 
-def verdict(fw, device):
-    """What stops the update (blocked) and what only deserves a warning."""
+def verdict(fw, device, scheduling=False):
+    """What stops the update (blocked) and what only deserves a warning. scheduling: an offline meter is fine (it is checked at the time)."""
     m = meter_view(device)
     blocked, warnings = [], []
-    if not m["online"]:
+    if not m["online"] and not scheduling:
         blocked.append("The meter is offline.")
     if not m["ota"]:
         blocked.append("This meter's firmware cannot be updated over the air yet: flash it once by USB.")

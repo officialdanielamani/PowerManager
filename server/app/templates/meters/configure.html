@@ -332,7 +332,16 @@
       <p class="mb-2 text-body-secondary">The sensor check takes at least <span id="tuneSecs"></span> s (<span id="tuneReads"></span> readings) and must be stable. A zero needs the sensor to read at most {{ calib_limits.zero_max_a|round(2) }} A and {{ calib_limits.zero_max_w|round|int }} W.
         A tare needs a minimum load that depends on the clamp (a bigger clamp is noisier at small currents): clamp up to 30 A: 0.05 A, 30-50 A: 0.15 A, 50-100 A: 0.3 A, above: 0.5 A.
         {% if d.is_mc %}Every channel has its own zero and tare.{% endif %} <span id="tuneOnline" class="badge ms-1"></span></p>
+      <div class="mb-3"><button type="button" class="btn btn-sm btn-primary" id="btnCheckAll"><i class="bi bi-activity me-1"></i>Check all sensors</button>
+        <span class="small text-body-secondary ms-2">Checks the sensors one by one (disconnect the loads for a Zero, keep the load connected for a Tare), then sets Zero or Tare for all of them.</span></div>
       <div id="tuneCh"></div>
+      <div class="modal fade" id="checkAllModal" tabindex="-1" data-bs-backdrop="static"><div class="modal-dialog modal-dialog-scrollable"><div class="modal-content">
+        <div class="modal-header"><h5 class="modal-title h6">Check all sensors</h5></div>
+        <div class="modal-body"><div id="caList" class="small"></div><div id="caSummary" class="fw-semibold mt-3"></div></div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-primary" id="caZero" disabled>Set Zero</button>
+          <button type="button" class="btn btn-primary" id="caTare" disabled>Set Tare</button>
+          <button type="button" class="btn btn-outline-secondary" id="caClose" disabled>Close</button></div></div></div></div>
       <div class="form-check mt-2"><input class="form-check-input" type="checkbox" name="tare_limits" id="tare_limits" {{ chk('tare_limits', cfg.get('tare_limits', true)) }}>
         <label class="form-check-label" for="tare_limits">Use tared values for limits (max current and kWh limit, on the meter). Saved with the Save button.</label></div>
     </div></div>
@@ -664,8 +673,8 @@
       return '<button type="button" class="btn btn-sm ' + cls + '" data-act="' + act + '" data-ch="' + c.ch + '" data-kind="' + kind + '"' + (off ? ' disabled' : '') + '><i class="bi ' + icon + ' me-1"></i>' + text + '</button>';
     }
     function block(c, kind) {
-      var cur = c[kind], chk = c.check || {}, mine = chk.kind === kind;
-      var ev = c.eval && mine ? c.eval : null;
+      var cur = c[kind], chk = c.check || {}, mine = chk.kind === kind || chk.kind === 'all';
+      var ev = c.evals && mine ? c.evals[kind] : null;
       var label = kind === 'zero' ? 'Zero' : 'Tare';
       var html = '<div class="border rounded p-2 mb-2"><div class="d-flex flex-wrap align-items-center gap-2">' +
         '<span class="fw-semibold" style="min-width:3.5em">' + label + '</span>' +
@@ -706,6 +715,62 @@
     render();
     var busy = false;
     PM.poll(BASE + '/status', 1000, function (s) { if (!busy && !document.querySelector('[data-pane="tune"]').classList.contains('d-none')) { state = s; render(); } });
+    // ---- [Check all sensors]: the sensors one by one, then Set Zero / Set Tare for all
+    (function () {
+      var modalEl = $('checkAllModal'), list = $('caList'), sum = $('caSummary'), bZ = $('caZero'), bT = $('caTare'), bC = $('caClose'), running = false;
+      function rows(states) {
+        list.innerHTML = state.channels.map(function (c) {
+          var st = states[c.ch] || ['secondary', 'waiting'];
+          return '<div class="d-flex align-items-center gap-2 py-1 border-bottom"><span style="min-width:9em">' + (c.n_ch > 1 ? 'CH' + (c.ch + 1) + ' ' : '') + PM.esc(c.name) + '</span>' +
+            '<span class="badge text-bg-' + st[0] + '">' + st[1] + '</span>' + (st[2] ? '<span class="text-body-secondary">' + PM.esc(st[2]) + '</span>' : '') + '</div>';
+        }).join('');
+      }
+      function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+      function fetchStatus() { return fetch(BASE + '/status', {credentials: 'same-origin'}).then(function (r) { return r.json(); }); }
+      $('btnCheckAll').addEventListener('click', async function () {
+        if (!state.online) { PM.toast('The meter is offline: a sensor check needs a connected meter.', 'danger'); return; }
+        if (running) return;
+        running = true; busy = true;
+        var states = {}, ok = 0, modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+        bZ.disabled = bT.disabled = bC.disabled = true; sum.textContent = '';
+        rows(states); modal.show();
+        for (var i = 0; i < state.channels.length; i++) {
+          var ch = state.channels[i].ch;
+          states[ch] = ['info', 'checking…']; rows(states);
+          var r = await PM.post(BASE + '/check', {ch: ch, kind: 'all'});
+          if (!r.ok) { states[ch] = ['danger', 'failed', r.error || 'not started']; rows(states); continue; }
+          var done = false;
+          for (var t = 0; t < 90 && !done; t++) {
+            await wait(1000);
+            var s = await fetchStatus().catch(function () { return null; });
+            var c = s && s.channels && s.channels[ch];
+            if (c && c.check && c.check.kind === 'all' && (c.check.state === 'done' || c.check.state === 'failed')) {
+              done = true;
+              if (c.check.state === 'done') { states[ch] = ['success', 'checked', fmtA(c.check.stats.a[0]) + ' · ' + fmtW(c.check.stats.w[0])]; ok++; }
+              else states[ch] = ['danger', 'failed', c.check.why || ''];
+            }
+          }
+          if (!done) states[ch] = ['danger', 'no answer'];
+          rows(states);
+        }
+        sum.textContent = ok + '/' + state.channels.length + ' sensors checked. Set Zero (no load) or Set Tare (the load connected) for all of them:';
+        bZ.disabled = bT.disabled = ok === 0; bC.disabled = false; running = false; busy = false;
+      });
+      function setAll(kind) {
+        bZ.disabled = bT.disabled = true;
+        PM.post(BASE + '/apply-all', {kind: kind}).then(function (r) {
+          if (!r.ok) { sum.textContent = (r.errors || ['Failed']).join(' '); return; }
+          var label = kind === 'zero' ? 'Set Zero' : 'Set Tare';
+          sum.innerHTML = '<span class="text-' + (r.done === r.total ? 'success' : 'warning') + '">' + r.done + '/' + r.total + ' sensors success for ' + label + '</span>';
+          var states = {};
+          r.results.forEach(function (x) { states[x.ch] = x.ok ? ['success', 'set'] : ['danger', 'not set', (x.reasons || []).join(' ')]; });
+          rows(states);
+        }).finally(function () { bC.disabled = false; });
+      }
+      bZ.addEventListener('click', function () { setAll('zero'); });
+      bT.addEventListener('click', function () { setAll('tare'); });
+      bC.addEventListener('click', function () { bootstrap.Modal.getOrCreateInstance(modalEl).hide(); });
+    })();
     $('tuneCh').addEventListener('click', function (e) {
       var b = e.target.closest('button[data-act]');
       if (!b || b.disabled) return;

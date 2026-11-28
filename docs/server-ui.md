@@ -77,7 +77,7 @@ Switches: kWh exceeded · Voltage out of range · Session renewed · Max amp · 
 - **[Raw | Tared]** switch in *Latest data* (only when the meter has a tare on any channel; multi-channel meters: each channel is tared with its own tare, the whole-meter numbers use their sum; remembered per browser): latest data, session kWh/balance/cost, history chart + stats and the Sessions table switch between raw and tared values. Dashboard cards show tared values when a tare is set.
 - **[Get meter info]** (admin) in the *Meter* card: asks the meter for IP, Wi-Fi, MAC, battery voltage + % (if enabled), free heap, PSRAM, firmware, hardware name, `HW_INFO`, chip, uptime; shown in a dialog.
 - Historical Events (admin): checkboxes + **Delete selected**.
-- **[Get Data Now]** in *Latest data* and in the *Channels* card of a multi-channel meter (admin and viewers): asks the meter for a reading now and waits up to 15 s for it (rate limited to once per 5 s per meter).
+- **[Get Data Now]** (the reading it fetches is **recorded** like every other reading: the meter takes an extra reading and the server stores it in Historical data) in *Latest data* and in the *Channels* card of a multi-channel meter (admin and viewers): asks the meter for a reading now and waits up to 15 s for it (rate limited to once per 5 s per meter).
 - Latest data: V, A, W, PF, Hz, session kWh used / remaining.
 - Admin-only buttons: Relay ON/OFF, [Renew Now], [Reset Trip], [Send Data Now], [Configure].
 - History chart (V / A / W / kWh) with range: 1 h, 1 day, 1 week, 1 month, all time, custom; stats: min / max / avg.
@@ -323,6 +323,8 @@ has its own zero and tare); the specification is [protocol.md §13](protocol.md)
 - Events *zero_set*, *tare_set* and *calibration_cleared* are recorded in the meter's event list. Calibration (known loads) is designed in
   protocol.md §13.7 and not implemented yet.
 
+**[Check all sensors]** (top of the Tune tab): checks the sensors one by one (a modal lists each channel: waiting / checking / checked / failed), so no need to go to every channel. One check serves both: afterwards the modal offers **[Set Zero]** (loads disconnected) and **[Set Tare]** (the load connected); it shows *X/N sensors success for Set Zero / Set Tare* with the reason for each channel that was not set, and the new values are sent to the meter once. A check no longer expires: the block shows the date and time it was made (no "older than 10 minutes" message).
+
 ## Firmware list, Flash (OTA) and USB flash
 
 *Firmware* page: **List of firmware** (checkbox, title, info, type, version, size, by, [Flash] [Info] [Edit]). Admin: **Add New Firmware**
@@ -335,6 +337,8 @@ and hardware from the tag inside the image and refuses a file without it. Needs 
   partition layout). Red verdicts block (offline, other type, other layout, too big, a firmware without OTA support = flash once by USB);
   warnings (older version, running session, relays off) need the check box. *Upload the Firmware to Meter* starts it; the page shows
   downloading / checking / restarting / done, or failed / rolled back (the meter went back to its old version).
+- **[Schedule Firmware Update]** (under *Upload the Firmware to Meter*, same confirmation box): choose a date and time (display time zone, at least 5 minutes ahead, **OK**). The meter may be offline until then; at that time the server starts the same update as *Upload the Firmware to Meter* (a meter that is offline is tried again for an hour, then the schedule is *missed*). One pending update per meter.
+- **Pending Update** (tab next to *By USB (browser)*): the meters that will update by themselves, with firmware and date / time, **Edit** (change date and time) and **Cancel**, and the last 20 finished ones (started / failed / missed / cancelled). Deleting a firmware cancels its schedules.
 - **By USB (browser)**: Connect (port picker) → chip, MAC and flash size are read and checked → *Update* (keeps the settings) or *Erase all
   flash first* (type the device ID of the meter, or the chip MAC of a new board) → Flash with a progress bar and log. Works in Chrome / Edge /
   Opera on a computer over **https://** or `localhost`; otherwise the tab says why it is off. If the board does not enter download mode:
@@ -362,7 +366,7 @@ After **Save** (any tab) the page returns to the Configuration page (the same ta
 Meter → *Notification Options*. Every account picks its own. Groups:
 - **Limits**: Session renewed, Session ended, Exceeded kWh limit, *Remaining [X] % of the session kWh*, *Remaining [hh:mm] of the session*, Max amp (trip), Voltage out of range. On an **independent** multi-channel meter the first six can be limited to chosen channels (all channels picked = no limit).
 - **Device Info**: Panel open, UPS power, *Battery percentage below [X] %*, *Temperature above [X] °C*, Sensor error, No voltage. Rows for hardware the meter does not report (tamper, UPS, battery, temperature sensor) are hidden.
-- **Device Status**: Change of device status, Change of a channel in the device status (multi-channel; a channel disabled / enabled), Device restart (hardware change / firmware update), *Device disconnected for [X] min*, Device reconnected.
+- **Device Status**: Change of device status, Change of a channel in the device status (multi-channel; a channel disabled / enabled), Device restart (hardware change / firmware update), **Schedule Firmware Update** (scheduled / changed / cancelled / started / could not start / missed), *Device disconnected for [X] min*, Device reconnected.
 
 The thresholds (remaining kWh / time, battery, temperature) are worked out on the server every 30 s from the meter's live state; each is sent **once** and armed again when the value recovers or the session changes. *Session ended* is not sent for the end that a Renew causes (that is *Session renewed*).
 
