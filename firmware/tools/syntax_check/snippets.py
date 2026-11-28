@@ -97,3 +97,16 @@ open(os.path.join(out, "pzem_parse_snippet.cpp"), "w", encoding="utf-8").write('
 #define SENSOR_AMP_RATING 100
 namespace auxrelay { bool parse(JsonArrayConst, int, const char *&) { return true; } }
 ''' + pzfull)
+
+# config.h description of the info message (fillCfgH of net.cpp, both sketches)
+def cfgh(path):
+    t = open(path, encoding="utf-8").read()
+    return t[t.index("// What config.h of this meter says"):t.index("static void sendInfo() {")]
+for name, sk in (("rb", "PowerMeterRBAmp"), ("pzem", "PowerMeterPZEM")):
+    open(os.path.join(out, name + "_cfgh_snippet.cpp"), "w", encoding="utf-8").write('''#include "Arduino.h"
+#include <ArduinoJson.h>
+#include "../config.h"
+#include "hwmap.h"
+#include "relays.h"
+#include "temp.h"
+''' + cfgh(os.path.join(ROOT, "firmware", sk, "src", "net.cpp")))

@@ -36,7 +36,8 @@
       <span class="badge" id="onlineBadge"></span>
       <span class="badge" id="stateBadge"></span>
       <span class="small text-body-secondary" id="stateText"></span>
-      <button type="button" class="btn btn-sm btn-outline-danger ms-auto d-none" id="cancelBtn"><i class="bi bi-x-circle me-1"></i>Cancel restart</button>
+      <a class="btn btn-sm btn-outline-secondary ms-auto" id="dlConfig" href="{{ url_for('hardware.download_config', pk=meter.id) }}" download="config.h" title="The config.h of this meter as it is now: its information (asked now, or the last one received) and its hardware profile, made by the config.h generator."><i class="bi bi-download me-1"></i>Download device config.h</a>
+      <button type="button" class="btn btn-sm btn-outline-danger d-none" id="cancelBtn"><i class="bi bi-x-circle me-1"></i>Cancel restart</button>
     </div>
   </div>
 

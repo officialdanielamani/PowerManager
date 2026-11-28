@@ -1,10 +1,12 @@
 """Update Device I/O (Firmware page): the hardware profile of an rbAmp meter, docs/protocol.md §12."""
-from flask import Blueprint, abort, jsonify, render_template, request
+import time
+
+from flask import Blueprint, Response, abort, jsonify, render_template, request
 from flask_login import current_user
 
 from ..extensions import db
 from ..models import Command
-from ..services import access, cfggen, hub, hwprofile
+from ..services import access, cfggen, commands, hub, hwprofile, settings
 from .decorators import staff_required
 
 bp = Blueprint("hardware", __name__)
@@ -102,12 +104,51 @@ def cancel(pk):
     return jsonify(ok=True)
 
 
+def _any_meter(pk):
+    return access.device_for_manager(pk)
+
+
+def _fresh_info(d, wait_s=5.0):
+    """Ask the meter for its info (the same as [Get meter info]) and wait for the answer. -> "live" | "last" | "none"
+    Offline or no answer: the last info the server got; none yet: "none"."""
+    had = bool((d.last_info or {}).get("cfgh"))
+    if hub.is_online(d.id):
+        before = d.last_info_at
+        cmd, err = commands.issue(d, "get_info", {}, current_user)
+        if err is None:
+            end = time.time() + wait_s
+            while time.time() < end:
+                time.sleep(0.4)
+                db.session.rollback()   # see what the connection thread of the meter committed
+                db.session.refresh(d)
+                if d.last_info_at != before and (d.last_info or {}).get("cfgh"):
+                    return "live"
+    return "last" if had else "none"
+
+
 @bp.get("/firmware/config/from-meter/<int:pk>")
 @staff_required
 def generator_profile(pk):
-    """Generator form values from a meter's current hardware profile."""
-    d = _meter(pk)
-    prof = d.hw_current if (d.hw_current or {}).get("ch") else d.hw_profile
-    if not (prof or {}).get("ch"):
-        return jsonify(ok=False, error="This meter has not reported its hardware profile yet (needs firmware 1.2.0)."), 404
-    return jsonify(ok=True, name=d.name, **cfggen.from_profile(prof))
+    """Generator form values of a meter: its config.h data (info message, asked now when it is online, else the last one the
+    server got), its hardware profile, and the form defaults for the rest."""
+    d = _any_meter(pk)
+    how = _fresh_info(d)
+    opts, src = cfggen.from_meter(d)
+    source = "live" if how == "live" else ("last" if src["cfgh"] else ("profile" if src["profile"] else "default"))
+    return jsonify(ok=True, name=d.name, source=source, meter=src["meter"],
+                   info_at_local=settings.fmt_ts(src["info_at"], with_seconds=False) if src["info_at"] else None, **opts)
+
+
+@bp.get("/firmware/io/<int:pk>/config.h")
+@staff_required
+def download_config(pk):
+    """[Download device config.h]: the config.h of the meter as it is now (its info message + hardware profile), made by the generator."""
+    d = _any_meter(pk)
+    _fresh_info(d)
+    opts, src = cfggen.from_meter(d)
+    if not src["cfgh"]:
+        return jsonify(ok=False, errors=["The meter has not reported its config.h data yet (needs firmware 1.2.0 or newer and one Get meter info)."]), 409
+    text, errors, _notes = cfggen.generate(dict(opts, meter=src["meter"]))
+    if text is None:
+        return jsonify(ok=False, errors=errors), 409
+    return Response(text, mimetype="text/plain", headers={"Content-Disposition": 'attachment; filename="config.h"'})

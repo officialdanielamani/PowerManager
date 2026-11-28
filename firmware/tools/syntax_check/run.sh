@@ -74,7 +74,7 @@ for f in net_snippet glue_snippet pzem_net_snippet pzem_cfg_snippet; do
   fi
 done
 
-for pair in "rb_parse_snippet:PowerMeterRBAmp" "pzem_parse_snippet:PowerMeterPZEM"; do
+for pair in "rb_parse_snippet:PowerMeterRBAmp" "pzem_parse_snippet:PowerMeterPZEM" "rb_cfgh_snippet:PowerMeterRBAmp" "pzem_cfgh_snippet:PowerMeterPZEM"; do
   f=${pair%%:*}; sk=${pair##*:}
   if out=$($CXX -I "$ROOT/firmware/$sk/src" -I "$ROOT/firmware/$sk" "$W/$f.cpp" 2>&1); then
     echo "ok    $f (config parsing: weekly sessions, Schedule Next Session)"

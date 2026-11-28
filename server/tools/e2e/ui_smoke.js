@@ -137,10 +137,16 @@ function check(ok, what) { console.log((ok ? 'ok    ' : 'FAIL  ') + what); if (!
 
   // generator
   await page.goto(base + '/firmware/config');
-  check(await page.locator('#gFrom').count() === 1, 'generator offers "Start from the hardware of a meter"');
+  check(await page.locator('#gFrom').count() === 1, 'generator offers "Start from a meter"');
   await page.selectOption('#gFrom', { index: 1 });
-  await page.waitForTimeout(800);
+  await page.waitForFunction(() => document.querySelectorAll('.g-board').length === 2 && document.getElementById('gBusy').textContent === '', null, { timeout: 15000 });
   check(await page.locator('.g-board').count() === 2 && await page.locator('#gChannels tr').count() === 4, 'generator form filled from the meter');
+  check((await page.inputValue('[name=pin_sda]')) === '7' && !(await page.isChecked('#gMesh')) && !(await page.isChecked('#gMqtt')) && (await page.isChecked('#gRtc')), 'generator also follows the meter\'s config.h data: SDA 7, mesh and MQTT off, RTC on');
+  // a relay pick sticks (the pickers must not be rebuilt before the change is read) and a bigger board offers all its outputs
+  await page.fill('#gRelays tr .g-n', '16');
+  await page.selectOption('#gChannels tr:first-child .g-rb', '1');
+  await page.selectOption('#gChannels tr:first-child .g-ro', '9');
+  check((await page.inputValue('#gChannels tr:first-child .g-ro')) === '9' && await page.locator('#gChannels tr:first-child .g-ro option').count() === 16, 'generator: relay 9 of a 16-output board can be picked');
   await page.click('#genForm button[type=submit]');
   await page.waitForSelector('#gOut:not(.d-none)');
   const text = await page.inputValue('#gText');

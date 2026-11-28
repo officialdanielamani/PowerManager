@@ -20,12 +20,12 @@
       </div>
 
       {% if known_meters %}
-      <div class="row g-2 mt-1 g-rbamp"><div class="col-md-10">
-        <label class="form-label small mb-1" for="gFrom">Start from the hardware of a meter</label>
+      <div class="row g-2 mt-1"><div class="col-md-10">
+        <label class="form-label small mb-1" for="gFrom">Start from a meter</label>
         <select class="form-select form-select-sm" id="gFrom"><option value="">— the form below —</option>
           {% for m in known_meters %}<option value="{{ m.id }}">{{ m.name }} ({{ m.device_id }})</option>{% endfor %}</select>
-        <div class="form-text">Fills the rbAmp boards, relay boards and channels with what the meter uses now (including changes sent from
-          <em>Update Device I/O</em>), so a re-flash keeps them. Pins and options stay as below.</div></div></div>
+        <div class="form-text">Asks the meter for its information in the background and fills the whole form with what it uses now: parts, pins, defaults and, for an rbAmp meter, boards, relay boards and channels (including changes sent from
+          <em>Update Device I/O</em>). A meter that is offline gives the last information the server got; without any, the defaults stay.</div></div></div>
       {% endif %}
 
       {# ---------------- power sensor #}
@@ -218,7 +218,8 @@
       b.closest('tr, .g-board, .g-sht').remove(); renumber();
     }
   });
-  form.addEventListener('input', renumber);
+  // A <select> fires input and then change: rebuilding the pickers on `input` would reset the choice before `change` reads it.
+  form.addEventListener('input', function (e) { if (!(e.target.tagName === 'SELECT')) renumber(); });
   form.addEventListener('change', function (e) {
     if (e.target.classList.contains('g-d')) {   // another driver: its number of outputs (the board has 16, not the 4 of the board before)
       var rr = e.target.closest('tr'), cap = DRIVERS[e.target.value] && DRIVERS[e.target.value][1];
@@ -252,18 +253,33 @@
   });
   $('gAddRelay').addEventListener('click', function () { addRelay('RELAY_MCP23017', '0x2' + Math.min(document.querySelectorAll('#gRelays tr').length, 7), 8, true); renumber(); });
   $('gAddSht').addEventListener('click', function () { addSht('SHT_3X', '0x44'); });
+  // "Start from a meter": the meter is asked for its info (Get meter info) in the background; offline / no answer = the last info the
+  // server got; nothing known = the defaults. Then the whole form is filled (parts, pins, defaults, boards, relays, channels).
+  function fillForm(p) {
+    $('gMeter').value = p.meter; lastMeter = p.meter;
+    $('gBoards').innerHTML = ''; $('gChannels').innerHTML = ''; $('gRelays').innerHTML = ''; $('gSht').innerHTML = '';
+    (p.boards || []).forEach(addBoard);
+    (p.relays || []).forEach(function (r) { addRelay(r.driver, r.addr, r.n, r.high); });
+    (p.channels || []).forEach(function (c) { addChannel(c.board, c.input, c.clamp, c.relay_board, c.relay_out); });
+    (p.sht || []).forEach(function (x) { addSht(x.type, x.addr); });
+    Array.prototype.forEach.call(form.elements, function (e) {
+      if (!e.name || e.name === 'meter' || !(e.name in p) || p[e.name] === null) return;
+      if (e.type === 'checkbox') e.checked = !!p[e.name]; else e.value = p[e.name];
+    });
+    renumber();
+  }
   if ($('gFrom')) $('gFrom').addEventListener('change', function () {
     var pk = this.value; if (!pk) return;
+    var busy = $('gBusy'); busy.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Asking the meter for its information…';
     fetch("{{ url_for('main.firmware_config_page') }}/from-meter/" + pk, {credentials: 'same-origin'}).then(function (r) { return r.json(); }).then(function (p) {
+      busy.textContent = '';
       if (!p.ok) { PM.toast(p.error || 'Not available', 'warning'); return; }
-      $('gMeter').value = 'rbamp';
-      $('gBoards').innerHTML = ''; $('gChannels').innerHTML = ''; $('gRelays').innerHTML = '';
-      p.boards.forEach(addBoard);
-      p.relays.forEach(function (r) { addRelay(r.driver, r.addr, r.n, r.high); });
-      p.channels.forEach(function (c) { addChannel(c.board, c.input, c.clamp, c.relay_board, c.relay_out); });
-      lastMeter = 'rbamp'; renumber(); PM.toast('Filled from ' + p.name, 'success');
+      fillForm(p);
+      var how = {live: 'the meter answered now', last: 'the meter did not answer: the last information it sent' + (p.info_at_local ? ' (' + p.info_at_local + ')' : ''),
+                 profile: 'no information from the meter yet: only its hardware profile, the rest are defaults', 'default': 'no information from the meter yet: the defaults'}[p.source];
+      PM.toast('Filled from ' + p.name + ': ' + how, p.source === 'live' ? 'success' : 'info');
       if (p.renumbered) PM.toast('config.h counts relay boards A, B, C … by position: a gap left by a removed board is closed', 'info');
-    });
+    }).catch(function () { busy.textContent = ''; PM.toast('Could not ask the meter', 'danger'); });
   });
   var lastMeter = null;
   $('gMeter').addEventListener('change', function () {  // sensible relays for the chosen meter

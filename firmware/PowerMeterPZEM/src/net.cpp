@@ -688,6 +688,59 @@ static void markOffline() {
 }
 
 // Answer to the server's "Get meter info".
+
+// What config.h of this meter says (the generator's "Start from this meter" and [Download device config.h]): the parts, pins and
+// defaults that are not part of the hardware profile. Names are the fields of the server's config.h generator form.
+static void fillCfgH(JsonObject h) {
+  h["pin_sda"] = PIN_I2C_SDA;
+  h["pin_scl"] = PIN_I2C_SCL;
+  h["i2c_hz"] = I2C_FREQ_HZ;
+  h["pin_led"] = PIN_LED;
+  h["led"] = LED_BRIGHTNESS;
+  h["rtc"] = (bool)HAS_DS3231;
+  h["tamper"] = (bool)TAMPER_ENABLE;
+  h["pin_tamper"] = PIN_TAMPER;
+  h["ups"] = (bool)UPS_ENABLE;
+  h["pin_ups"] = PIN_UPS;
+  h["ups_level"] = UPS_ACTIVE_LEVEL == HIGH ? "HIGH" : "LOW";
+  h["ds18b20"] = (bool)TEMP_DS18B20;
+  h["pin_temp"] = PIN_TEMP;
+  h["ds_max"] = TEMP_MAX_SENSORS;
+  temp::shtJson(h["sht"].to<JsonArray>());
+  h["battery"] = (bool)BATTERY_ENABLE;
+  h["pin_battery"] = PIN_BATTERY_ADC;
+  h["bat_div"] = BATTERY_DIVIDER;
+  h["bat_empty"] = BATTERY_V_EMPTY;
+  h["bat_full"] = BATTERY_V_FULL;
+  h["net_ws"] = (bool)NET_WEBSOCKET;
+  h["net_mqtt"] = (bool)NET_MQTT;
+  h["mesh"] = (bool)MESH_ENABLE;
+  h["ap_pass_id"] = (bool)AP_PASSWORD_IS_DEVICE_ID;
+  h["read_s"] = DEFAULT_READ_S;
+  h["report_s"] = DEFAULT_REPORT_S;
+  h["hw_info"] = HW_INFO;
+  static const char *DRV[] = {"", "RELAY_PCF8574", "RELAY_XL9535", "RELAY_GPIO", "RELAY_MCP23017"};
+  JsonArray rl = h["relays"].to<JsonArray>();
+  String gp;
+  for (uint8_t k = 0; k < hw::RELAY_BOARD_COUNT; k++) {
+    const auto &b = hw::RELAY_BOARD[k];
+    JsonObject o = rl.add<JsonObject>();
+    o["driver"] = b.driver < 5 ? DRV[b.driver] : "";
+    o["addr"] = b.address;
+    o["n"] = b.relays;
+    o["high"] = (bool)b.activeHigh;
+  }
+  for (uint8_t i = 0; i < hw::RELAY_GPIO_COUNT; i++) gp += (i ? ", " : "") + String((int)hw::GPIO_PIN[i]);
+  h["gpio_pins"] = gp;
+  h["pin_pzem_rx"] = PIN_PZEM_RX;
+  h["pin_pzem_tx"] = PIN_PZEM_TX;
+  h["pin_de"] = PIN_RS485_DE;
+  h["channel_relay"] = CHANNEL_RELAY;
+#if METER_DC
+  h["shunt"] = PZEM017_SHUNT_A;
+#endif
+}
+
 static void sendInfo() {
   JsonDocument doc;
   doc["t"] = "info";
@@ -721,6 +774,7 @@ static void sendInfo() {
   doc["chip"] = ESP.getChipModel();
   doc["flash"] = ESP.getFlashChipSize();
   doc["core"] = ESP.getSdkVersion();
+  fillCfgH(doc["cfgh"].to<JsonObject>());
   doc["uptime"] = millis() / 1000;
   doc["boot"] = store::bootCount();
   doc["outbox"] = outbox::count();

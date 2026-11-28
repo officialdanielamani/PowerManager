@@ -467,7 +467,13 @@ class MeterMC:
                 self.send({"t": "info", "fw": "sim-mc-0.7", "hw": "simulator", "sensor": "AC Power Sensor",
                            "kind": "ac", "sensor_detail": f"rbAmp UI{self.n}, {self.n} channel(s)", "relay_board": "XL9535 OK",
                            "uptime": int(time.time() - self.boot_t), "boot": self.st["boot"], "clock": int(time.time()),
-                           "rtc": int(time.time()), "time_src": "server"})
+                           "rtc": int(time.time()), "time_src": "server",
+                           "cfgh": {"pin_sda": 7, "pin_scl": 9, "i2c_hz": 50000, "mesh": False, "net_mqtt": False, "net_ws": True,
+                                    "rtc": True, "tamper": True, "pin_tamper": 4, "ups": False, "pin_ups": 2, "ups_level": "LOW",
+                                    "battery": False, "pin_battery": 1, "ds18b20": False, "pin_temp": 6, "ds_max": 4, "sht": [],
+                                    "pin_led": 48, "led": 40, "read_s": 60, "report_s": 60, "ap_pass_id": True,
+                                    "pin_drdy": 5, "drdy": True, "gpio_pins": "", "bat_div": 2.0, "bat_empty": 3.3, "bat_full": 4.2,
+                                    "relays": [{"driver": "RELAY_XL9535", "addr": 32, "n": 16, "high": True}]}})
             else:
                 ok, err = False, "unknown_cmd"
             self.step()

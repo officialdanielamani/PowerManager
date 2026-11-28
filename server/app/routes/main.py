@@ -312,8 +312,7 @@ def firmware_config_page():
     from ..services import cfggen
     meter = request.args.get("meter")
     # meters whose hardware profile is known: the form can start from it
-    known = [d for d in access.managed_devices(current_user).all()
-             if d.is_mc and ((d.hw_current or {}).get("ch") or (d.hw_profile or {}).get("ch"))]
+    known = [d for d in access.managed_devices(current_user).all() if not d.removed_at]
     return render_template("firmware_config.html", gen=cfggen, meter=meter if meter in cfggen.METERS else "rbamp",
                            known_meters=known)
 

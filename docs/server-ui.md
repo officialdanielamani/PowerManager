@@ -301,7 +301,7 @@ Protocol, rollback and rules: [protocol.md §12](protocol.md).
 6. **Give an rbAmp module a new address** (after a scan): connect only that module, pick its current and a free address, **Set
    address**. Refused while a session runs or if the new address is used.
 
-**Generate config.h** has *Start from the hardware of a meter*: fills the rbAmp boards, relay boards and channels with what the
+**Generate config.h** has *Start from a meter* (any meter you manage, rbAmp or PZEM): the server asks the meter for its information in the background (the same as *Get meter info*; up to 5 s) and fills the **whole** form: the parts that are on (RTC, tamper, UPS, battery, DS18B20, SHT sensors, MQTT / WebSocket / mesh), the pins (I2C SDA / SCL, LED, ...), the defaults (read / send interval, LED brightness, hardware note) and, for an rbAmp meter, the boards, relay boards and channels it uses now (including changes sent from *Update Device I/O*). If the meter is offline or does not answer, the last information the server got is used (the message says when it was); with none, only the hardware profile / the form defaults are used. Meters on firmware older than 1.2.0 have no config.h data in their information. **Update Device I/O** has **[Download device config.h]**: the same data, made into the `config.h` file of the meter as it is now (a meter that never reported its information gives an error).
 meter uses now, so a re-flash keeps changes made here. `config.h` counts relay boards by position (A, B, C … in order), so a
 gap left by a removed board is closed in the generated file (the page says so).
 

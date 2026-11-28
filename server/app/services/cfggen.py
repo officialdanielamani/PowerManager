@@ -98,6 +98,8 @@ def generate(o):
     sda, scl = pin("pin_sda", "PIN_I2C_SDA", "I2C SDA pin"), pin("pin_scl", "PIN_I2C_SCL", "I2C SCL pin")
     t = _set(_set(t, "PIN_I2C_SDA", sda), "PIN_I2C_SCL", scl)
     t = _set(t, "PIN_LED", pin("pin_led", "PIN_LED", "LED pin"))
+    if o.get("i2c_hz") not in (None, ""):
+        t = _set(t, "I2C_FREQ_HZ", _int(o.get("i2c_hz"), 1000, 1000000, "I2C clock", errors, 100000))
 
     # ---- relay outputs
     rows, sizes, gpio_needed, total = [], [], 0, 0
@@ -281,3 +283,63 @@ def from_profile(profile):
                      for c in profile.get("ch") or []],
         "renumbered": any(r.get("id") != k for k, r in enumerate(relays, 1)),
     }
+
+
+# ---------------------------------------------------------------- start from a meter
+
+_BASE = {"pin_sda": 8, "pin_scl": 9, "pin_led": 48, "led": 40, "read_s": 60, "report_s": 60, "hw_info": "",
+         "rtc": False, "tamper": True, "pin_tamper": 4, "ups": False, "pin_ups": 2, "ups_level": "LOW",
+         "ds18b20": False, "pin_temp": 6, "ds_max": 4, "sht": [], "battery": False, "pin_battery": 1,
+         "bat_div": 2.0, "bat_empty": 3.3, "bat_full": 4.2, "net_ws": True, "net_mqtt": True, "mesh": True, "ap_pass_id": True}
+DEFAULTS = {
+    "rbamp": dict(_BASE, boards=["0x50"], drdy=True, pin_drdy=5, gpio_pins="",
+                  relays=[{"driver": "RELAY_XL9535", "addr": "0x20", "n": 2, "high": True}],
+                  channels=[{"board": 1, "input": 1, "clamp": "SCT_30A", "relay_board": 1, "relay_out": 1},
+                            {"board": 1, "input": 2, "clamp": "SCT_30A", "relay_board": 1, "relay_out": 2}]),
+    "pzem_ac": dict(_BASE, pin_pzem_rx=5, pin_pzem_tx=6, pin_de=-1, shunt=100, channel_relay=1, pin_temp=10, gpio_pins="7",
+                    relays=[{"driver": "RELAY_GPIO", "addr": "", "n": 1, "high": True}]),
+}
+DEFAULTS["pzem_dc"] = dict(DEFAULTS["pzem_ac"])
+# fields the meter reports in its info message (cfgh) that the form has
+_CFGH_KEYS = ("pin_sda", "pin_scl", "i2c_hz", "pin_led", "led", "rtc", "tamper", "pin_tamper", "ups", "pin_ups", "ups_level",
+              "ds18b20", "pin_temp", "ds_max", "sht", "battery", "pin_battery", "bat_div", "bat_empty", "bat_full", "net_ws",
+              "net_mqtt", "mesh", "ap_pass_id", "read_s", "report_s", "hw_info", "relays", "gpio_pins", "pin_drdy", "drdy",
+              "pin_pzem_rx", "pin_pzem_tx", "pin_de", "channel_relay", "shunt")
+
+
+def meter_type(device):
+    if device.is_mc:
+        return "rbamp"
+    return "pzem_dc" if (device.kind == "dc" or (device.caps or {}).get("kind") == "dc") else "pzem_ac"
+
+
+def _hex(a):
+    return f"0x{int(a):02X}" if a else ""
+
+
+def from_meter(device):
+    """The generator form values of a meter -> (options, source).
+
+    Order of trust: the config.h data the meter reported in its last info message (`cfgh`: parts, pins, defaults), the hardware
+    profile it uses now (rbAmp boards, relay boards, channels), and the form defaults for whatever is still missing.
+    source: {"meter", "cfgh" (bool), "profile" (bool), "info_at"}."""
+    mt = meter_type(device)
+    o = {k: (list(v) if isinstance(v, list) else v) for k, v in DEFAULTS[mt].items()}
+    h = (device.last_info or {}).get("cfgh") or {}
+    for k in _CFGH_KEYS:
+        if k not in h:
+            continue
+        v = h[k]
+        if k == "relays":
+            v = [{"driver": r.get("driver"), "addr": _hex(r.get("addr")), "n": r.get("n"), "high": bool(r.get("high"))} for r in v or []]
+        elif k == "sht":
+            v = [{"type": s.get("type"), "addr": _hex(s.get("addr"))} for s in v or []]
+        o[k] = v
+    prof = device.hw_current if (device.hw_current or {}).get("ch") else device.hw_profile
+    has_prof = bool(device.is_mc and (prof or {}).get("ch"))
+    if has_prof:
+        o.update(from_profile(prof))   # boards, relays, channels (changes sent from Update Device I/O included)
+    if mt == "rbamp":
+        o.setdefault("drdy", True)
+    return o, {"meter": mt, "cfgh": bool(h), "profile": has_prof, "info_at": device.last_info_at}
+

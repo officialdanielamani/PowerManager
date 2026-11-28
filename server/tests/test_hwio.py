@@ -4,7 +4,7 @@ import copy
 import pytest
 
 from app.extensions import db
-from app.models import Command, Device, User
+from app.models import Command, Device, User, now
 from app.services import hub, hwprofile, ingest
 
 from .conftest import FakeConn
@@ -142,7 +142,7 @@ def test_generator_starts_from_the_meter(app, admin, mc):
     assert j["channels"][0] == {"board": 1, "input": 1, "clamp": "SCT_10A", "relay_board": 1, "relay_out": 1}
     assert j["channels"][5]["clamp"] == "SCT_100A" and len(j["channels"]) == 7
     html = admin.get("/firmware/config").get_data(as_text=True)
-    assert 'id="gFrom"' in html and "Start from the hardware of a meter" in html
+    assert 'id="gFrom"' in html and "Start from a meter" in html
     # the generated config.h really takes those values
     from app.services import cfggen
     form = {"meter": "rbamp", "pin_sda": 8, "pin_scl": 9, "pin_led": 48, "pin_drdy": 5, "drdy": True, "tamper": True, "pin_tamper": 4,
@@ -152,13 +152,60 @@ def test_generator_starts_from_the_meter(app, admin, mc):
 
 
 def test_no_profile_known_yet(app, admin):
+    """Nothing known (offline, no info, no profile): the form keeps its defaults."""
     assert admin.post("/api/v1/pair", json={"code": _code(admin), "device_id": "HWIO0003", "fw": "1.2.0", "proto": 1,
                                             "caps": CAPS}).status_code == 200
     with app.app_context():
         pk = Device.query.filter_by(device_id="HWIO0003").one().id
-    r = admin.get(f"/firmware/config/from-meter/{pk}")
-    assert r.status_code == 404 and not r.get_json()["ok"]
-    assert 'id="gFrom"' not in admin.get("/firmware/config").get_data(as_text=True)
+    j = admin.get(f"/firmware/config/from-meter/{pk}").get_json()
+    assert j["ok"] and j["source"] == "default" and j["pin_sda"] == 8 and j["mesh"] is True and j["net_mqtt"] is True
+    r = admin.get(f"/firmware/io/{pk}/config.h")
+    assert r.status_code == 409 and "has not reported" in r.get_json()["errors"][0]
+
+
+CFGH = {"pin_sda": 7, "pin_scl": 9, "i2c_hz": 50000, "pin_led": 48, "led": 40, "rtc": True, "tamper": True, "pin_tamper": 4, "ups": True,
+        "pin_ups": 2, "ups_level": "HIGH", "ds18b20": False, "pin_temp": 6, "ds_max": 4, "sht": [{"type": "SHT_3X", "addr": 68}],
+        "battery": True, "pin_battery": 1, "bat_div": 2.0, "bat_empty": 3.3, "bat_full": 4.2, "net_ws": True, "net_mqtt": False,
+        "mesh": False, "ap_pass_id": True, "read_s": 30, "report_s": 60, "hw_info": "Limpahan", "pin_drdy": 5, "drdy": True,
+        "relays": [{"driver": "RELAY_MCP23017", "addr": 32, "n": 16, "high": True}], "gpio_pins": ""}
+
+
+def test_generator_follows_the_info_of_the_meter(app, admin, mc, monkeypatch):
+    """MQTT / mesh off, SDA 7: the form and the downloaded config.h follow what the meter reported (cfgh in its info message)."""
+    import re
+    with app.app_context():
+        d = db.session.get(Device, mc)
+        d.hw_current = dict(NEW, ver=3)
+        d.last_info = {"fw": "1.2.0", "cfgh": CFGH}
+        d.last_info_at = now()
+        db.session.commit()
+    j = admin.get(f"/firmware/config/from-meter/{mc}").get_json()
+    assert j["source"] == "last" and j["meter"] == "rbamp"                  # offline: the last info
+    assert (j["pin_sda"], j["mesh"], j["net_mqtt"], j["rtc"], j["ups_level"], j["read_s"]) == (7, False, False, True, "HIGH", 30)
+    assert j["sht"] == [{"type": "SHT_3X", "addr": "0x44"}] and j["boards"] == ["0x50", "0x51"]    # boards / channels: the hardware profile
+    r = admin.get(f"/firmware/io/{mc}/config.h")
+    assert r.status_code == 200 and "attachment" in r.headers["Content-Disposition"]
+    text = r.get_data(as_text=True)
+    assert re.search(r"#define PIN_I2C_SDA 7\b", text) and re.search(r"#define MESH_ENABLE 0\b", text) and re.search(r"#define NET_MQTT 0\b", text)
+    assert re.search(r"#define I2C_FREQ_HZ 50000\b", text) and "{ 0x50, 0x51 }" in text and "SHT_3X, 0x44" in text and 'HW_INFO "Limpahan"' in text
+    assert re.search(r"#define DEFAULT_READ_S 30\b", text)
+
+
+def test_generator_asks_the_online_meter(app, admin, mc, monkeypatch):
+    from app.services import commands, hub
+    monkeypatch.setattr(hub, "is_online", lambda pk: True)
+    asked = []
+
+    def fake_issue(device, c, params, user=None):
+        asked.append(c)
+        device.last_info = {"fw": "1.2.0", "cfgh": dict(CFGH, pin_sda=11)}
+        device.last_info_at = (device.last_info_at or 0) + 1
+        db.session.commit()
+        return None, None
+    monkeypatch.setattr(commands, "issue", fake_issue)
+    j = admin.get(f"/firmware/config/from-meter/{mc}").get_json()
+    assert asked == ["get_info"] and j["source"] == "live" and j["pin_sda"] == 11
+
 
 
 def test_generator_relay_boards_a_and_b(app, admin):

@@ -5,6 +5,7 @@
 // so a sensor keeps its number over a restart.
 #pragma once
 #include <Arduino.h>
+#include <ArduinoJson.h>
 #include "../config.h"
 
 #define SHT_20 20  // SHT20 / HTU21D, address 0x40
@@ -31,6 +32,7 @@ float humidity(uint8_t i);   // %RH (SHT only); NAN = none
 bool hasHumidity();          // at least one SHT sensor configured
 bool takeFresh();            // true once after every complete round of readings (record them)
 String name(uint8_t i);      // "SHT40 @0x44" / "DS18B20 28-0316a2794e1f"
+void shtJson(JsonArray a);    // the SHT_SENSORS of config.h as [{type, addr}] (the info message: config.h of this meter)
 String summary();            // "T1 SHT40 @0x44 24.5 C 55 %RH, T2 DS18B20 28-0316a2794e1f 24.5 C"
 #else
 inline void begin() {}
@@ -41,6 +43,7 @@ inline float humidity(uint8_t) { return NAN; }
 inline bool hasHumidity() { return false; }
 inline bool takeFresh() { return false; }
 inline String name(uint8_t) { return ""; }
+inline void shtJson(JsonArray) {}
 inline String summary() { return "off"; }
 #endif
 }  // namespace temp

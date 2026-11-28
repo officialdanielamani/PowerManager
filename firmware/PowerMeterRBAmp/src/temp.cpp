@@ -341,5 +341,17 @@ String summary() {
   return s;
 }
 
+void shtJson(JsonArray a) {
+#if TEMP_SHT
+  for (uint8_t j = 0; j < SHT_N; j++) {
+    JsonObject o = a.add<JsonObject>();
+    o["type"] = SHT[j].type == SHT_20 ? "SHT_20" : SHT[j].type == SHT_3X ? "SHT_3X" : "SHT_4X";
+    o["addr"] = SHT[j].address;
+  }
+#else
+  (void)a;
+#endif
+}
+
 }  // namespace temp
 #endif  // TEMP_ENABLE
