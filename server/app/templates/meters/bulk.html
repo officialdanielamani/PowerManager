@@ -118,10 +118,9 @@
     {% endcall %}
 
     {% call section('voltage', groups.voltage) %}
-      <div class="input-group" style="max-width:340px">
-        <span class="input-group-text">Min</span><input class="form-control" type="number" step="0.1" min="0" max="400" name="volt_min" value="{{ val('volt_min', cfg.get('volt_min', 0)) }}">
-        <span class="input-group-text">Max</span><input class="form-control" type="number" step="0.1" min="0" max="400" name="volt_max" value="{{ val('volt_max', cfg.get('volt_max', 0)) }}">
-        <span class="input-group-text">V</span></div>
+      <div class="d-flex flex-wrap align-items-center gap-2">
+        <div class="input-group" style="width:190px"><span class="input-group-text">Min</span><input class="form-control" type="number" step="0.1" min="0" max="400" name="volt_min" value="{{ val('volt_min', cfg.get('volt_min', 0)) }}"></div>
+        <div class="input-group" style="width:190px"><span class="input-group-text">Max</span><input class="form-control" type="number" step="0.1" min="0" max="400" name="volt_max" value="{{ val('volt_max', cfg.get('volt_max', 0)) }}"><span class="input-group-text">V</span></div></div>
       <div class="form-text">0 = no limit on that side.</div>
       {{ action_radios('volt_action', val('volt_action', cfg.get('volt_action', 'hold')), protect_actions, 'hold', 'If out of range') }}
     {% endcall %}

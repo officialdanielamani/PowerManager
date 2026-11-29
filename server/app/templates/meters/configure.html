@@ -242,10 +242,9 @@
       {% endif %}
       {# 4. voltage #}
       <label class="form-label fw-semibold mb-1">Operating Voltage Range</label>
-      <div class="input-group" style="max-width:340px">
-        <span class="input-group-text">Min</span><input class="form-control" type="number" step="0.1" min="0" max="400" name="volt_min" value="{{ val('volt_min', cfg.get('volt_min', 0)) }}">
-        <span class="input-group-text">Max</span><input class="form-control" type="number" step="0.1" min="0" max="400" name="volt_max" value="{{ val('volt_max', cfg.get('volt_max', 0)) }}">
-        <span class="input-group-text">V</span>
+      <div class="d-flex flex-wrap align-items-center gap-2">
+        <div class="input-group" style="width:190px"><span class="input-group-text">Min</span><input class="form-control" type="number" step="0.1" min="0" max="400" name="volt_min" value="{{ val('volt_min', cfg.get('volt_min', 0)) }}"></div>
+        <div class="input-group" style="width:190px"><span class="input-group-text">Max</span><input class="form-control" type="number" step="0.1" min="0" max="400" name="volt_max" value="{{ val('volt_max', cfg.get('volt_max', 0)) }}"><span class="input-group-text">V</span></div>
         {% if d.kind != 'dc' %}<button type="button" class="btn btn-outline-secondary" id="voltDefault">Set to Default</button>{% endif %}</div>
       <div class="form-text">0 = no limit on that side. Out of range = 3 s in a row; back in range = 10 s in a row. No {{ d.kind|upper }} supply at all is reported as "No voltage", not here.</div>
       {{ action_radios('volt_action', val('volt_action', cfg.get('volt_action', 'hold')), protect_actions, 'hold', 'If out of range') }}
