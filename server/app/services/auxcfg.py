@@ -40,7 +40,8 @@ def sources(device):
 
 
 def default():
-    return {"name": "", "mode": "manual", "override": False, "else": "off", "sched": [], "events": [], "ev_on": True}
+    return {"name": "", "mode": "manual", "override": False, "else": "off", "sched": [], "events": [], "ev_on": True,
+            "hide": False, "link": None}
 
 
 def norm(a):
@@ -77,6 +78,14 @@ def _date(raw):
         return None
 
 
+def devconfig_channels(device):
+    """Channels a relay can be tied to (the measured channels of the meter)."""
+    try:
+        return max(1, min(16, int(((device.caps or {}).get("channels")) or 1))) if device is not None else 16
+    except (TypeError, ValueError):
+        return 1
+
+
 def parse_form(form, n, errors, device=None):
     """AUX relays from the Configuration form (field names: aux_<field>_<j>, schedule rows aux_s<k>_...)."""
     out = []
@@ -91,6 +100,11 @@ def parse_form(form, n, errors, device=None):
         mode = form.get(f"aux_mode_{j}", "manual")
         a["mode"] = mode if mode in MODES else "manual"
         a["override"] = form.get(f"aux_override_{j}") == "on"
+        a["hide"] = form.get(f"aux_hide_{j}") == "on"   # not shown on the Info page (server only)
+        link = str(form.get(f"aux_link_{j}", "")).strip()   # tied to a channel: OFF while it has no session / no kWh left
+        n_ch = devconfig_channels(device)
+        if link.isdigit() and int(link) < n_ch:
+            a["link"] = int(link)
         a["else"] = "on" if form.get(f"aux_else_{j}") == "on" else "off"
         for k in range(SCHED_MAX):
             if form.get(f"aux_s{k}_use_{j}") != "on":
@@ -162,6 +176,8 @@ def to_device(items):
         a = norm(a)
         doc = {"i": j, "name": a.get("name", ""), "mode": a["mode"], "override": bool(a.get("override")),
                "else": a.get("else", "off")}
+        if isinstance(a.get("link"), int):
+            doc["link"] = a["link"]
         if a["mode"] == "schedule":
             doc["sched"] = []
             for s in (a.get("sched") or [])[:SCHED_MAX]:
@@ -188,6 +204,15 @@ def tz_minutes():
 
 def describe(a, device=None):
     """One line for the Info page: 'Schedule: ON Every day 18:00-23:59; ON Sat 01:00-02:00'."""
+    text = _describe(a, device)
+    link = norm(a).get("link")
+    if isinstance(link, int):
+        who = device.channel_name(link) if device is not None else f"CH{link + 1}"
+        text += f" · only while {who} has a session with kWh left (otherwise OFF)"
+    return text
+
+
+def _describe(a, device=None):
     a = norm(a)
     if a["mode"] == "schedule":
         parts = []

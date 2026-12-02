@@ -216,3 +216,27 @@ def test_save_returns_to_configuration(app, admin):
         db.session.commit()
     r = admin.post(f"/meters/{pk}/configure", data=_form())      # nothing changed
     assert r.status_code == 302 and r.headers["Location"].endswith(f"/meters/{pk}/configure")
+
+
+def test_aux_hide_and_channel_link(app, admin):
+    from app.routes.main import _aux_summary
+    pk = _mc_with_aux(app, admin)
+    form = _form(**{"mode": "independent", "aux_name_0": "Lamp", "aux_hide_0": "on", "aux_link_0": "1", "aux_mode_0": "schedule",
+                    "aux_s0_use_0": "on", "aux_s0_start_0": "08:00", "aux_s0_end_0": "20:00", "aux_s0_days_0": ["0", "1", "2"],
+                    "aux_name_1": "Fan", "aux_link_1": "99"})
+    assert admin.post(f"/meters/{pk}/configure", data=form).status_code in (200, 302)
+    with app.app_context():
+        d = db.session.get(Device, pk)
+        a0, a1 = d.cfg["aux"][0], d.cfg["aux"][1]
+        assert a0["hide"] is True and a0["link"] == 1 and a1["hide"] is False and a1["link"] is None   # an unknown channel is ignored
+        doc = auxcfg.to_device(d.cfg["aux"])
+        assert doc[0]["link"] == 1 and "link" not in doc[1]
+        text = auxcfg.describe(a0, d)
+        assert "only while" in text and "otherwise OFF" in text
+        st = {"aux": [{"i": 0, "relay": 13, "on": False, "mode": "schedule", "link_off": True},
+                      {"i": 1, "relay": 14, "on": False, "mode": "manual"}]}
+        assert [x["name"] for x in _aux_summary(d, st)] == ["AUX2 Fan"]                       # AUX1 is hidden
+        d.cfg = dict(d.cfg, aux=[dict(a0, hide=False), a1])
+        assert _aux_summary(d, st)[0]["link_off"] is True
+    html = admin.get(f"/meters/{pk}/configure").get_data(as_text=True)
+    assert 'name="aux_hide_0"' in html and 'name="aux_link_0"' in html

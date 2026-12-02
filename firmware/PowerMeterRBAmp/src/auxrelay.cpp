@@ -21,6 +21,7 @@ static const float HYST[] = {1.0f, 2.0f, 0.1f, 10.0f, 0.01f, 0, 0, 0, 0, 0, 0, 0
 static const uint32_t MIN_SWITCH_MS = 5000;                      // event mode: at most one change per 5 s
 static const uint8_t TOTAL = 255;                                 // amp / watt: all channels together
 static const uint8_t ANY = 254;                                   // any channel (amp, watt, kWh, session, trip)
+static const uint8_t NO_LINK = 255;                               // not tied to a channel
 
 struct Sched {
   uint8_t used = 0, on = 1, days = 0x7F;  // days: bit 0 = Monday ... bit 6 = Sunday; 0 = by date (below)
@@ -36,13 +37,14 @@ static const uint8_t EV_MAX = 3;         // event mode: up to 3 conditions, OR-e
 struct Cfg {
   char name[21] = "";
   uint8_t mode = M_MANUAL, override = 0, elseOn = 0;
+  uint8_t link = NO_LINK;  // channel the relay is tied to: OFF whenever that channel has no running session or no kWh left
   Sched s[SCHED_MAX];
   uint8_t nev = 0;        // conditions used
   uint8_t evOn = 1;       // while ANY condition is true the relay is ON (1) or OFF (0); otherwise the opposite
   Rule ev[EV_MAX];
 };
 struct Blob {
-  uint8_t version = 3;
+  uint8_t version = 4;
   int16_t tz = 0;  // local time = UTC + tz minutes (sent by the server, which knows the time zone)
   Cfg c[MAX];
 };
@@ -52,6 +54,7 @@ struct Run {
   bool autoState = false, autoKnown = false;
   bool ovr = false, ovrState = false;  // manual override of the automation
   bool out = false;       // what the relay does now
+  bool linkOff = false;   // held OFF now because the channel it is tied to has no session / no kWh left
   bool latched[EV_MAX] = {false, false, false};   // event condition currently true (hysteresis), per condition
   uint32_t lastAutoMs = 0;
   const char *src = nullptr;  // who caused the next change (manual commands)
@@ -84,7 +87,7 @@ void begin() {
   prefs.begin("aux", true);
   if (prefs.getBytesLength("cfg") == sizeof(Blob)) {
     prefs.getBytes("cfg", &active, sizeof(active));
-    if (active.version != 3) active = Blob();  // other layout: defaults, the server re-sends the config
+    if (active.version != 4) active = Blob();  // other layout: defaults, the server re-sends the config
   }
   uint16_t want = prefs.getUShort("want", 0);
   prefs.end();
@@ -122,6 +125,12 @@ bool parse(JsonArrayConst list, int tzMin, const char *&err) {
     const char *mode = a["mode"] | "manual";
     c.mode = !strcmp(mode, "schedule") ? M_SCHEDULE : !strcmp(mode, "event") ? M_EVENT : M_MANUAL;
     c.override = a["override"] | false;
+    int lk = a["link"] | -1;  // channel the relay is tied to (absent = none)
+    if (lk >= MAX_CH) {
+      err = "aux.link";
+      return false;
+    }
+    c.link = lk >= 0 ? lk : NO_LINK;
     c.elseOn = !strcmp(a["else"] | "off", "on");
     uint8_t k = 0;
     for (JsonObjectConst s : a["sched"].as<JsonArrayConst>()) {
@@ -355,6 +364,17 @@ void tick(const Inputs &in) {
       }
     }
     bool out = in.disabled ? false : c.mode == M_MANUAL ? rn.want : rn.ovr ? rn.ovrState : (rn.autoKnown && rn.autoState);
+    // Tied to a channel: it overrides everything (manual ON, schedule, event) with OFF while that channel has no running session
+    // or its kWh limit is used up (balance known and 0). No limit (balance unknown) counts as kWh left.
+    rn.linkOff = false;
+    if (c.link != NO_LINK && c.link < in.nch && !in.disabled) {
+      bool ok = in.running[c.link] && !(!isnan(in.balance[c.link]) && in.balance[c.link] <= 0);
+      if (!ok) {
+        rn.linkOff = true;
+        if (out && !why) why = "channel";
+        out = false;
+      }
+    }
     if (in.disabled && rn.out && !why) why = "disabled";
     if (out != rn.out) {
       rn.out = out;
@@ -390,6 +410,7 @@ bool set(uint8_t i, bool on, const char *src, const char *&err) {
   err = nullptr;
   if (i >= count()) err = "bad_aux";
   else if (on && disabledNow) err = "disabled";
+  else if (on && run[i].linkOff) err = "channel";   // the channel it is tied to has no session / no kWh left
   else if (active.c[i].mode != M_MANUAL && !active.c[i].override) err = "automation";  // override not allowed
   if (err) return false;
   Run &rn = run[i];
@@ -415,6 +436,7 @@ void stateJson(JsonArray a) {
     o["relay"] = hw::auxRelay(i);
     o["on"] = run[i].out;
     o["mode"] = MODE_NAME[active.c[i].mode % 3];
+    if (run[i].linkOff) o["link_off"] = true;
     if (active.c[i].mode != M_MANUAL) {
       o["auto"] = run[i].autoKnown && run[i].autoState;
       if (run[i].ovr) o["override"] = true;

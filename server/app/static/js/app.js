@@ -120,7 +120,8 @@ var PM = (function () {
       return '<div class="col-12 col-md-6 col-xl-4"><div class="border rounded p-2 h-100"><div class="d-flex align-items-center gap-2">' +
         '<span class="fw-semibold">' + esc(a.name) + '</span><span class="small text-body-secondary text-nowrap">' + esc(a.relay_label || 'relay ' + a.relay) + '</span>' + modeBadge +
         '<span class="ms-auto">' + chBadge({relay_on: a.on}) + '</span></div>' +
-        (a.desc && a.mode !== 'manual' ? '<div class="small text-body-secondary mt-1">' + esc(a.desc) + '</div>' : '') +
+        (a.desc && a.desc !== 'Manual' ? '<div class="small text-body-secondary mt-1">' + esc(a.desc) + '</div>' : '') +
+        (a.link_off ? '<div class="small text-warning mt-1"><i class="bi bi-lock me-1"></i>Held OFF: its channel has no session or no kWh left</div>' : '') +
         (canSwitch ? '<div class="d-flex gap-1 mt-2"><button class="btn btn-sm btn-success" data-mc-action="aux_on" data-i="' + a.i + '">ON</button>' +
                      '<button class="btn btn-sm btn-outline-secondary" data-mc-action="aux_off" data-i="' + a.i + '">OFF</button></div>'
                    : (admin ? '<div class="small text-body-secondary mt-2">Automatic (override not enabled)</div>' : '')) +

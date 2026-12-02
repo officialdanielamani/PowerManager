@@ -162,6 +162,8 @@ them off. Each one is set on the server (Configuration → AUX relays):
   (≥ / ≤ a value), a session running / ended, or Tamper / Over-current trip / Voltage protection / No Wi-Fi /
   No server active or not. Small hysteresis (1 °C, 2 %RH, 0.1 A, 10 W, 0.01 kWh) and at most one change per
   5 s; a missing value (sensor unplugged) keeps the last state.
+- **Hide**: the relay is not shown on the meter's Info page (server side; it still works).
+- **Only while [channel] has a session with kWh left**: ties the relay to a channel. Whatever the mode (manual, schedule, event) it is OFF while that channel has no running session or its kWh limit is used up; when the channel is back the automation takes over again. A manual ON is refused meanwhile. The meter does this itself (also offline).
 - **Enable override**: with an automation, the ON / OFF buttons still work and win until the automation
   changes state again (e.g. switched OFF at 01:05 inside a 01:00–02:00 ON window: stays OFF, and the next
   window switches it ON again). Without it the buttons are refused (`automation`).

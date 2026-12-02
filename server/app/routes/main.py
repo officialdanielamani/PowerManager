@@ -147,12 +147,14 @@ def _aux_summary(d, st):
         if not isinstance(a, dict) or not isinstance(a.get("i"), int):
             continue
         c = conf[a["i"]] if a["i"] < len(conf) else {}
+        if c.get("hide"):   # "Hide" in the AUX configuration: not shown on the Info page
+            continue
         mode = a.get("mode") or c.get("mode") or "manual"
         out.append({"i": a["i"], "relay": a.get("relay"), "relay_label": _relay_label(d, a.get("relay")), "on": bool(a.get("on")),
                     "name": f"AUX{a['i'] + 1}" + (f" {c.get('name')}" if c.get("name") else ""),
                     "mode": mode, "override": bool(a.get("override")),
                     "can_override": mode == "manual" or bool(c.get("override", a.get("can_override"))),
-                    "desc": auxcfg.describe(c, d) if c else ""})
+                    "desc": auxcfg.describe(c, d) if c else "", "link_off": bool(a.get("link_off"))})
     return out
 
 

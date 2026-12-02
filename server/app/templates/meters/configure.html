@@ -385,6 +385,17 @@
           </select>
           <div class="form-check mb-0 pm-aux-auto"><input class="form-check-input" type="checkbox" name="aux_override_{{ j }}" id="aux_override_{{ j }}" {{ chk('aux_override_' ~ j, a.get('override')) }}>
             <label class="form-check-label small" for="aux_override_{{ j }}">Enable override</label></div>
+          <div class="form-check mb-0" title="Not shown on the meter's Info page (it still works)"><input class="form-check-input" type="checkbox" name="aux_hide_{{ j }}" id="aux_hide_{{ j }}" {{ chk('aux_hide_' ~ j, a.get('hide')) }}>
+            <label class="form-check-label small" for="aux_hide_{{ j }}">Hide</label></div>
+        </div>
+        {% set lk = val('aux_link_' ~ j, a.get('link') if a.get('link') is not none else '') %}
+        <div class="d-flex flex-wrap gap-2 align-items-center mt-2 small">
+          <span>Only while</span>
+          <select class="form-select form-select-sm" style="width:210px" name="aux_link_{{ j }}" title="Whatever the mode (manual, schedule or event), this relay is OFF while the channel has no running session or its kWh limit is used up">
+            <option value="">any time (not tied to a channel)</option>
+            {% for ci in range(cfg.get('ch', [])|length) %}<option value="{{ ci }}" {{ 'selected' if lk|string == ci|string }}>{{ d.channel_name(ci) }}</option>{% endfor %}
+          </select>
+          <span class="text-body-secondary">has a session with kWh left; otherwise the relay is OFF (overrides the mode)</span>
         </div>
         {# schedule #}
         <div class="mt-2 pm-aux-sched">
