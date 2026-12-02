@@ -415,7 +415,7 @@ static bool parseConfig(JsonObject c, MeterConfig &out, String &err) {
   }
   m.amp_max = amp;
   const char *aerr = nullptr;  // AUX relays: names + automation (applied with the rest in applyConfig)
-  if (!auxrelay::parse(c["aux"].as<JsonArrayConst>(), c["tz_min"] | 0, aerr)) {
+  if (!auxrelay::parse(c["aux"].as<JsonArrayConst>(), c["ch"].as<JsonArrayConst>(), c["tz_min"] | 0, aerr)) {
     err = aerr;
     return false;
   }

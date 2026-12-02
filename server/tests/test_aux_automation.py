@@ -218,25 +218,39 @@ def test_save_returns_to_configuration(app, admin):
     assert r.status_code == 302 and r.headers["Location"].endswith(f"/meters/{pk}/configure")
 
 
-def test_aux_hide_and_channel_link(app, admin):
+def test_aux_hide(app, admin):
     from app.routes.main import _aux_summary
     pk = _mc_with_aux(app, admin)
-    form = _form(**{"mode": "independent", "aux_name_0": "Lamp", "aux_hide_0": "on", "aux_link_0": "1", "aux_mode_0": "schedule",
-                    "aux_s0_use_0": "on", "aux_s0_start_0": "08:00", "aux_s0_end_0": "20:00", "aux_s0_days_0": ["0", "1", "2"],
-                    "aux_name_1": "Fan", "aux_link_1": "99"})
+    form = _form(**{"aux_name_0": "Lamp", "aux_hide_0": "on", "aux_name_1": "Fan"})
     assert admin.post(f"/meters/{pk}/configure", data=form).status_code in (200, 302)
     with app.app_context():
         d = db.session.get(Device, pk)
-        a0, a1 = d.cfg["aux"][0], d.cfg["aux"][1]
-        assert a0["hide"] is True and a0["link"] == 1 and a1["hide"] is False and a1["link"] is None   # an unknown channel is ignored
-        doc = auxcfg.to_device(d.cfg["aux"])
-        assert doc[0]["link"] == 1 and "link" not in doc[1]
-        text = auxcfg.describe(a0, d)
-        assert "only while" in text and "otherwise OFF" in text
-        st = {"aux": [{"i": 0, "relay": 13, "on": False, "mode": "schedule", "link_off": True},
-                      {"i": 1, "relay": 14, "on": False, "mode": "manual"}]}
-        assert [x["name"] for x in _aux_summary(d, st)] == ["AUX2 Fan"]                       # AUX1 is hidden
-        d.cfg = dict(d.cfg, aux=[dict(a0, hide=False), a1])
-        assert _aux_summary(d, st)[0]["link_off"] is True
+        assert d.cfg["aux"][0]["hide"] is True and d.cfg["aux"][1]["hide"] is False
+        st = {"aux": [{"i": 0, "relay": 13, "on": False, "mode": "manual"}, {"i": 1, "relay": 14, "on": False, "mode": "manual"}]}
+        assert [x["name"] for x in _aux_summary(d, st)] == ["AUX2 Fan"]            # AUX1 is hidden on the Info page
+        assert "hide" not in auxcfg.to_device(d.cfg["aux"])[0]                    # server only: not sent to the meter
     html = admin.get(f"/meters/{pk}/configure").get_data(as_text=True)
-    assert 'name="aux_hide_0"' in html and 'name="aux_link_0"' in html
+    assert 'name="aux_hide_0"' in html and "aux_link" not in html                  # an AUX relay is independent of channels and sessions
+
+
+def test_channel_relay_schedule(app, admin):
+    """Relay schedule of a measured channel: part of the config (ch[].rsched); the session and limits stay in charge (meter side)."""
+    pk = _mc_with_aux(app, admin)
+    form = _form(**{"mode": "independent", "chr_mode_0": "schedule", "chr_else_0": "off", "chr_s0_use_0": "on", "chr_s0_on_0": "on",
+                    "chr_s0_start_0": "08:00", "chr_s0_end_0": "20:00", "chr_s0_days_0": ["0", "1", "2", "3", "4"], "chr_mode_1": "manual"})
+    assert admin.post(f"/meters/{pk}/configure", data=form).status_code in (200, 302)
+    with app.app_context():
+        d = db.session.get(Device, pk)
+        assert d.cfg["ch"][0]["rsched"]["mode"] == "schedule" and d.cfg["ch"][1]["rsched"]["mode"] == "manual"
+        chs = devconfig.to_device(d.cfg, 1)["cfg"]["ch"]
+        r = chs[0]["rsched"]
+        assert r["else"] == "off" and r["sched"][0] == {"on": True, "start": 480, "end": 1200, "days": 31}
+        assert "rsched" not in chs[1]                                               # manual: nothing sent
+        assert auxcfg.describe_channel_sched(d.cfg["ch"][0]["rsched"]).startswith("Relay schedule: ON")
+        assert auxcfg.describe_channel_sched(d.cfg["ch"][1]["rsched"]) == ""
+    # a schedule needs a window
+    bad = _form(**{"mode": "independent", "chr_mode_0": "schedule"})
+    r = admin.post(f"/meters/{pk}/configure", data=bad)
+    assert b"add at least one schedule" in r.data
+    html = admin.get(f"/meters/{pk}/configure").get_data(as_text=True)
+    assert 'name="chr_mode_0"' in html and "session and limits stay in charge" in html

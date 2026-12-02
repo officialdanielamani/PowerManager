@@ -316,6 +316,7 @@ def _parse_mc(form, device, cfg, errors):
         a = form.get(f"kwh_action_{i}", DEFAULT_KWH_ACTION)
         c["kwh_action"] = a if a in KWH_ACTIONS else DEFAULT_KWH_ACTION
         c.update(_parse_sess(form, f"_{i}", errors, label))
+        c["rsched"] = auxcfg.parse_channel_sched(form, i, errors, label[:-2])   # relay schedule of the channel (session and limits stay in charge)
         prev = ((device.cfg or {}).get("ch") or [])
         if i < len(prev) and prev[i].get("next"):
             c["next"] = prev[i]["next"]   # a scheduled next session is not part of this form: keep it
@@ -366,6 +367,7 @@ def parse_form(form, device):
         action = form.get(f"kwh_action_{i}", DEFAULT_KWH_ACTION)
         ch["kwh_action"] = action if action in KWH_ACTIONS else DEFAULT_KWH_ACTION
         ch["amp_max"] = _num(form, f"amp_max_{i}", float, 0, rating, f"CH{i+1} max A", errors, 0.0)
+        ch["rsched"] = auxcfg.parse_channel_sched(form, i, errors, f"CH{i+1}")
 
     cfg["volt_min"] = _num(form, "volt_min", float, VOLT_MIN, VOLT_MAX, "Min voltage", errors, 0.0)
     cfg["volt_max"] = _num(form, "volt_max", float, VOLT_MIN, VOLT_MAX, "Max voltage", errors, 0.0)
@@ -466,6 +468,7 @@ def to_device(cfg, ver, calib=None):
             "ch": [{"i": i, "name": c.get("name", ""), "amp_max": float(c.get("amp_max", 0) or 0),
                     "kwh_max": float(c.get("kwh_max", 0) or 0), "kwh_action": c.get("kwh_action", DEFAULT_KWH_ACTION),
                     "dis": bool(c.get("disabled")), "sess": _sess_doc(c), **_calib_doc(calib, i),
+                    **({"rsched": rs} if (rs := auxcfg.channel_sched_doc(c.get("rsched"))) else {}),
                     **({"next": nd} if (nd := next_doc(c.get("next"))) else {})} for i, c in enumerate(cfg.get("ch", []))],
             "tare_limits": bool(cfg.get("tare_limits", True)),
             "aux": auxcfg.to_device(cfg.get("aux")),
@@ -491,7 +494,8 @@ def to_device(cfg, ver, calib=None):
             "summary": bool(cfg.get("summary")),
             "ch": [
                 {"i": i, "kwh_max": float(c.get("kwh_max", 0)), "kwh_action": kwh_action(c),
-                 "amp_max": float(c.get("amp_max", 0)), **_calib_doc(calib, i)}
+                 "amp_max": float(c.get("amp_max", 0)), **_calib_doc(calib, i),
+                 **({"rsched": rs} if (rs := auxcfg.channel_sched_doc(c.get("rsched"))) else {})}
                 for i, c in enumerate(cfg.get("ch", []))
             ],
             "aux": auxcfg.to_device(cfg.get("aux")),

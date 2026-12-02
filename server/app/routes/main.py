@@ -154,7 +154,7 @@ def _aux_summary(d, st):
                     "name": f"AUX{a['i'] + 1}" + (f" {c.get('name')}" if c.get("name") else ""),
                     "mode": mode, "override": bool(a.get("override")),
                     "can_override": mode == "manual" or bool(c.get("override", a.get("can_override"))),
-                    "desc": auxcfg.describe(c, d) if c else "", "link_off": bool(a.get("link_off"))})
+                    "desc": auxcfg.describe(c, d) if c else ""})
     return out
 
 
@@ -180,6 +180,7 @@ def _mc_summary(d, base, show_price, allowed=None):
              "relay_on": bool(rl.get("on")), "relay_block": rl.get("block"), "tripped": bool(rl.get("tripped")),
              "amp_max": (ccfg[i].get("amp_max") if i < len(ccfg) else 0) or 0,
              "disabled": bool(ccfg[i].get("disabled")) if i < len(ccfg) else False,
+             "relay_sched": auxcfg.describe_channel_sched(ccfg[i].get("rsched")) if i < len(ccfg) else "",
              "next_at": ((ccfg[i].get("next") or {}).get("at") if i < len(ccfg) else None),
              "next_at_local": settings.fmt_ts((ccfg[i].get("next") or {}).get("at"), with_seconds=False) if i < len(ccfg) and (ccfg[i].get("next") or {}).get("at") else None,
              "reversed": bool(((st.get("clamp_rev") or {}).get(str(i)) or {}).get("flag")),

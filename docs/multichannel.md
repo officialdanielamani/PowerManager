@@ -147,6 +147,14 @@ stay in `config.h`. Hardwired expander addresses (MCP23017, XL9535, PCF8574) are
 checked with **Scan Address**; an rbAmp module's own address is written to the module by the wizard, with only
 that module connected.
 
+## Relay schedule of a channel
+
+Configuration → Channels (and the single-channel limits of a PZEM meter): per channel **Relay: Manual / Schedule**. A schedule has up to 14 windows
+(by week day or by date, ON or OFF, local time) and an "otherwise" state, like an AUX relay. The difference: a channel stays tied to its
+session and limits. When the schedule wants ON, the relay is ON only if the session is running and no limit stops it; ON in a window while
+the session has ended leaves the channel OFF (and it comes ON when a session starts inside the window). A manual ON / OFF wins until
+the scheduled state changes. An **AUX relay** is the opposite: independent of sessions and limits. The meter does both itself, also offline.
+
 ## AUX relays
 
 Relay outputs that no channel uses (both firmwares; PZEM: every relay except `CHANNEL_RELAY`) are **AUX
@@ -163,7 +171,6 @@ them off. Each one is set on the server (Configuration → AUX relays):
   No server active or not. Small hysteresis (1 °C, 2 %RH, 0.1 A, 10 W, 0.01 kWh) and at most one change per
   5 s; a missing value (sensor unplugged) keeps the last state.
 - **Hide**: the relay is not shown on the meter's Info page (server side; it still works).
-- **Only while [channel] has a session with kWh left**: ties the relay to a channel. Whatever the mode (manual, schedule, event) it is OFF while that channel has no running session or its kWh limit is used up; when the channel is back the automation takes over again. A manual ON is refused meanwhile. The meter does this itself (also offline).
 - **Enable override**: with an automation, the ON / OFF buttons still work and win until the automation
   changes state again (e.g. switched OFF at 01:05 inside a 01:00–02:00 ON window: stays OFF, and the next
   window switches it ON again). Without it the buttons are refused (`automation`).

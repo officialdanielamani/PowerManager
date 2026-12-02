@@ -1100,10 +1100,49 @@ static void checkNext() {
   }
 }
 
+// Relay schedule of a measured channel (config ch[].rsched, auxrelay.h): a change of the scheduled state sets the channel's wish (wantOn).
+// Session and limits stay in charge: the relay is only ON when they allow it, so a window that wants ON while the session has ended
+// leaves the channel OFF (and it comes ON when a session starts inside the window). An AUX relay is a different thing: it does not look
+// at sessions at all. A manual ON / OFF wins until the scheduled state changes again.
+static int8_t chSched_[MC_MAX_CH];
+static uint32_t chSchedGen_ = 0;
+struct SchedCtx {
+  int8_t ch;
+  bool on;
+};
+static void applyChannelSchedules() {
+  // caller holds StateLock
+  uint32_t gen = auxrelay::chSchedGen();
+  if (gen != chSchedGen_) {  // first pass, or new schedules / time zone: apply the state again
+    chSchedGen_ = gen;
+    for (uint8_t i = 0; i < MC_MAX_CH; i++) chSched_[i] = -3;
+  }
+  for (uint8_t i = 0; i < g.nch && i < MC_MAX_CH; i++) {
+    int8_t st = auxrelay::chSchedState(i);
+    if (st < 0) {  // no schedule (or no clock yet): nothing to apply, apply when there is
+      if (st == -1) chSched_[i] = -3;
+      continue;
+    }
+    if (st == chSched_[i]) continue;
+    chSched_[i] = st;
+    if (g.disabled || g.cfg.ch[i].disabled || g.ch[i].wantOn == (st == 1)) continue;  // a disabled channel keeps its relay off
+    g.ch[i].wantOn = st == 1;
+    saveFlags();
+    SchedCtx ctx = {(int8_t)i, st == 1};
+    emitEvent("ch_schedule", [](JsonObject o, void *p) {
+      o["ch"] = ((SchedCtx *)p)->ch;
+      o["on"] = ((SchedCtx *)p)->on;
+    }, &ctx);
+    Serial.printf("[relay] CH%u scheduled %s (the session and limits still decide)\n", i + 1, st == 1 ? "ON" : "OFF");
+    bump();
+  }
+}
+
 static void checkRules(bool firstPass) {
   StateLock l;
   checkNext();
   checkReboot();
+  applyChannelSchedules();
   uint8_t slots = sessSlots();
   // No session starts on its own after pairing: the admin starts the first one(s) with Renew.
 

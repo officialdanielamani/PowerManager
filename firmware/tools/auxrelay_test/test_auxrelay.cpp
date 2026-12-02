@@ -18,7 +18,7 @@ int main() {
      "ev_on":true,"events":[{"src":"temp","idx":1,"cmp":"over","value":50}]},
     {"i":2,"name":"Night","mode":"schedule","else":"off","sched":[{"on":true,"start":1320,"end":360,"days":1}]}])");
   const char *err = nullptr;
-  assert(auxrelay::parse(d.as<JsonArrayConst>(), 480, err));
+  assert(auxrelay::parse(d.as<JsonArrayConst>(), JsonArrayConst(), 480, err));
   auxrelay::commit();
   auxrelay::Inputs in; in.nch = 1; in.readOk = true;
   auto step = [&](uint32_t now) { g_now = now; g_ms += 6000; auxrelay::tick(in); };
@@ -53,7 +53,7 @@ int main() {
                                                    {"on":true,"start":0,"end":0,"date":[0,1,1]}]},
     {"i":1,"mode":"event","ev_on":true,"events":[{"src":"watt","idx":254,"cmp":"over","value":100}]},
     {"i":2,"mode":"event","ev_on":true,"events":[{"src":"tamper","active":true}]}])");
-  assert(auxrelay::parse(d.as<JsonArrayConst>(), 480, err));
+  assert(auxrelay::parse(d.as<JsonArrayConst>(), JsonArrayConst(), 480, err));
   auxrelay::commit();
   const int XMAS = 48;  // days from Sat 2026-11-07 to Fri 2026-12-25
   step(T(XMAS, 19, 59)); assert(!on(1));
@@ -79,7 +79,7 @@ int main() {
     {"i":0,"mode":"event","ev_on":true,"events":[{"src":"wifi","active":true},{"src":"tamper","active":true},{"src":"temp","idx":1,"cmp":"over","value":50}]},
     {"i":1,"mode":"event","ev_on":false,"events":[{"src":"wifi","active":true},{"src":"session","running":false}]},
     {"i":2,"mode":"event","ev_on":true,"events":[{"src":"tamper","active":true}]}])");
-  assert(auxrelay::parse(d.as<JsonArrayConst>(), 480, err));
+  assert(auxrelay::parse(d.as<JsonArrayConst>(), JsonArrayConst(), 480, err));
   auxrelay::commit();
   g_temp[1] = 20; in.running[0] = true;
   step(T(70, 12, 0)); assert(!on(1) && on(2) && !on(3));   // nothing true: AUX1 off; AUX2 (OFF while any) is ON; AUX3 off
@@ -97,29 +97,35 @@ int main() {
   in.tamper = false; g_temp[1] = 20;
   // a 4th condition is refused
   deserializeJson(d, R"([{"i":0,"mode":"event","events":[{"src":"wifi"},{"src":"tamper"},{"src":"server"},{"src":"ups"}]}])");
-  assert(!auxrelay::parse(d.as<JsonArrayConst>(), 480, err) && !strcmp(err, "aux.event"));
+  assert(!auxrelay::parse(d.as<JsonArrayConst>(), JsonArrayConst(), 480, err) && !strcmp(err, "aux.event"));
   deserializeJson(d, R"([{"i":0,"mode":"event","events":[]}])");
-  assert(!auxrelay::parse(d.as<JsonArrayConst>(), 480, err));   // event mode needs a condition
-  // Tied to a channel: OFF (overriding manual ON, schedule and event) while that channel has no running session or no kWh left
-  in.disabled = false; in.tamper = false;
-  in.nch = 2; in.running[1] = true; in.balance[1] = NAN;                       // channel 2: session running, no kWh limit
-  deserializeJson(d, R"([{"i":0,"mode":"manual","link":1},
-    {"i":1,"mode":"schedule","else":"on","link":1,"sched":[]},
-    {"i":2,"mode":"event","ev_on":true,"events":[{"src":"tamper","active":false}],"link":1}])");
-  assert(auxrelay::parse(d.as<JsonArrayConst>(), 480, err)); auxrelay::commit();
-  step(T(80, 12, 0)); assert(on(2) && on(3));                                      // schedule else-ON and event true: the channel is fine
-  assert(auxrelay::set(0, true, "server", err)); step(T(80, 12, 1)); assert(on(1)); // manual ON allowed
-  in.running[1] = false; step(T(80, 12, 2));                                       // the session ends
-  assert(!on(1) && !on(2) && !on(3));                                              // all three forced OFF
-  assert(!auxrelay::set(0, true, "server", err) && !strcmp(err, "channel"));      // manual ON refused meanwhile
-  in.running[1] = true; in.balance[1] = 0.0f; step(T(80, 12, 3));                  // session running but the kWh quota is empty
-  assert(!on(2) && !on(3));
-  in.balance[1] = 0.5f; step(T(80, 12, 4)); assert(on(2) && on(3));                // kWh left again: the automation takes over
-  deserializeJson(d, R"([{"i":0,"mode":"manual","link":16}])");
-  assert(!auxrelay::parse(d.as<JsonArrayConst>(), 480, err) && !strcmp(err, "aux.link"));
+  assert(!auxrelay::parse(d.as<JsonArrayConst>(), JsonArrayConst(), 480, err));   // event mode needs a condition
+  // Relay schedule of a MEASURED channel (ch[].rsched): the scheduled state now; control applies it to the channel's wish
+  {
+    JsonDocument cd;
+    deserializeJson(d, R"([{"i":0,"mode":"manual"}])");
+    deserializeJson(cd, R"([{"i":0,"rsched":{"else":"off","sched":[{"on":true,"start":480,"end":1200,"days":127}]}},{"i":1,"rsched":{"else":"on","sched":[]}},{"i":2}])");
+    uint32_t gen = auxrelay::chSchedGen();
+    assert(auxrelay::parse(d.as<JsonArrayConst>(), cd.as<JsonArrayConst>(), 480, err)); auxrelay::commit();
+    assert(auxrelay::chSchedGen() != gen);                                           // new schedules: control applies the state again
+    step(T(81, 12, 0)); assert(auxrelay::chSchedState(0) == 1);                      // 08:00-20:00 ON
+    step(T(81, 21, 0)); assert(auxrelay::chSchedState(0) == 0);                      // outside: else OFF
+    assert(auxrelay::chSchedState(1) == 1);                                          // no window: else ON
+    assert(auxrelay::chSchedState(2) == -1 && auxrelay::chSchedState(5) == -1);      // no schedule: manual
+    gen = auxrelay::chSchedGen();
+    assert(auxrelay::parse(d.as<JsonArrayConst>(), cd.as<JsonArrayConst>(), 480, err)); auxrelay::commit();
+    assert(auxrelay::chSchedGen() == gen);                                           // same config sent again: nothing changes
+    deserializeJson(cd, R"([{"i":0,"rsched":{"sched":[{"on":true,"start":2000,"end":10}]}}])");
+    assert(!auxrelay::parse(d.as<JsonArrayConst>(), cd.as<JsonArrayConst>(), 480, err) && !strcmp(err, "aux.sched"));
+    // an AUX relay stays independent of the sessions: it follows its own automation with no session at all
+    in.nch = 2; in.running[0] = in.running[1] = false;
+    deserializeJson(d, R"([{"i":0,"mode":"schedule","else":"on","sched":[]}])");
+    assert(auxrelay::parse(d.as<JsonArrayConst>(), JsonArrayConst(), 480, err)); auxrelay::commit();
+    step(T(81, 22, 0)); assert(on(1));
+  }
   // Disabled meter: everything off
   deserializeJson(d, R"([{"i":0,"mode":"schedule","else":"on","sched":[]}])");
-  assert(auxrelay::parse(d.as<JsonArrayConst>(), 480, err)); auxrelay::commit();
+  assert(auxrelay::parse(d.as<JsonArrayConst>(), JsonArrayConst(), 480, err)); auxrelay::commit();
   step(T(60, 12, 20)); assert(on(1));
   in.disabled = true; step(T(60, 12, 30)); assert(!on(1));
   printf("all AUX automation checks passed (%d events)\n", events);

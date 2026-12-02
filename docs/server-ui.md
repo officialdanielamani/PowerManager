@@ -196,7 +196,7 @@ Clear positive power (> 30 W) clears the flag. No-load noise (a few negative wat
 ## AUX relay automation
 
 Configuration → **AUX relays** (any meter with AUX relays): per relay a name and the mode **Manual**, **Schedule**
-or **Event**, **Enable override**, **Hide** (not shown on the Info page) and **Only while [channel] has a session with kWh left** (ties the relay to a channel: OFF, overriding the mode, while the channel has no running session or its kWh limit is used up; the Info page shows "Held OFF").
+or **Event**, **Enable override**, and **Hide** (not shown on the Info page). An AUX relay is independent of channels, sessions and limits. To switch the relay of a **channel** on a schedule use **Relay: Schedule** in Configuration → Channels (the session and limits stay in charge: a window that wants ON while the session has ended leaves the channel OFF); the Info page shows the schedule on the channel card.
 
 - **Schedule**: up to 14 lines (*Add schedule*; untick a line to remove it). Each line: ON / OFF, start → end, and
   **By day** (default: *All* / Mon … Sun) or **By date** (one date, optionally *Every year*), plus the state outside

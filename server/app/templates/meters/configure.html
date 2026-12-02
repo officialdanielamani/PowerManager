@@ -47,6 +47,52 @@
           </div>
         </div>
 {%- endmacro %}
+{% macro rsched_block(j, rs) -%}
+{# Relay schedule of a measured channel: ON / OFF windows, but the session and the limits stay in charge #}
+{% set rs = rs or {} %}{% set rmode = val('chr_mode_' ~ j, rs.get('mode', 'manual')) %}
+<div class="mt-2 pm-rs">
+  <div class="d-flex flex-wrap align-items-center gap-2 small">
+    <span class="fw-semibold" style="min-width:3em">Relay</span>
+    <select class="form-select form-select-sm pm-rs-mode" style="width:150px" name="chr_mode_{{ j }}"><option value="manual" {{ 'selected' if rmode != 'schedule' }}>Manual</option><option value="schedule" {{ 'selected' if rmode == 'schedule' }}>Schedule</option></select>
+    <span class="text-body-secondary">Schedule: switches the relay ON / OFF at these times, but the <strong>session and limits stay in charge</strong>: a window that wants ON while the session has ended (or the limit is reached) leaves the channel OFF.</span>
+  </div>
+  <div class="pm-rs-sched mt-1">
+    {% for k in range(aux_sched_max) %}
+    {% set s = (rs.get('sched') or [])[k] if k < (rs.get('sched') or [])|length else none %}
+    {% set used = (f.get('chr_s' ~ k ~ '_use_' ~ j) == 'on') if f else (s is not none) %}
+    {% set days = (f.getlist('chr_s' ~ k ~ '_days_' ~ j)|map('int')|list) if f else ((s.get('days') or []) if s else [0, 1, 2, 3, 4, 5, 6]) %}
+    {% set kind = val('chr_s' ~ k ~ '_kind_' ~ j, 'date' if (s and s.get('date')) else 'day') %}
+    <div class="d-flex flex-wrap gap-2 align-items-center mb-1 small pm-rs-row {{ '' if used or k == 0 else 'd-none' }}">
+      <div class="form-check mb-0"><input class="form-check-input pm-rs-use" type="checkbox" name="chr_s{{ k }}_use_{{ j }}" id="chr_s{{ k }}_use_{{ j }}" {{ 'checked' if used }}>
+        <label class="form-check-label" for="chr_s{{ k }}_use_{{ j }}" style="min-width:1.6em">{{ k + 1 }}.</label></div>
+      {% set son = val('chr_s' ~ k ~ '_on_' ~ j, 'on' if (s is none or s.get('on', true)) else 'off') %}
+      <select class="form-select form-select-sm" style="width:80px" name="chr_s{{ k }}_on_{{ j }}"><option value="on" {{ 'selected' if son == 'on' }}>ON</option><option value="off" {{ 'selected' if son == 'off' }}>OFF</option></select>
+      <input class="form-control form-control-sm" style="width:130px" type="time" name="chr_s{{ k }}_start_{{ j }}" value="{{ val('chr_s' ~ k ~ '_start_' ~ j, s.start if s else '08:00') }}">
+      <span>→</span>
+      <input class="form-control form-control-sm" style="width:130px" type="time" name="chr_s{{ k }}_end_{{ j }}" value="{{ val('chr_s' ~ k ~ '_end_' ~ j, s.end if s else '20:00') }}">
+      <select class="form-select form-select-sm pm-rs-kind" style="width:100px" name="chr_s{{ k }}_kind_{{ j }}"><option value="day" {{ 'selected' if kind == 'day' }}>By day</option><option value="date" {{ 'selected' if kind == 'date' }}>By date</option></select>
+      <span class="pm-rs-days d-inline-flex flex-wrap align-items-center {{ 'd-none' if kind == 'date' }}">
+        <div class="form-check form-check-inline mb-0 ms-1"><input class="form-check-input pm-rs-all" type="checkbox" id="chr_s{{ k }}_all_{{ j }}" {{ 'checked' if days|length == 7 }}><label class="form-check-label" for="chr_s{{ k }}_all_{{ j }}">All</label></div>
+        {% for dn in aux_days %}{% set di = loop.index0 %}
+        <div class="form-check form-check-inline mb-0 me-1"><input class="form-check-input pm-rs-day" type="checkbox" name="chr_s{{ k }}_days_{{ j }}" value="{{ di }}" id="chr_s{{ k }}_d{{ di }}_{{ j }}" {{ 'checked' if di in days }}><label class="form-check-label" for="chr_s{{ k }}_d{{ di }}_{{ j }}">{{ dn }}</label></div>
+        {% endfor %}
+      </span>
+      <span class="pm-rs-date d-flex gap-2 align-items-center {{ 'd-none' if kind != 'date' }}">
+        <input class="form-control form-control-sm" style="width:150px" type="date" name="chr_s{{ k }}_date_{{ j }}" value="{{ val('chr_s' ~ k ~ '_date_' ~ j, (s.get('date') or '') if s else '') }}">
+        <div class="form-check mb-0"><input class="form-check-input" type="checkbox" name="chr_s{{ k }}_yearly_{{ j }}" id="chr_s{{ k }}_yearly_{{ j }}" {{ chk('chr_s' ~ k ~ '_yearly_' ~ j, s.get('yearly') if s else false) }}>
+          <label class="form-check-label" for="chr_s{{ k }}_yearly_{{ j }}">Every year</label></div>
+      </span>
+    </div>
+    {% endfor %}
+    <button type="button" class="btn btn-sm btn-outline-secondary pm-rs-add mt-1"><i class="bi bi-plus-lg me-1"></i>Add schedule</button>
+    <span class="small text-body-secondary ms-1">up to {{ aux_sched_max }} · untick a line to remove it · local time {{ tz_label() }}</span>
+    {% set rels = val('chr_else_' ~ j, rs.get('else', 'off')) %}
+    <div class="d-flex flex-wrap align-items-center gap-2 small mt-2"><span>Outside these times the relay is</span>
+      <select class="form-select form-select-sm" style="width:80px" name="chr_else_{{ j }}"><option value="off" {{ 'selected' if rels == 'off' }}>OFF</option><option value="on" {{ 'selected' if rels == 'on' }}>ON</option></select>
+      <span class="text-body-secondary">· the first matching line wins · a manual ON / OFF wins until the schedule changes state</span></div>
+  </div>
+</div>
+{%- endmacro %}
 {% block content %}
 <h1 class="h4 mb-1">{{ d.name }} {{ kind_badge(d.kind) }}</h1>
 <div class="text-body-secondary small mb-3">{{ d.device_id }}{% if d.info %} · {{ d.info }}{% endif %}</div>
@@ -194,6 +240,7 @@
       <div class="input-group" style="max-width:240px"><input class="form-control" type="number" step="0.001" min="0" max="100000" name="kwh_max_{{ i }}" value="{{ val('kwh_max_' ~ i, ch.kwh_max) }}"><span class="input-group-text">kWh</span></div>
       <div class="form-text">0 = unlimited</div>
       {{ action_radios('kwh_action_' ~ i, val('kwh_action_' ~ i, kwh_action_of(ch)), kwh_actions, 'hold', 'When the kWh limit is reached') }}
+      {{ rsched_block(i, ch.get('rsched')) }}
       {% endfor %}
       {% endif %}
       <hr>
@@ -318,6 +365,7 @@
           <div class="form-check mb-0"><input class="form-check-input" type="checkbox" name="auto_{{ i }}" id="auto_{{ i }}" {{ chk('auto_' ~ i, c.get('auto')) }}><label class="form-check-label small" for="auto_{{ i }}">Auto renew</label></div>
         </div>
         {{ next_panel(i, i, c.get('next'), c, rt, true, '_' ~ i, 'amp_max_' ~ i, 'kwh_max_' ~ i, 'kwh_action_' ~ i) }}
+        {{ rsched_block(i, c.get('rsched')) }}
       </div>
       {% endfor %}
     </div></div>
@@ -387,15 +435,6 @@
             <label class="form-check-label small" for="aux_override_{{ j }}">Enable override</label></div>
           <div class="form-check mb-0" title="Not shown on the meter's Info page (it still works)"><input class="form-check-input" type="checkbox" name="aux_hide_{{ j }}" id="aux_hide_{{ j }}" {{ chk('aux_hide_' ~ j, a.get('hide')) }}>
             <label class="form-check-label small" for="aux_hide_{{ j }}">Hide</label></div>
-        </div>
-        {% set lk = val('aux_link_' ~ j, a.get('link') if a.get('link') is not none else '') %}
-        <div class="d-flex flex-wrap gap-2 align-items-center mt-2 small">
-          <span>Only while</span>
-          <select class="form-select form-select-sm" style="width:210px" name="aux_link_{{ j }}" title="Whatever the mode (manual, schedule or event), this relay is OFF while the channel has no running session or its kWh limit is used up">
-            <option value="">any time (not tied to a channel)</option>
-            {% for ci in range(cfg.get('ch', [])|length) %}<option value="{{ ci }}" {{ 'selected' if lk|string == ci|string }}>{{ d.channel_name(ci) }}</option>{% endfor %}
-          </select>
-          <span class="text-body-secondary">has a session with kWh left; otherwise the relay is OFF (overrides the mode)</span>
         </div>
         {# schedule #}
         <div class="mt-2 pm-aux-sched">
@@ -880,6 +919,36 @@
         row.querySelector('.pm-aux-all').checked = all;
       }
       syncAux(box);
+    });
+  });
+
+  // ---- relay schedule of a channel (Manual / Schedule, rows like the AUX relays')
+  document.querySelectorAll('.pm-rs').forEach(function (box) {
+    function sync() {
+      box.querySelector('.pm-rs-sched').classList.toggle('d-none', box.querySelector('.pm-rs-mode').value !== 'schedule');
+      box.querySelectorAll('.pm-rs-row').forEach(function (row) {
+        var byDate = row.querySelector('.pm-rs-kind').value === 'date';
+        row.querySelector('.pm-rs-days').classList.toggle('d-none', byDate);
+        row.querySelector('.pm-rs-date').classList.toggle('d-none', !byDate);
+      });
+      box.querySelector('.pm-rs-add').classList.toggle('d-none', !box.querySelector('.pm-rs-row.d-none'));
+    }
+    sync();
+    box.querySelector('.pm-rs-add').addEventListener('click', function () {
+      var row = box.querySelector('.pm-rs-row.d-none');
+      if (!row) return;
+      row.classList.remove('d-none');
+      row.querySelector('.pm-rs-use').checked = true;
+      sync();
+    });
+    box.addEventListener('change', function (e) {
+      if (e.target.classList.contains('pm-rs-all')) {
+        e.target.closest('.pm-rs-row').querySelectorAll('.pm-rs-day').forEach(function (c) { c.checked = e.target.checked; });
+      } else if (e.target.classList.contains('pm-rs-day')) {
+        var row = e.target.closest('.pm-rs-row');
+        row.querySelector('.pm-rs-all').checked = row.querySelectorAll('.pm-rs-day:checked').length === 7;
+      }
+      sync();
     });
   });
 

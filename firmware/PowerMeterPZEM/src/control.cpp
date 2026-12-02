@@ -700,10 +700,47 @@ static void checkNext() {
   bump();
 }
 
+// Relay schedule of a measured channel (config ch[].rsched, auxrelay.h): a change of the scheduled state sets the channel's wish (wantOn).
+// Session and limits stay in charge: the relay is only ON when they allow it, so a window that wants ON while the session has ended
+// leaves the channel OFF (and it comes ON when a session starts inside the window). An AUX relay is a different thing: it does not look
+// at sessions at all. A manual ON / OFF wins until the scheduled state changes again.
+static int8_t chSched_ = -3;
+static uint32_t chSchedGen_ = 0;
+struct SchedCtx {
+  int8_t ch;
+  bool on;
+};
+static void applyChannelSchedules() {
+  // caller holds StateLock
+  uint32_t gen = auxrelay::chSchedGen();
+  if (gen != chSchedGen_) {  // first pass, or new schedule / time zone: apply the state again
+    chSchedGen_ = gen;
+    chSched_ = -3;
+  }
+  int8_t st = auxrelay::chSchedState(0);
+  if (st < 0) {  // no schedule (or no clock yet): nothing to apply, apply when there is
+    if (st == -1) chSched_ = -3;
+    return;
+  }
+  if (st == chSched_) return;
+  chSched_ = st;
+  if (g.disabled || g.wantOn == (st == 1)) return;
+  g.wantOn = st == 1;
+  store::saveFlags(g.wantOn, g.tripped);
+  SchedCtx ctx = {0, st == 1};
+  emitEvent("ch_schedule", [](JsonObject o, void *p) {
+    o["ch"] = ((SchedCtx *)p)->ch;
+    o["on"] = ((SchedCtx *)p)->on;
+  }, &ctx);
+  Serial.printf("[relay] scheduled %s (the session and limits still decide)\n", st == 1 ? "ON" : "OFF");
+  bump();
+}
+
 static void checkRules(bool firstPass) {
   StateLock l;
   checkNext();
   checkReboot();
+  applyChannelSchedules();
   // No session starts on its own after pairing: the admin starts the first one with Renew.
 
   // Over-current (latched until reset).

@@ -596,10 +596,6 @@ def action(pk):
             return jsonify(ok=False, error="automation",
                            message="This AUX relay runs on its schedule / event. Tick \"Enable override\" in its configuration "
                                    "to switch it by hand."), 409
-        held = next((x for x in ((device.last_state or {}).get("aux") or []) if isinstance(x, dict) and x.get("i") == int(i)), {})
-        if act == "aux_on" and held.get("link_off"):
-            return jsonify(ok=False, error="channel",
-                           message="This AUX relay is tied to a channel that has no session or no kWh left: it stays OFF until it has."), 409
         cmd, err = commands.issue(device, "aux", {"i": int(i), "on": act == "aux_on"}, current_user)
     elif act in ("renew", "end", "reset_trip", "send_now"):
         params = {"by": current_user.username} if act == "reset_trip" else {}

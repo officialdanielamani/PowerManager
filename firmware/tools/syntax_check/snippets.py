@@ -95,7 +95,7 @@ open(os.path.join(out, "pzem_parse_snippet.cpp"), "w", encoding="utf-8").write('
 #include <ArduinoJson.h>
 #include "app_state.h"
 #define SENSOR_AMP_RATING 100
-namespace auxrelay { bool parse(JsonArrayConst, int, const char *&) { return true; } }
+namespace auxrelay { bool parse(JsonArrayConst, JsonArrayConst, int, const char *&) { return true; } }
 ''' + pzfull)
 
 # config.h description of the info message (fillCfgH of net.cpp, both sketches)

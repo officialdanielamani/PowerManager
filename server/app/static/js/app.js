@@ -121,7 +121,6 @@ var PM = (function () {
         '<span class="fw-semibold">' + esc(a.name) + '</span><span class="small text-body-secondary text-nowrap">' + esc(a.relay_label || 'relay ' + a.relay) + '</span>' + modeBadge +
         '<span class="ms-auto">' + chBadge({relay_on: a.on}) + '</span></div>' +
         (a.desc && a.desc !== 'Manual' ? '<div class="small text-body-secondary mt-1">' + esc(a.desc) + '</div>' : '') +
-        (a.link_off ? '<div class="small text-warning mt-1"><i class="bi bi-lock me-1"></i>Held OFF: its channel has no session or no kWh left</div>' : '') +
         (canSwitch ? '<div class="d-flex gap-1 mt-2"><button class="btn btn-sm btn-success" data-mc-action="aux_on" data-i="' + a.i + '">ON</button>' +
                      '<button class="btn btn-sm btn-outline-secondary" data-mc-action="aux_off" data-i="' + a.i + '">OFF</button></div>'
                    : (admin ? '<div class="small text-body-secondary mt-2">Automatic (override not enabled)</div>' : '')) +
@@ -157,6 +156,7 @@ var PM = (function () {
         '<div class="d-flex flex-wrap gap-3 small mt-1"><span><span class="fs-5 fw-semibold">' + (c.w == null ? '–' : c.w) + '</span> W</span><span>' + fmt(c.a, 3) + ' A</span><span>PF ' + fmt(c.pf, 2) + '</span>' +
         '<span class="text-body-secondary">' + fmt(c.e, 3) + ' kWh total</span>' + (c.amp_max ? '<span class="text-body-secondary">max ' + c.amp_max + ' A</span>' : '') + '</div>' +
         (c.relay_block && !c.relay_on ? '<div class="small text-body-secondary">Off: ' + esc(c.relay_block) + '</div>' : '') + sess +
+        (c.relay_sched ? '<div class="small text-body-secondary mt-1"><i class="bi bi-clock me-1"></i>' + esc(c.relay_sched) + ' (session and limits decide)</div>' : '') +
         (c.next_at ? '<div class="small text-body-secondary mt-1"><i class="bi bi-calendar-event me-1"></i>New session settings on ' + esc(c.next_at_local) + '</div>' : '') +
         (admin ? '<div class="d-flex flex-wrap gap-1 mt-2">' +
           (blocked ? '<button class="btn btn-sm btn-success" disabled title="Blocked until the session is renewed / trip is reset"><i class="bi bi-toggle-on me-1"></i>ON</button>'
