@@ -1,9 +1,12 @@
 # Multi-channel AC meter (rbAmp)
 
-A separate firmware (`firmware/PowerMeterRBAmp/`) for an ESP32-S3 Super Mini with one or more **rbAmp BASIC**
+A separate firmware (`firmware/PowerMeterRBAmp/`) for an ESP32-S3 N16R8 with one or more **rbAmp BASIC**
 modules (SCT-013 clamps), a DS3231, a tamper limit switch and **I²C relay board(s)** (PCF8574 + SSRs, or
 XL9535 relay boards), optionally DS18B20 temperature sensors. One voltage input, 1–16 current channels; the
-`CHANNELS` table in `config.h` maps each channel to a module input, a clamp model and a relay.
+`CHANNELS` table in `config.h` maps each channel to a module input, a clamp model and a relay: a relay board
+(A, B … = the entries of `RELAY_BOARDS`, in order) and an output on it. A profile sent from the server keeps the
+letter of each board (Board A removed: Board B stays B); `config.h` counts by position. The same table can be changed from the server
+(Firmware → Update Device I/O, [protocol.md §12](protocol.md)).
 
 The server treats it as an AC meter with `caps.mc = true` and `caps.channels = N`.
 
@@ -135,6 +138,23 @@ rbAmp with N channels) keeps the same meter on the server. Both sides handle thi
 
 Example: PZEM AC → rbAmp 5 ch → PZEM DC → rbAmp 2 ch → PZEM AC leaves one live meter and four archives.
 
+## Changing the wiring from the server
+
+The rbAmp addresses, the relay boards and the channel table (input, clamp model, relay) can be edited on the
+server (Firmware → Update Device I/O) and sent to the meter; a clamp model change applies at once, everything
+else after a reboot with automatic rollback. Specification: [protocol.md §12](protocol.md). Pins and enable flags
+stay in `config.h`. Hardwired expander addresses (MCP23017, XL9535, PCF8574) are only chosen on the page and
+checked with **Scan Address**; an rbAmp module's own address is written to the module by the wizard, with only
+that module connected.
+
+## Relay schedule of a channel
+
+Configuration → Channels (and the single-channel limits of a PZEM meter): per channel **Relay: Manual / Schedule**. A schedule has up to 14 windows
+(by week day or by date, ON or OFF, local time) and an "otherwise" state, like an AUX relay. The difference: a channel stays tied to its
+session and limits. When the schedule wants ON, the relay is ON only if the session is running and no limit stops it; ON in a window while
+the session has ended leaves the channel OFF (and it comes ON when a session starts inside the window). A manual ON / OFF wins until
+the scheduled state changes. An **AUX relay** is the opposite: independent of sessions and limits. The meter does both itself, also offline.
+
 ## AUX relays
 
 Relay outputs that no channel uses (both firmwares; PZEM: every relay except `CHANNEL_RELAY`) are **AUX
@@ -150,6 +170,7 @@ them off. Each one is set on the server (Configuration → AUX relays):
   (≥ / ≤ a value), a session running / ended, or Tamper / Over-current trip / Voltage protection / No Wi-Fi /
   No server active or not. Small hysteresis (1 °C, 2 %RH, 0.1 A, 10 W, 0.01 kWh) and at most one change per
   5 s; a missing value (sensor unplugged) keeps the last state.
+- **Hide**: the relay is not shown on the meter's Info page (server side; it still works).
 - **Enable override**: with an automation, the ON / OFF buttons still work and win until the automation
   changes state again (e.g. switched OFF at 01:05 inside a 01:00–02:00 ON window: stays OFF, and the next
   window switches it ON again). Without it the buttons are refused (`automation`).

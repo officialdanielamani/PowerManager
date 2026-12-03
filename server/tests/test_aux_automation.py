@@ -4,6 +4,7 @@ from app.models import Command, Device
 from app.services import auxcfg, devconfig, ingest, settings
 
 from .conftest import FakeConn
+from .test_access import _meter
 from .test_multichannel import CAPS, _pair_mc
 from .test_pairing import _code
 
@@ -44,7 +45,7 @@ def test_schedule_and_event_config(app, admin):
         assert a0["mode"] == "schedule" and a0["sched"] == [{"on": True, "start": 1080, "end": 1439, "days": 127},
                                                              {"on": True, "start": 60, "end": 120, "days": 32}]
         assert a0["override"] is False and a0["else"] == "off"
-        assert a1["event"] == {"src": "temp", "idx": 1, "cmp": "over", "value": 50.0, "on": True}
+        assert a1["events"] == [{"src": "temp", "idx": 1, "cmp": "over", "value": 50.0}] and a1["ev_on"] is True
         assert a2["mode"] == "manual"
         assert auxcfg.describe(d.cfg["aux"][1], d) == "Event: ON while Temperature T2 ≥ 50.0 °C"
         assert "Every day 18:00-23:59" in auxcfg.describe(d.cfg["aux"][0], d)
@@ -122,8 +123,8 @@ def test_aux_dates_any_channel_and_flags(app, admin):
         d = db.session.get(Device, pk)
         a0, a1, a2 = devconfig.to_device(d.cfg, 1)["cfg"]["aux"]
         assert len(a0["sched"]) == 14 and a0["sched"][13] == {"on": True, "start": 1200, "end": 120, "date": [0, 12, 25]}
-        assert a1["event"] == {"src": "watt", "idx": 254, "cmp": "over", "value": 100.0, "on": True}
-        assert a2["event"] == {"src": "server", "idx": 0, "active": True, "on": False}
+        assert a1["events"] == [{"src": "watt", "idx": 254, "cmp": "over", "value": 100.0}] and a1["ev_on"] is True
+        assert a2["events"] == [{"src": "server", "idx": 0, "active": True}] and a2["ev_on"] is False
         assert "12-25 every year" in auxcfg.describe(d.cfg["aux"][0], d)
         assert "any channel" in auxcfg.describe(d.cfg["aux"][1], d)
         assert auxcfg.describe(d.cfg["aux"][2], d) == "Event: OFF while No server / internet"
@@ -164,9 +165,92 @@ def test_ups_input_and_battery_event(app, admin):
     with app.app_context():
         d = db.session.get(Device, pk)
         a0, a1, _ = devconfig.to_device(d.cfg, 1)["cfg"]["aux"]
-        assert a0["event"] == {"src": "ups", "idx": 0, "active": True, "on": True}
-        assert a1["event"] == {"src": "bat", "idx": 0, "cmp": "under", "value": 20.0, "on": False}
+        assert a0["events"] == [{"src": "ups", "idx": 0, "active": True}] and a0["ev_on"] is True
+        assert a1["events"] == [{"src": "bat", "idx": 0, "cmp": "under", "value": 20.0}] and a1["ev_on"] is False
         assert auxcfg.describe(d.cfg["aux"][1], d) == "Event: OFF while Battery % ≤ 20.0 %"
     text, errors, _ = cfggen.generate({"meter": "pzem_ac", "pin_sda": 8, "pin_scl": 9, "pin_led": 48, "pin_pzem_rx": 5,
                                        "pin_pzem_tx": 6, "ups": True, "pin_ups": 2, "ups_level": "HIGH"})
     assert not errors and "#define UPS_ENABLE 1" in text and "#define UPS_ACTIVE_LEVEL HIGH" in text
+
+
+def test_event_or_conditions(app, admin):
+    """Up to 3 conditions per AUX relay, OR-ed, one ON / OFF action; the old single "event" is converted."""
+    from app.services import auxcfg
+    with app.app_context():
+        pk = _meter("Dryer A", "AAAA1111")
+        db.session.get(Device, pk).caps = {"channels": 1, "aux": 2, "tamper": True, "temp": 1}
+        db.session.commit()
+    form = _form(**{"aux_mode_0": "event", "aux_ev_on_0": "on",
+                    "aux_ev_src_0": "wifi", "aux_ev_active_0": "active",
+                    "aux_ev_use_0_1": "on", "aux_ev_src_0_1": "tamper", "aux_ev_active_0_1": "active",
+                    "aux_ev_use_0_2": "on", "aux_ev_src_0_2": "session", "aux_ev_running_0_2": "ended",
+                    "aux_ev_src_0_3": "temp"})   # a 4th set of fields is ignored
+    assert admin.post(f"/meters/{pk}/configure", data=form).status_code in (200, 302)
+    with app.app_context():
+        d = db.session.get(Device, pk)
+        a0 = d.cfg["aux"][0]
+        assert a0["events"] == [{"src": "wifi", "idx": 0, "active": True}, {"src": "tamper", "idx": 0, "active": True},
+                                {"src": "session", "idx": 0, "running": False}]
+        doc = auxcfg.to_device(d.cfg["aux"])[0]
+        assert doc["events"] == a0["events"] and doc["ev_on"] is True and "event" not in doc
+        assert auxcfg.describe(a0, d) == "Event: ON while No Wi-Fi OR Tamper OR the session is ended"
+    # the second box unticked: it is removed
+    form = _form(**{"aux_mode_0": "event", "aux_ev_src_0": "wifi", "aux_ev_active_0": "active", "aux_ev_on_0": "off",
+                    "aux_ev_src_0_1": "tamper"})
+    admin.post(f"/meters/{pk}/configure", data=form)
+    with app.app_context():
+        a0 = db.session.get(Device, pk).cfg["aux"][0]
+        assert len(a0["events"]) == 1 and a0["ev_on"] is False
+    # an event relay needs a condition
+    r = admin.post(f"/meters/{pk}/configure", data=_form(**{"aux_mode_0": "event", "aux_ev_src_0": ""}))
+    assert b"choose what the relay reacts to" in r.data
+
+
+def test_save_returns_to_configuration(app, admin):
+    with app.app_context():
+        pk = _meter("Dryer A", "AAAA1111")
+    admin.post(f"/meters/{pk}/configure", data=_form())          # a change: the page waits for the meter, then goes back to itself
+    with app.app_context():
+        d = db.session.get(Device, pk)
+        d.cfg_ver_applied = d.cfg_ver_wanted                    # the meter confirmed it
+        db.session.commit()
+    r = admin.post(f"/meters/{pk}/configure", data=_form())      # nothing changed
+    assert r.status_code == 302 and r.headers["Location"].endswith(f"/meters/{pk}/configure")
+
+
+def test_aux_hide(app, admin):
+    from app.routes.main import _aux_summary
+    pk = _mc_with_aux(app, admin)
+    form = _form(**{"aux_name_0": "Lamp", "aux_hide_0": "on", "aux_name_1": "Fan"})
+    assert admin.post(f"/meters/{pk}/configure", data=form).status_code in (200, 302)
+    with app.app_context():
+        d = db.session.get(Device, pk)
+        assert d.cfg["aux"][0]["hide"] is True and d.cfg["aux"][1]["hide"] is False
+        st = {"aux": [{"i": 0, "relay": 13, "on": False, "mode": "manual"}, {"i": 1, "relay": 14, "on": False, "mode": "manual"}]}
+        assert [x["name"] for x in _aux_summary(d, st)] == ["AUX2 Fan"]            # AUX1 is hidden on the Info page
+        assert "hide" not in auxcfg.to_device(d.cfg["aux"])[0]                    # server only: not sent to the meter
+    html = admin.get(f"/meters/{pk}/configure").get_data(as_text=True)
+    assert 'name="aux_hide_0"' in html and "aux_link" not in html                  # an AUX relay is independent of channels and sessions
+
+
+def test_channel_relay_schedule(app, admin):
+    """Relay schedule of a measured channel: part of the config (ch[].rsched); the session and limits stay in charge (meter side)."""
+    pk = _mc_with_aux(app, admin)
+    form = _form(**{"mode": "independent", "chr_mode_0": "schedule", "chr_else_0": "off", "chr_s0_use_0": "on", "chr_s0_on_0": "on",
+                    "chr_s0_start_0": "08:00", "chr_s0_end_0": "20:00", "chr_s0_days_0": ["0", "1", "2", "3", "4"], "chr_mode_1": "manual"})
+    assert admin.post(f"/meters/{pk}/configure", data=form).status_code in (200, 302)
+    with app.app_context():
+        d = db.session.get(Device, pk)
+        assert d.cfg["ch"][0]["rsched"]["mode"] == "schedule" and d.cfg["ch"][1]["rsched"]["mode"] == "manual"
+        chs = devconfig.to_device(d.cfg, 1)["cfg"]["ch"]
+        r = chs[0]["rsched"]
+        assert r["else"] == "off" and r["sched"][0] == {"on": True, "start": 480, "end": 1200, "days": 31}
+        assert "rsched" not in chs[1]                                               # manual: nothing sent
+        assert auxcfg.describe_channel_sched(d.cfg["ch"][0]["rsched"]).startswith("Relay schedule: ON")
+        assert auxcfg.describe_channel_sched(d.cfg["ch"][1]["rsched"]) == ""
+    # a schedule needs a window
+    bad = _form(**{"mode": "independent", "chr_mode_0": "schedule"})
+    r = admin.post(f"/meters/{pk}/configure", data=bad)
+    assert b"add at least one schedule" in r.data
+    html = admin.get(f"/meters/{pk}/configure").get_data(as_text=True)
+    assert 'name="chr_mode_0"' in html and "session and limits stay in charge" in html

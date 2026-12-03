@@ -98,9 +98,11 @@ def generate(o):
     sda, scl = pin("pin_sda", "PIN_I2C_SDA", "I2C SDA pin"), pin("pin_scl", "PIN_I2C_SCL", "I2C SCL pin")
     t = _set(_set(t, "PIN_I2C_SDA", sda), "PIN_I2C_SCL", scl)
     t = _set(t, "PIN_LED", pin("pin_led", "PIN_LED", "LED pin"))
+    if o.get("i2c_hz") not in (None, ""):
+        t = _set(t, "I2C_FREQ_HZ", _int(o.get("i2c_hz"), 1000, 1000000, "I2C clock", errors, 100000))
 
     # ---- relay outputs
-    rows, gpio_needed, total = [], 0, 0
+    rows, sizes, gpio_needed, total = [], [], 0, 0
     for k, r in enumerate(o.get("relays") or []):
         drv = r.get("driver")
         if drv not in DRIVERS:
@@ -116,6 +118,7 @@ def generate(o):
             addr = _int(r.get("addr", ""), lo, hi, f"{label}: I2C address", errors, lo)
             claim(addr, f"{label} ({DRIVERS[drv][0].split(' (')[0]})")
         rows.append("{%s, %s, %d, %d}" % (drv, f"0x{addr:02X}" if addr else "0", n, high))
+        sizes.append(n)
         total += n
     if total > 32:
         errors.append("At most 32 relays in total")
@@ -141,28 +144,32 @@ def generate(o):
             claim(a, f"rbAmp board {k + 1}")
         t = _set(t, "RBAMP_BOARDS", "{ " + ", ".join(f"0x{a:02X}" for a in addrs) + " }")
         t = _set(t, "PIN_DRDY", pin("pin_drdy", "PIN_DRDY", "rbAmp DRDY pin", -1) if _on(o, "drdy", True) else -1)
-        chans, seen = [], set()
+        chans, seen, seen_rl = [], set(), set()
         for k, c in enumerate(o.get("channels") or []):
             label = f"CH{k + 1}"
             b = _int(c.get("board", ""), 1, max(len(addrs), 1), f"{label}: board", errors, 1)
             inp = _int(c.get("input", ""), 1, 7, f"{label}: input", errors, 1)
             clamp = c.get("clamp") if c.get("clamp") in CLAMPS else "SCT_30A"
-            relay = _int(c.get("relay", "0") or "0", 0, max(total, 0), f"{label}: relay", errors, 0)
+            rb = _int(c.get("relay_board", "0") or "0", 0, len(sizes), f"{label}: relay board", errors, 0)
+            ro = _int(c.get("relay_out", "0") or "0", 0, sizes[rb - 1] if rb else 0, f"{label}: relay output", errors, 0)
+            if rb and not ro:
+                errors.append(f"{label}: choose the output on relay board {chr(64 + rb)}")
             if (b, inp) in seen:
                 errors.append(f"{label}: board {b} input {inp} is already used by another channel")
             seen.add((b, inp))
-            if relay:
-                if relay in used:
-                    errors.append(f"{label}: relay {relay} is already used by {used[relay]}")
-                used[relay] = label
-            chans.append((b, inp, clamp, relay))
+            if rb and ro:
+                if (rb, ro) in seen_rl:
+                    errors.append(f"{label}: relay board {chr(64 + rb)} output {ro} is already used by another channel")
+                seen_rl.add((rb, ro))
+                used[sum(sizes[:rb - 1]) + ro] = f"{label} (board {chr(64 + rb)} output {ro})"
+            chans.append((b, inp, clamp, rb if ro else 0, ro))
         if not chans:
             errors.append("Add at least one channel")
         if len(chans) > 16:
             errors.append("At most 16 channels")
-        body = "#define CHANNELS { \\\n  /* board  input  clamp     relay */ \\\n"
-        for k, (b, inp, clamp, relay) in enumerate(chans):
-            body += "  {  %d,     %d,     %-9s %d },   /* CH%d */ \\\n" % (b, inp, clamp + ",", relay, k + 1)
+        body = "#define CHANNELS { \\\n  /* board  input  clamp     relay board  output */ \\\n"
+        for k, (b, inp, clamp, rb, ro) in enumerate(chans):
+            body += "  {  %d,     %d,     %-9s %d,           %d },   /* CH%d */ \\\n" % (b, inp, clamp + ",", rb, ro, k + 1)
         body += "}"
         pat = re.compile(r"^#define CHANNELS \{ \\\n(?:.*\\\n)*\}", re.M)
         if not pat.search(t):
@@ -255,3 +262,84 @@ def generate(o):
         notes.append('New rbAmp modules all answer at 0x50: give each extra module its address once with '
                      '"rbamp addr 0x50 0x51" in the Serial Monitor (only that module connected).')
     return t, [], notes
+
+
+def from_profile(profile):
+    """A hardware profile (docs/protocol.md §12) in the shape of the generator form: the meter's current wiring.
+
+    The profile keeps the letters of its relay boards (Board A removed: Board B stays B); config.h counts its relay
+    boards by position, so the boards are renumbered A, B ... here (`renumbered` = true when that changed a letter)."""
+    drv = {"mcp23017": "RELAY_MCP23017", "xl9535": "RELAY_XL9535", "pcf8574": "RELAY_PCF8574", "gpio": "RELAY_GPIO"}
+    clamp = {0: "SCT_KEEP", 5: "SCT_5A", 10: "SCT_10A", 20: "SCT_20A", 30: "SCT_30A", 50: "SCT_50A", 60: "SCT_60A",
+             100: "SCT_100A"}
+    relays = sorted(profile.get("relays") or [], key=lambda r: r.get("id", 0))
+    position = {r.get("id"): k for k, r in enumerate(relays, 1)}
+    return {
+        "boards": [f"0x{a:02X}" for a in profile.get("boards") or []],
+        "relays": [{"driver": drv.get(r.get("drv"), "RELAY_XL9535"), "addr": f"0x{int(r.get('addr') or 0):02X}" if r.get("addr") else "",
+                    "n": r.get("n"), "high": bool(r.get("hi"))} for r in relays],
+        "channels": [{"board": c.get("b"), "input": c.get("i"), "clamp": clamp.get(c.get("a"), "SCT_30A"),
+                      "relay_board": position.get(c.get("rb"), 0), "relay_out": c.get("ro") if c.get("rb") in position else 0}
+                     for c in profile.get("ch") or []],
+        "renumbered": any(r.get("id") != k for k, r in enumerate(relays, 1)),
+    }
+
+
+# ---------------------------------------------------------------- start from a meter
+
+_BASE = {"pin_sda": 8, "pin_scl": 9, "pin_led": 48, "led": 40, "read_s": 60, "report_s": 60, "hw_info": "",
+         "rtc": False, "tamper": True, "pin_tamper": 4, "ups": False, "pin_ups": 2, "ups_level": "LOW",
+         "ds18b20": False, "pin_temp": 6, "ds_max": 4, "sht": [], "battery": False, "pin_battery": 1,
+         "bat_div": 2.0, "bat_empty": 3.3, "bat_full": 4.2, "net_ws": True, "net_mqtt": True, "mesh": True, "ap_pass_id": True}
+DEFAULTS = {
+    "rbamp": dict(_BASE, boards=["0x50"], drdy=True, pin_drdy=5, gpio_pins="",
+                  relays=[{"driver": "RELAY_XL9535", "addr": "0x20", "n": 2, "high": True}],
+                  channels=[{"board": 1, "input": 1, "clamp": "SCT_30A", "relay_board": 1, "relay_out": 1},
+                            {"board": 1, "input": 2, "clamp": "SCT_30A", "relay_board": 1, "relay_out": 2}]),
+    "pzem_ac": dict(_BASE, pin_pzem_rx=5, pin_pzem_tx=6, pin_de=-1, shunt=100, channel_relay=1, pin_temp=10, gpio_pins="7",
+                    relays=[{"driver": "RELAY_GPIO", "addr": "", "n": 1, "high": True}]),
+}
+DEFAULTS["pzem_dc"] = dict(DEFAULTS["pzem_ac"])
+# fields the meter reports in its info message (cfgh) that the form has
+_CFGH_KEYS = ("pin_sda", "pin_scl", "i2c_hz", "pin_led", "led", "rtc", "tamper", "pin_tamper", "ups", "pin_ups", "ups_level",
+              "ds18b20", "pin_temp", "ds_max", "sht", "battery", "pin_battery", "bat_div", "bat_empty", "bat_full", "net_ws",
+              "net_mqtt", "mesh", "ap_pass_id", "read_s", "report_s", "hw_info", "relays", "gpio_pins", "pin_drdy", "drdy",
+              "pin_pzem_rx", "pin_pzem_tx", "pin_de", "channel_relay", "shunt")
+
+
+def meter_type(device):
+    if device.is_mc:
+        return "rbamp"
+    return "pzem_dc" if (device.kind == "dc" or (device.caps or {}).get("kind") == "dc") else "pzem_ac"
+
+
+def _hex(a):
+    return f"0x{int(a):02X}" if a else ""
+
+
+def from_meter(device):
+    """The generator form values of a meter -> (options, source).
+
+    Order of trust: the config.h data the meter reported in its last info message (`cfgh`: parts, pins, defaults), the hardware
+    profile it uses now (rbAmp boards, relay boards, channels), and the form defaults for whatever is still missing.
+    source: {"meter", "cfgh" (bool), "profile" (bool), "info_at"}."""
+    mt = meter_type(device)
+    o = {k: (list(v) if isinstance(v, list) else v) for k, v in DEFAULTS[mt].items()}
+    h = (device.last_info or {}).get("cfgh") or {}
+    for k in _CFGH_KEYS:
+        if k not in h:
+            continue
+        v = h[k]
+        if k == "relays":
+            v = [{"driver": r.get("driver"), "addr": _hex(r.get("addr")), "n": r.get("n"), "high": bool(r.get("high"))} for r in v or []]
+        elif k == "sht":
+            v = [{"type": s.get("type"), "addr": _hex(s.get("addr"))} for s in v or []]
+        o[k] = v
+    prof = device.hw_current if (device.hw_current or {}).get("ch") else device.hw_profile
+    has_prof = bool(device.is_mc and (prof or {}).get("ch"))
+    if has_prof:
+        o.update(from_profile(prof))   # boards, relays, channels (changes sent from Update Device I/O included)
+    if mt == "rbamp":
+        o.setdefault("drdy", True)
+    return o, {"meter": mt, "cfgh": bool(h), "profile": has_prof, "info_at": device.last_info_at}
+

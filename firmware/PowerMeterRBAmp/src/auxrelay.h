@@ -29,6 +29,7 @@ struct Inputs {
   bool noWifi = false;     // Wi-Fi not connected
   bool noServer = false;   // paired, but no link to the server (also: internet problem)
   bool ups = false;        // UPS input active: running on the UPS (UPS_ENABLE)
+  bool reboot = false;     // a restart for a new hardware profile is counting down (hwprofile.h)
   float batPct = NAN;      // battery % remaining (BATTERY_ENABLE), NAN = not measured
   bool disabled = false;   // meter disabled by the server: every AUX relay off
   Inputs() {
@@ -41,8 +42,13 @@ uint8_t count();                    // AUX relays on this meter
 const char *name(uint8_t i);
 
 // Server config "aux": [...] (+ "tz_min"). parse() checks and stages; commit() applies and saves.
-bool parse(JsonArrayConst list, int tzMin, const char *&err);
+bool parse(JsonArrayConst list, JsonArrayConst chans, int tzMin, const char *&err);
 void commit();
+
+// Schedule of the relay of a MEASURED channel (ch[].rsched): the scheduled state now. -1 = this channel has no schedule, -2 = no
+// clock yet, 0 / 1 = OFF / ON. control.cpp turns a change into the channel's wish; session and limits still decide (see ChSched).
+int8_t chSchedState(uint8_t ch);
+uint32_t chSchedGen();              // changes when the schedules or the time zone were replaced: apply the state again
 
 void tick(const Inputs &in);        // every control pass: runs the automation
 uint32_t outputMask();              // relay bits (bit k = relay k+1) that are ON now

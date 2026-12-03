@@ -111,6 +111,11 @@ def fmt_ts(ts, with_seconds=True):
     return dt.strftime("%Y-%m-%d %H:%M:%S" if with_seconds else "%Y-%m-%d %H:%M")
 
 
+def epoch_to_local_input(ts):
+    """epoch -> 'YYYY-MM-DDTHH:MM' in the display time zone (the value of a datetime-local input)."""
+    return datetime.fromtimestamp(int(ts), timezone.utc).astimezone(tz()).strftime("%Y-%m-%dT%H:%M")
+
+
 def local_to_epoch(text):
     """'YYYY-MM-DDTHH:MM' (display time zone) -> epoch seconds, or None."""
     try:
@@ -125,6 +130,13 @@ def local_hhmm_to_utc_minute(hhmm):
     h, m = (int(x) for x in hhmm.split(":"))
     off = datetime.now(timezone.utc).astimezone(tz()).utcoffset()
     return int((h * 60 + m - off.total_seconds() // 60) % 1440)
+
+
+def local_week_to_utc(day_idx, hhmm):
+    """Weekday (0 = Monday) + time in the display zone -> UTC minute of the week (Monday 00:00 UTC = 0), using today's offset."""
+    h, m = (int(x) for x in hhmm.split(":"))
+    off = datetime.now(timezone.utc).astimezone(tz()).utcoffset()
+    return int((day_idx * 1440 + h * 60 + m - off.total_seconds() // 60) % 10080)
 
 
 def public_server(request=None):
