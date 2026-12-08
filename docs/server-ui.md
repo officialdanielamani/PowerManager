@@ -349,7 +349,8 @@ Notification **Meter restart** (on by default): hardware profile restart pending
 In *Configuration → AUX relays*, mode **Event** has one line "While **any** of these is true the relay is ON / OFF (otherwise the opposite)" and up to
 **3 conditions** joined by **— OR —** (e.g. *No Wi-Fi* OR *Tamper* OR *Session ended*). *Add condition (OR)* shows the next line; untick a line to remove it.
 Each condition has its own source, channel / sensor, comparison and value (hysteresis per condition). The meter evaluates them itself (also offline).
-The Info page shows them as `Event: ON while No Wi-Fi OR Tamper OR the session is ended`. Older single events are converted to one condition.
+The Info page shows them as `Event: ON while No Wi-Fi OR Tamper OR the session is ended`.
+**Another relay (mirror):** a condition source *Another relay (mirror)* with the line "When [Board A relay 2 · CH2 Kitchen] is [ON / OFF]": the relay follows (ON, or OFF with *the relay is OFF while any of these is true*) another relay of the meter, a channel's or another AUX relay. Example: *if Board A relay 2 is ON, this relay (AUX2) is OFF*. The relay itself is not in the list, and AUX relays cannot follow each other in a circle (the page says so). Shown on the Info page as `Event: OFF while Board A relay 2 (CH2 Kitchen) is ON`.
 
 After **Save** (any tab) the page returns to the Configuration page (the same tab is reopened), not to the meter Info page.
 

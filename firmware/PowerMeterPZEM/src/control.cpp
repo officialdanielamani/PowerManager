@@ -921,6 +921,7 @@ static void auxTick() {
     in.noWifi = g.net <= NET_WIFI_CONNECTING;
     in.noServer = g.paired && g.offlineSinceMs != 0;
     in.tripped[0] = g.tripped;
+    if (CHANNEL_RELAY && g.relayOn) in.chRelays |= 1UL << (CHANNEL_RELAY - 1);
     in.a[0] = g.reading.a;
     in.w[0] = g.reading.w;
     in.running[0] = g.sess.sid && g.sess.status == SESS_ACTIVE && !g.disabled;

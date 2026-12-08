@@ -508,6 +508,7 @@
                 <option data-src="amp watt trip" value="0">The measured line</option>
                 <option data-src="kwh session" value="0">The session</option>
               {% endif %}
+              {% for r in aux_relay_list if r.aux != j %}<option data-src="relay" value="{{ r.n }}" {{ 'selected' if eidx == r.n|string and esrc == 'relay' }}>{{ r.label }}{{ ' · ' ~ r.owner if r.owner }}</option>{% endfor %}
             </select>
             {% set ecmp = val('aux_ev_cmp_' ~ j ~ sfx, ev.get('cmp', 'over')) %}
             <span class="pm-aux-num d-flex gap-2 align-items-center">
@@ -519,6 +520,9 @@
             {% set erun = val('aux_ev_running_' ~ j ~ sfx, 'running' if ev.get('running', true) else 'ended') %}
             <span class="pm-aux-sess d-flex gap-2 align-items-center"><span>is</span>
               <select class="form-select form-select-sm" style="width:110px" name="aux_ev_running_{{ j }}{{ sfx }}"><option value="running" {{ 'selected' if erun == 'running' }}>running</option><option value="ended" {{ 'selected' if erun == 'ended' }}>ended</option></select></span>
+            {% set eron = val('aux_ev_ron_' ~ j ~ sfx, 'on' if ev.get('active', true) else 'off') %}
+            <span class="pm-aux-rel d-flex gap-2 align-items-center"><span>is</span>
+              <select class="form-select form-select-sm" style="width:90px" name="aux_ev_ron_{{ j }}{{ sfx }}"><option value="on" {{ 'selected' if eron == 'on' }}>ON</option><option value="off" {{ 'selected' if eron == 'off' }}>OFF</option></select></span>
             {% set eact = val('aux_ev_active_' ~ j ~ sfx, 'active' if ev.get('active', true) else 'clear') %}
             <span class="pm-aux-flag d-flex gap-2 align-items-center"><span>is</span>
               <select class="form-select form-select-sm" style="width:120px" name="aux_ev_active_{{ j }}{{ sfx }}"><option value="active" {{ 'selected' if eact == 'active' }}>active</option><option value="clear" {{ 'selected' if eact == 'clear' }}>not active</option></select></span>
@@ -881,7 +885,8 @@
       if (!selVisible && firstVisible) firstVisible.selected = true;
       var flag = FLAGS.indexOf(src) >= 0;
       idx.classList.toggle('d-none', !firstVisible);
-      ev.querySelector('.pm-aux-num').classList.toggle('d-none', src === 'session' || flag);
+      ev.querySelector('.pm-aux-num').classList.toggle('d-none', src === 'session' || src === 'relay' || flag);
+      ev.querySelector('.pm-aux-rel').classList.toggle('d-none', src !== 'relay');
       ev.querySelector('.pm-aux-sess').classList.toggle('d-none', src !== 'session');
       ev.querySelector('.pm-aux-flag').classList.toggle('d-none', !flag);
       ev.querySelector('.pm-aux-unit').textContent = UNITS[src] || '';

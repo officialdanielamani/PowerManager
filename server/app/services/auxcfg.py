@@ -12,7 +12,8 @@ MODES = {"manual": "Manual (ON / OFF buttons)", "schedule": "Schedule", "event":
 SOURCES = {"temp": "Temperature", "hum": "Humidity", "amp": "Current (A)", "watt": "Power (W)",
            "kwh": "kWh balance", "session": "Session", "tamper": "Tamper", "trip": "Over-current trip",
            "volt": "Voltage protection", "wifi": "No Wi-Fi", "server": "No server / internet",
-           "ups": "UPS power (mains failed)", "bat": "Battery %", "reboot": "Wait for reboot (hardware change)"}
+           "ups": "UPS power (mains failed)", "bat": "Battery %", "reboot": "Wait for reboot (hardware change)",
+           "relay": "Another relay (mirror)"}
 UNITS = {"temp": "°C", "hum": "%RH", "amp": "A", "watt": "W", "kwh": "kWh", "bat": "%"}
 FLAGS = ("tamper", "trip", "volt", "wifi", "server", "ups", "reboot")  # on / off conditions ("active" or "not active")
 DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
@@ -28,6 +29,42 @@ def temp_count(device):
     return max(int((device.caps or {}).get("temp") or 0), len((device.last_reading or {}).get("t") or []))
 
 
+def relays(device):
+    """The relays of the meter an AUX relay can mirror: [{"n": relay number, "label": "Board A relay 2", "owner": "CH2 Kitchen" |
+    "AUX2" | "the measured line", "aux": index of the AUX relay or None}]. rbAmp meters: from the hardware profile; the single-channel
+    meter reports the number of its relays (caps.relay_n) and the relay of the measured line (caps.ch_relay) and its AUX relays say
+    their relay numbers in the state."""
+    from . import hwprofile
+    if device is None:
+        return []
+    caps = device.caps or {}
+    prof = device.hw_current if (device.hw_current or {}).get("relays") else None
+    ch_of, aux_no = {}, []
+    if prof:
+        total = hwprofile.relay_total(prof)
+        for i, c in enumerate(prof.get("ch") or []):
+            if c.get("rb"):
+                ch_of[hwprofile.relay_number(prof, c.get("rb"), c.get("ro"))] = device.channel_name(i)
+        aux_no = hwprofile.aux_numbers(prof)
+        label = lambda n: hwprofile.relay_label(prof, n)   # noqa: E731
+    else:
+        aux_no = [int(a["relay"]) for a in (device.last_state or {}).get("aux") or []
+                  if isinstance(a, dict) and isinstance(a.get("relay"), int)]
+        total = max([int(caps.get("relay_n") or 0)] + aux_no)
+        if "ch_relay" in caps:   # single-channel meter: every relay except the measured line's is an AUX relay
+            line = int(caps.get("ch_relay") or 0)
+            if line:
+                ch_of[line] = "the measured line"
+            aux_no = [n for n in range(1, total + 1) if n != line]
+        label = lambda n: f"Relay {n}"   # noqa: E731
+    out = []
+    for n in range(1, total + 1):
+        j = aux_no.index(n) if n in aux_no else None
+        out.append({"n": n, "label": label(n), "aux": j,
+                    "owner": ch_of.get(n) or (f"AUX{j + 1}" if j is not None else "")})
+    return out
+
+
 def sources(device):
     """Event sources this meter can use: only what its firmware was built with (hello.caps) - no
     temperature / humidity without the sensor, no tamper / UPS / battery without that part."""
@@ -35,7 +72,8 @@ def sources(device):
         return dict(SOURCES)
     caps = device.caps or {}
     need = {"temp": temp_count(device), "hum": temp_count(device) and caps.get("hum"), "tamper": caps.get("tamper"),
-            "volt": caps.get("voltage") is not False, "ups": caps.get("ups"), "bat": caps.get("battery"), "reboot": caps.get("hw_cfg")}
+            "volt": caps.get("voltage") is not False, "ups": caps.get("ups"), "bat": caps.get("battery"), "reboot": caps.get("hw_cfg"),
+            "relay": len(relays(device)) > 1}
     return {k: label for k, label in SOURCES.items() if need.get(k, True)}
 
 
@@ -148,6 +186,7 @@ def describe_channel_sched(rs):
 def parse_form(form, n, errors, device=None):
     """AUX relays from the Configuration form (field names: aux_<field>_<j>, schedule rows aux_s<k>_...)."""
     out = []
+    relay_list = relays(device)
     for j in range(n):
         label = f"AUX{j + 1}"
         a = default()
@@ -173,11 +212,23 @@ def parse_form(form, n, errors, device=None):
                     errors.append(f"{label} condition {k + 1}: choose what the relay reacts to")
                 continue
             idx = form.get(f"aux_ev_idx_{j}{sfx}", "0")
-            idx = int(idx) if str(idx).isdigit() and (int(idx) < 16 or int(idx) == TOTAL or int(idx) == ANY) else 0
+            if src == "relay":   # the number of the relay to mirror (1-based, across all boards)
+                idx = int(idx) if str(idx).isdigit() else 0
+                mine = next((r for r in relay_list if r["n"] == idx), None)
+                if mine is None:
+                    errors.append(f"{label} condition {k + 1}: choose the relay to follow")
+                    continue
+                if mine["aux"] == j:
+                    errors.append(f"{label} condition {k + 1}: a relay cannot follow itself ({mine['label']} is {label})")
+                    continue
+            else:
+                idx = int(idx) if str(idx).isdigit() and (int(idx) < 16 or int(idx) == TOTAL or int(idx) == ANY) else 0
             if src in ("tamper", "volt", "wifi", "server", "ups", "bat"):
                 idx = 0
             ev = {"src": src, "idx": idx}
-            if src == "session":
+            if src == "relay":
+                ev["active"] = form.get(f"aux_ev_ron_{j}{sfx}", "on") == "on"   # that relay is ON (True) / OFF
+            elif src == "session":
                 ev["running"] = form.get(f"aux_ev_running_{j}{sfx}", "running") == "running"
             elif src in FLAGS:
                 ev["active"] = form.get(f"aux_ev_active_{j}{sfx}", "active") == "active"
@@ -200,7 +251,30 @@ def parse_form(form, n, errors, device=None):
         if a["mode"] == "schedule" and not a["sched"]:
             errors.append(f"{label}: add at least one schedule (or choose Manual)")
         out.append(a)
+    _check_mirror_loops(out, relay_list, errors)
     return out
+
+
+def _check_mirror_loops(items, relay_list, errors):
+    """AUX relays that follow each other in a circle (AUX1 follows AUX2 follows AUX1) never settle: refuse."""
+    aux_of = {r["n"]: r["aux"] for r in relay_list if r["aux"] is not None}
+    follows = {j: {aux_of[e["idx"]] for e in a.get("events") or [] if e.get("src") == "relay" and e.get("idx") in aux_of}
+               for j, a in enumerate(items) if a.get("mode") == "event"}
+    for start in follows:
+        seen, todo = set(), list(follows[start])
+        while todo:
+            x = todo.pop()
+            if x == start:
+                errors.append(f"AUX{start + 1}: the relays follow each other in a circle (AUX{start + 1} -> ... -> AUX{start + 1}): "
+                              "choose a different relay")
+                break
+            if x in seen:
+                continue
+            seen.add(x)
+            todo.extend(follows.get(x, ()))
+        else:
+            continue
+        break
 
 
 def to_device(items):
@@ -247,6 +321,10 @@ def _describe_event(ev, device=None):
     """One condition: 'Tamper', 'the session is running', 'Temperature T1 ≥ 50 °C' ..."""
     mc = bool(device and device.is_mc)
     src = ev.get("src")
+    if src == "relay":
+        r = next((r for r in relays(device) if r["n"] == ev.get("idx")), None)
+        what = (r["label"] + (f" ({r['owner']})" if r["owner"] else "")) if r else f"relay {ev.get('idx')}"
+        return f"{what} is {'ON' if ev.get('active', True) else 'OFF'}"
     if src in FLAGS:
         who = ""
         if src == "trip" and mc:

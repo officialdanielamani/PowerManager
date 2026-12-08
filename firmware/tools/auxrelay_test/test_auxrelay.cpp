@@ -123,6 +123,34 @@ int main() {
     assert(auxrelay::parse(d.as<JsonArrayConst>(), JsonArrayConst(), 480, err)); auxrelay::commit();
     step(T(81, 22, 0)); assert(on(1));
   }
+  // Mirror another relay (event "relay", idx = relay number, "active" = that relay is ON): AUX2 = relay 7 follows channel relay 2,
+  // AUX3 = relay 8 does the opposite of AUX1 = relay 6. Channels use relays 1..5 here, AUX relays are 6, 7, 8.
+  {
+    in = auxrelay::Inputs(); in.nch = 1; in.readOk = true;
+    deserializeJson(d, R"([{"i":0,"mode":"manual"},
+      {"i":1,"mode":"event","ev_on":true,"events":[{"src":"relay","idx":2,"active":true}]},
+      {"i":2,"mode":"event","ev_on":false,"events":[{"src":"relay","idx":6,"active":true}]}])");
+    assert(auxrelay::parse(d.as<JsonArrayConst>(), JsonArrayConst(), 480, err)); auxrelay::commit();
+    step(T(90, 12, 0)); assert(!on(2) && on(3));                   // relay 2 OFF, AUX1 OFF -> AUX2 OFF, AUX3 ON (opposite)
+    in.chRelays = 1u << 1; step(T(90, 12, 1)); assert(on(2));       // channel relay 2 ON -> AUX2 ON
+    assert(auxrelay::set(0, true, "server", err)); step(T(90, 12, 2)); step(T(90, 12, 3)); assert(on(1) && !on(3));   // AUX1 ON -> AUX3 OFF
+    in.chRelays = 0; assert(auxrelay::set(0, false, "server", err)); step(T(90, 12, 4)); step(T(90, 12, 5)); assert(!on(2) && on(3));
+    // refused: a relay following itself, a loop between AUX relays, a relay that does not exist
+    deserializeJson(d, R"([{"i":1,"mode":"event","events":[{"src":"relay","idx":7,"active":true}]}])");
+    assert(!auxrelay::parse(d.as<JsonArrayConst>(), JsonArrayConst(), 480, err) && !strcmp(err, "aux.self"));
+    deserializeJson(d, R"([{"i":0,"mode":"event","events":[{"src":"relay","idx":7,"active":true}]},
+      {"i":1,"mode":"event","events":[{"src":"relay","idx":8,"active":false}]},
+      {"i":2,"mode":"event","events":[{"src":"wifi"},{"src":"relay","idx":6,"active":true}]}])");
+    assert(!auxrelay::parse(d.as<JsonArrayConst>(), JsonArrayConst(), 480, err) && !strcmp(err, "aux.loop"));   // 1 -> 2 -> 3 -> 1
+    deserializeJson(d, R"([{"i":0,"mode":"event","events":[{"src":"relay","idx":7,"active":true}]},
+      {"i":1,"mode":"event","events":[{"src":"relay","idx":8,"active":false}]},
+      {"i":2,"mode":"manual"}])");
+    assert(auxrelay::parse(d.as<JsonArrayConst>(), JsonArrayConst(), 480, err));                                  // a chain without a loop is fine
+    deserializeJson(d, R"([{"i":0,"mode":"event","events":[{"src":"relay","idx":9,"active":true}]}])");
+    assert(!auxrelay::parse(d.as<JsonArrayConst>(), JsonArrayConst(), 480, err) && !strcmp(err, "aux.event"));
+    deserializeJson(d, R"([{"i":0,"mode":"event","events":[{"src":"relay","idx":0,"active":true}]}])");
+    assert(!auxrelay::parse(d.as<JsonArrayConst>(), JsonArrayConst(), 480, err) && !strcmp(err, "aux.event"));
+  }
   // Disabled meter: everything off
   deserializeJson(d, R"([{"i":0,"mode":"schedule","else":"on","sched":[]}])");
   assert(auxrelay::parse(d.as<JsonArrayConst>(), JsonArrayConst(), 480, err)); auxrelay::commit();

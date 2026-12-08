@@ -254,3 +254,60 @@ def test_channel_relay_schedule(app, admin):
     assert b"add at least one schedule" in r.data
     html = admin.get(f"/meters/{pk}/configure").get_data(as_text=True)
     assert 'name="chr_mode_0"' in html and "session and limits stay in charge" in html
+
+
+def _pzem_with_relays(app, admin):
+    """Single-channel meter with 4 relays: relay 1 switches the measured line, relays 2..4 are AUX1..AUX3."""
+    r = admin.post("/api/v1/pair", json={"code": _code(admin), "device_id": "PZMIR001", "fw": "1.2.3", "proto": 1,
+                                         "caps": {"kind": "ac", "channels": 1, "relays": 1, "aux": 3, "relay_n": 4, "ch_relay": 1}})
+    assert r.status_code == 200
+    with app.app_context():
+        return Device.query.filter_by(device_id="PZMIR001").one().id
+
+
+def test_aux_mirrors_another_relay(app, admin):
+    pk = _pzem_with_relays(app, admin)
+    with app.app_context():
+        rel = auxcfg.relays(db.session.get(Device, pk))
+        assert [(r["n"], r["aux"], r["owner"]) for r in rel] == [(1, None, "the measured line"), (2, 0, "AUX1"), (3, 1, "AUX2"), (4, 2, "AUX3")]
+        assert "relay" in auxcfg.sources(db.session.get(Device, pk))
+    # AUX2 is OFF while the measured line's relay (1) is ON; AUX3 is ON while AUX1 (relay 2) is ON
+    form = _form(**{"aux_mode_1": "event", "aux_ev_src_1": "relay", "aux_ev_idx_1": "1", "aux_ev_ron_1": "on", "aux_ev_on_1": "off",
+                    "aux_mode_2": "event", "aux_ev_src_2": "relay", "aux_ev_idx_2": "2", "aux_ev_ron_2": "on", "aux_ev_on_2": "on"})
+    assert admin.post(f"/meters/{pk}/configure", data=form).status_code in (200, 302)
+    with app.app_context():
+        d = db.session.get(Device, pk)
+        a1, a2 = devconfig.to_device(d.cfg, 1)["cfg"]["aux"][1:3]
+        assert a1["events"] == [{"src": "relay", "idx": 1, "active": True}] and a1["ev_on"] is False
+        assert a2["events"] == [{"src": "relay", "idx": 2, "active": True}] and a2["ev_on"] is True
+        assert auxcfg.describe(d.cfg["aux"][1], d) == "Event: OFF while Relay 1 (the measured line) is ON"
+        assert auxcfg.describe(d.cfg["aux"][2], d) == "Event: ON while Relay 2 (AUX1) is ON"
+    page = admin.get(f"/meters/{pk}/configure").get_data(as_text=True)
+    assert "Another relay (mirror)" in page and 'name="aux_ev_ron_1"' in page
+
+
+def test_aux_mirror_refuses_itself_and_loops(app, admin):
+    pk = _pzem_with_relays(app, admin)
+    # AUX2 is relay 3: it cannot follow itself
+    r = admin.post(f"/meters/{pk}/configure", data=_form(**{"aux_mode_1": "event", "aux_ev_src_1": "relay", "aux_ev_idx_1": "3"}))
+    assert "AUX2 condition 1: a relay cannot follow itself" in r.get_data(as_text=True)
+    # AUX1 follows AUX2 (relay 3) and AUX2 follows AUX1 (relay 2): a circle
+    r = admin.post(f"/meters/{pk}/configure", data=_form(**{
+        "aux_mode_0": "event", "aux_ev_src_0": "relay", "aux_ev_idx_0": "3", "aux_ev_on_0": "on",
+        "aux_mode_1": "event", "aux_ev_src_1": "relay", "aux_ev_idx_1": "2", "aux_ev_on_1": "off"}))
+    assert "follow each other in a circle" in r.get_data(as_text=True)
+    # a longer circle through a third relay, and a relay that does not exist
+    r = admin.post(f"/meters/{pk}/configure", data=_form(**{
+        "aux_mode_0": "event", "aux_ev_src_0": "relay", "aux_ev_idx_0": "3",
+        "aux_mode_1": "event", "aux_ev_src_1": "relay", "aux_ev_idx_1": "4",
+        "aux_mode_2": "event", "aux_ev_src_2": "relay", "aux_ev_idx_2": "2"}))
+    assert "follow each other in a circle" in r.get_data(as_text=True)
+    r = admin.post(f"/meters/{pk}/configure", data=_form(**{"aux_mode_0": "event", "aux_ev_src_0": "relay", "aux_ev_idx_0": "9"}))
+    assert "AUX1 condition 1: choose the relay to follow" in r.get_data(as_text=True)
+    # a chain without a circle is fine
+    r = admin.post(f"/meters/{pk}/configure", data=_form(**{
+        "aux_mode_0": "event", "aux_ev_src_0": "relay", "aux_ev_idx_0": "3",
+        "aux_mode_1": "event", "aux_ev_src_1": "relay", "aux_ev_idx_1": "1"}))
+    assert r.status_code in (200, 302) and "follow each other" not in r.get_data(as_text=True)
+    with app.app_context():
+        assert db.session.get(Device, pk).cfg["aux"][0]["events"] == [{"src": "relay", "idx": 3, "active": True}]

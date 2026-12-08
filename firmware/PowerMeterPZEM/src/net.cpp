@@ -468,6 +468,8 @@ static String pairBody(const PairRequest &r) {
   caps["channels"] = SENSOR_CHANNELS;
   caps["relays"] = CHANNEL_RELAY ? 1 : 0;
   caps["aux"] = auxrelay::count();  // AUX relays (every relay output except CHANNEL_RELAY)
+  caps["relay_n"] = hw::RELAYS;     // all relay outputs (an AUX relay can mirror any of them)
+  caps["ch_relay"] = CHANNEL_RELAY; // relay number that switches the measured line (0 = none)
   if (temp::hasHumidity()) caps["hum"] = true;
   caps["inputs"].to<JsonArray>().add("tamper");
   caps["rtc"] = (bool)HAS_DS3231;

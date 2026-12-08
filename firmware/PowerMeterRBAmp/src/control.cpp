@@ -1320,6 +1320,7 @@ static void auxTick() {
     in.noServer = g.paired && g.offlineSinceMs != 0;
     for (uint8_t i = 0; i < in.nch; i++) {
       in.tripped[i] = g.ch[i].tripped;
+      if (g.ch[i].relayOn && i < hw::NCH && hw::CHANNEL[i].relay) in.chRelays |= 1UL << (hw::CHANNEL[i].relay - 1);
       in.a[i] = g.ch[i].r.a;
       in.w[i] = g.ch[i].r.w;
       uint8_t s = slotOf(i);
