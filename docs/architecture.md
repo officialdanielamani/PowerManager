@@ -171,6 +171,7 @@ The sections above describe the original single-channel system. Added later, eac
 | Addition | Where |
 |---|---|
 | Multi-channel AC meter (rbAmp), AUX relays and their automation | `multichannel.md`, `protocol.md` §8 |
+| Device classes (meter, later logger / plug), systems AC-1P / AC-3P / DC, sensors | `device-model.md` |
 | Mesh over ESP-NOW (meters without Wi-Fi reach the server through a neighbour) | `mesh.md`, `protocol.md` §6 |
 | MQTT link next to the WebSocket (broker behind Cloudflare, signed messages, fallback) | `protocol.md` §7 |
 | Backup Wi-Fi, UPS input, battery %, temperature / humidity sensors | `protocol.md` §9–10, `server-ui.md` |

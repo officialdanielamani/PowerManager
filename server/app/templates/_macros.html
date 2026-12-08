@@ -22,6 +22,6 @@
 {%- endmacro %}
 
 {# AC / DC meter type (from the meter firmware, set when it pairs) #}
-{% macro kind_badge(kind) -%}
-<span class="badge {{ 'text-bg-info' if kind == 'dc' else 'text-bg-secondary' }} align-middle" style="font-size:.65rem" title="{{ 'DC Power Sensor' if kind == 'dc' else 'AC Power Sensor' }}">{{ kind|upper }}</span>
+{% macro kind_badge(kind, system='', label='') -%}
+<span class="badge {{ 'text-bg-info' if kind == 'dc' else 'text-bg-secondary' }} align-middle" style="font-size:.65rem" title="{{ label or ('DC Power Sensor' if kind == 'dc' else 'AC Power Sensor') }}">{{ system or kind|upper }}</span>
 {%- endmacro %}

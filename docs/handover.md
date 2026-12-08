@@ -124,6 +124,8 @@ Firmware is not released as binaries: each meter is compiled with its own `confi
 
 ## 8. Open items
 
+- **Device model (standby):** classes `meter` (later data logger, plug ...), systems AC-1P / AC-3P / DC, sensors PZEM / RB-AMP / INA / JSY are named in `docs/device-model.md` and derived by `services/devicetype.py`; nothing for 3P, INA, JSY or other classes is built yet (open questions are listed there).
+
 Not built (everything else in `CHANGELOG.md` is implemented):
 
 - **Calibration** with known loads (Tune tab, greyed out; design in `protocol.md` §13.7).

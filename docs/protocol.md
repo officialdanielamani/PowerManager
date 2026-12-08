@@ -53,7 +53,7 @@ Manual entry on the device uses the same four fields: **Server address**, **Port
 }
 ```
 
-`caps.kind` is the meter type: `"ac"` (PZEM-004T, sends `v a w pf hz e`) or `"dc"` (PZEM-017, sends `v a w e`: no power factor / frequency; V and A with 0.01 resolution). It is also sent in every `hello`, and the server sets the meter type from it (AC/DC badge, AC or DC price, DC display without PF/Hz). Missing = AC.
+`caps.kind` is the meter type: `"ac"` (PZEM-004T, sends `v a w pf hz e`) or `"dc"` (PZEM-017, sends `v a w e`: no power factor / frequency; V and A with 0.01 resolution). It is also sent in every `hello`, and the server sets the meter type from it (AC/DC badge, AC or DC price, DC display without PF/Hz). Missing = AC. Optional, for the planned device classes and systems (`docs/device-model.md`): `caps.class` (`meter`, default; later `logger`, `plug`), `caps.phases` (`1` default or `3`; none for DC), `caps.sensor` names the measuring part (`pzem004t`, `pzem017`, `rbamp`, later `ina...`, `jsy...`). The server shows the system as `AC-1P` / `AC-3P` / `DC`.
 
 Responses:
 
