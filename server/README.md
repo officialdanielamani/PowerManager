@@ -36,6 +36,8 @@ Copy `.env.example` to `.env` next to `docker-compose.yml`.
 
 **Keep the image up to date.** The image runs `apt-get upgrade` while it is built, so the system packages (openssl, libc, perl ...) are the newest at build time. Security scanners flag an image that was built earlier, so rebuild now and then (and after each base-image update): `docker compose build --pull --no-cache && docker compose up -d`. The data is in the `instance` volume and stays.
 
+**Hardening.** The program does not run as root: the container starts as root only to take over the `instance` folder (once, also for the folder of an older root-run container; its files then belong to uid 10001) and then switches to the unprivileged user `app` (uid 10001) for good. `docker-compose.yml` also sets `no-new-privileges`, drops all capabilities except the three that start-up needs, makes the file system read-only (data in `./instance`, scratch in a `/tmp` tmpfs) and limits the number of processes. If you run the image another way, keep the same ideas: `--user 10001:10001` with a writable `instance` volume of that owner, `--read-only --tmpfs /tmp`, `--cap-drop ALL --security-opt no-new-privileges`. Check the result with `docker compose exec powermanager id` (uid 10001).
+
 Build behind a registry mirror: `docker compose build --build-arg BASE_IMAGE=mirror.gcr.io/library/python:3.11-slim`.
 
 ## Cloudflare Tunnel
