@@ -3,11 +3,19 @@ FROM ${BASE_IMAGE}
 
 WORKDIR /app
 
+# Security fixes of the operating system packages (openssl, libc, perl-base ...) that were published after the base image
+# was built. Build with `docker build --pull --no-cache` (or `docker compose build --pull --no-cache`) to also get the
+# newest base image.
+RUN apt-get update \
+ && apt-get -y --no-install-recommends upgrade \
+ && apt-get clean \
+ && rm -rf /var/lib/apt/lists/*
+
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 # Front-end libraries (Bootstrap, icons, Chart.js) are already in app/static/vendor,
-# so the build needs no network access apart from pip.
+# so the build needs network access only for apt (system updates) and pip.
 COPY . .
 RUN mkdir -p instance
 

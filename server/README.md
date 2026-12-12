@@ -34,6 +34,8 @@ Copy `.env.example` to `.env` next to `docker-compose.yml`.
 | `SETUP_TOKEN` | random, printed in the log | Required by the first-run setup page. `off` disables it (LAN only) |
 | `GUNICORN_THREADS` | `100` | Each connected meter holds one thread; raise it for more than ~90 meters |
 
+**Keep the image up to date.** The image runs `apt-get upgrade` while it is built, so the system packages (openssl, libc, perl ...) are the newest at build time. Security scanners flag an image that was built earlier, so rebuild now and then (and after each base-image update): `docker compose build --pull --no-cache && docker compose up -d`. The data is in the `instance` volume and stays.
+
 Build behind a registry mirror: `docker compose build --build-arg BASE_IMAGE=mirror.gcr.io/library/python:3.11-slim`.
 
 ## Cloudflare Tunnel
