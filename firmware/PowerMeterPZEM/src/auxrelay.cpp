@@ -13,11 +13,11 @@ namespace auxrelay {
 enum Mode : uint8_t { M_MANUAL = 0, M_SCHEDULE = 1, M_EVENT = 2 };
 enum Src : uint8_t {
   S_TEMP = 0, S_HUM = 1, S_AMP = 2, S_WATT = 3, S_KWH = 4, S_SESSION = 5,
-  S_TAMPER = 6, S_TRIP = 7, S_VOLT = 8, S_WIFI = 9, S_SERVER = 10, S_UPS = 11, S_BAT = 12, S_REBOOT = 13, S_COUNT = 14
+  S_TAMPER = 6, S_TRIP = 7, S_VOLT = 8, S_WIFI = 9, S_SERVER = 10, S_UPS = 11, S_BAT = 12, S_REBOOT = 13, S_RELAY = 14, S_COUNT = 15
 };
 static const char *MODE_NAME[] = {"manual", "schedule", "event"};
-static const char *SRC_NAME[] = {"temp", "hum", "amp", "watt", "kwh", "session", "tamper", "trip", "volt", "wifi", "server", "ups", "bat", "reboot"};
-static const float HYST[] = {1.0f, 2.0f, 0.1f, 10.0f, 0.01f, 0, 0, 0, 0, 0, 0, 0, 2.0f, 0};  // a condition clears this far back
+static const char *SRC_NAME[] = {"temp", "hum", "amp", "watt", "kwh", "session", "tamper", "trip", "volt", "wifi", "server", "ups", "bat", "reboot", "relay"};
+static const float HYST[] = {1.0f, 2.0f, 0.1f, 10.0f, 0.01f, 0, 0, 0, 0, 0, 0, 0, 2.0f, 0, 0};  // a condition clears this far back
 static const uint32_t MIN_SWITCH_MS = 5000;                      // event mode: at most one change per 5 s
 static const uint8_t TOTAL = 255;                                 // amp / watt: all channels together
 static const uint8_t ANY = 254;                                   // any channel (amp, watt, kWh, session, trip)
@@ -142,6 +142,26 @@ static bool parseSched(JsonArrayConst list, Sched *out, const char *&err) {
   return true;
 }
 
+// Does any chain of "mirror" conditions between AUX relays come back to where it started? (AUX1 follows AUX2 follows AUX1 ...)
+static bool mirrorLoop(const Blob &b) {
+  uint16_t reach[MAX] = {0};
+  for (uint8_t i = 0; i < MAX && i < hw::AUX; i++) {
+    if (b.c[i].mode != M_EVENT) continue;
+    for (uint8_t k = 0; k < b.c[i].nev && k < EV_MAX; k++) {
+      const Rule &r = b.c[i].ev[k];
+      if (r.src != S_RELAY) continue;
+      for (uint8_t j = 0; j < MAX && j < hw::AUX; j++)
+        if (hw::auxRelay(j) == r.idx) reach[i] |= 1u << j;
+    }
+  }
+  for (uint8_t m = 0; m < MAX; m++)          // transitive closure
+    for (uint8_t i = 0; i < MAX; i++)
+      if (reach[i] & (1u << m)) reach[i] |= reach[m];
+  for (uint8_t i = 0; i < MAX; i++)
+    if (reach[i] & (1u << i)) return true;
+  return false;
+}
+
 bool parse(JsonArrayConst list, JsonArrayConst chans, int tzMin, const char *&err) {
   static Blob b;  // too big for the stack
   b = Blob();
@@ -172,8 +192,14 @@ bool parse(JsonArrayConst list, JsonArrayConst chans, int tzMin, const char *&er
       }
       int src = srcOf(e["src"] | "");
       int idx = e["idx"] | 0;
-      if (src < 0 || idx < 0 || (idx >= MAX_CH && idx != TOTAL && idx != ANY)) {
+      if (src < 0 || idx < 0 ||
+          (src == S_RELAY ? (idx < 1 || idx > hw::RELAYS)   // mirror: relay number across all boards (1-based)
+                          : (idx >= MAX_CH && idx != TOTAL && idx != ANY))) {
         err = "aux.event";
+        return false;
+      }
+      if (src == S_RELAY && idx == hw::auxRelay(i)) {   // a relay cannot follow itself
+        err = "aux.self";
         return false;
       }
       Rule &r = c.ev[k];
@@ -190,6 +216,10 @@ bool parse(JsonArrayConst list, JsonArrayConst chans, int tzMin, const char *&er
       err = "aux.event";
       return false;
     }
+  }
+  if (mirrorLoop(b)) {   // AUX relays that follow each other round in a circle would never settle
+    err = "aux.loop";
+    return false;
   }
   for (JsonObjectConst ch : chans) {  // relay schedules of the measured channels: ch[].rsched = {"else", "sched"}
     int i = ch["i"] | -1;
@@ -276,6 +306,9 @@ static bool compare(const Rule &r, bool latched, float v) {
   return r.over ? (latched ? v > r.value - h : v >= r.value) : (latched ? v < r.value + h : v <= r.value);
 }
 
+static uint32_t relMask_ = 0;   // relays ON now (channels + AUX), set by tick() for the "relay" condition
+static uint8_t selfRelay_ = 0;  // relay number of the AUX relay being evaluated
+
 // One condition. false = no value now (sensor missing, no reading ...): its state is unknown.
 static bool evalRule(const Rule &r, bool latched, const Inputs &in, bool &cond) {
   cond = false;
@@ -329,6 +362,11 @@ static bool evalRule(const Rule &r, bool latched, const Inputs &in, bool &cond) 
     case S_SERVER: cond = in.noServer == (bool)r.running; break;
     case S_UPS: cond = in.ups == (bool)r.running; break;
     case S_REBOOT: cond = in.reboot == (bool)r.running; break;
+    case S_RELAY: {   // another relay of this meter is ON / OFF (r.running = ON wanted)
+      if (r.idx == selfRelay_ || r.idx < 1 || r.idx > 32) return false;   // itself (the server refuses it) or no such relay
+      cond = (bool)((relMask_ >> (r.idx - 1)) & 1) == (bool)r.running;
+      break;
+    }
     case S_BAT:
       if (isnan(in.batPct)) return false;  // no battery measurement: keep the last state
       cond = compare(r, latched, in.batPct);
@@ -364,6 +402,12 @@ void tick(const Inputs &in) {
     const Cfg &c = active.c[i];
     Run &rn = run[i];
     const char *why = rn.src;
+    if (c.mode == M_EVENT) {   // what the other relays do right now (AUX relays already evaluated in this pass included)
+      relMask_ = in.chRelays;
+      for (uint8_t j = 0; j < count(); j++)
+        if (run[j].out && hw::auxRelay(j)) relMask_ |= 1UL << (hw::auxRelay(j) - 1);
+      selfRelay_ = hw::auxRelay(i);
+    }
     if (c.mode != M_MANUAL) {
       bool st = rn.autoState;
       bool ok = c.mode == M_SCHEDULE ? evalSchedule(c.s, c.elseOn, st) : evalEvent(c, rn, in, st);

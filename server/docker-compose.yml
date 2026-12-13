@@ -10,3 +10,19 @@ services:
       - path: .env
         required: false
     restart: unless-stopped
+    # Hardening: the program runs as an unprivileged user (see docker-entrypoint.sh); the container cannot gain privileges,
+    # has only the three capabilities the start-up needs (taking over the data folder, then dropping root), a read-only
+    # file system (data in ./instance, scratch space in /tmp) and a limit on the number of processes / threads.
+    # If something needs to write elsewhere, remove `read_only` first (and tell us).
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETUID
+      - SETGID
+    read_only: true
+    tmpfs:
+      - /tmp
+    pids_limit: 512

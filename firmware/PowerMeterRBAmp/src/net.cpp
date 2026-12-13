@@ -471,6 +471,7 @@ static void fillCaps(JsonObject caps) {
   caps["voltage"] = g.hasVoltage;
   caps["drdy"] = PIN_DRDY >= 0;
   caps["aux"] = auxrelay::count();  // AUX relays (relays no channel uses)
+  caps["relay_n"] = hw::RELAYS;     // all relay outputs (an AUX relay can mirror any of them)
   ota::capsJson(caps["ota"].to<JsonObject>());  // firmware update over the air (docs/protocol.md §14)
   caps["hw_cfg"] = 1;               // hardware profile can be sent by the server (docs/protocol.md §12)
   caps["hw_limits"].to<JsonObject>()["gpio"] = hw::RELAY_GPIO_COUNT;

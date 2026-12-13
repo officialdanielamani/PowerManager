@@ -168,6 +168,12 @@ class Device(db.Model):
         return "dc" if (self.caps or {}).get("kind") == "dc" else "ac"
 
     @property
+    def type_info(self):
+        """Class, supply, phases, system code (AC-1P / AC-3P / DC), sensor family and a one-line label (services/devicetype.py)."""
+        from .services import devicetype
+        return devicetype.describe(self.caps)
+
+    @property
     def is_mc(self):
         """Multi-channel AC meter (rbAmp firmware): per-channel relays, shared / independent sessions."""
         return bool((self.caps or {}).get("mc"))

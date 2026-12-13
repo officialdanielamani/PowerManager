@@ -58,5 +58,6 @@ the server image (`release.yml`). Details: [docs/handover.md](docs/handover.md).
 | [docs/server-ui.md](docs/server-ui.md) | Server pages, fields, validation rules, roles |
 | [docs/firmware.md](docs/firmware.md) | ESP32 behaviour: setup, tasks, enforcement, LED, buffering, pin map, libraries |
 | [docs/multichannel.md](docs/multichannel.md) | Multi-channel AC meter: hardware, Shared / Independent modes, AUX relays |
+| [docs/device-model.md](docs/device-model.md) | Device classes, systems (AC-1P / AC-3P / DC) and sensors (PZEM / RB-AMP / INA / JSY) |
 | [docs/mesh.md](docs/mesh.md) | Mesh over ESP-NOW: roles, security, radio details, test plan |
 | [CHANGELOG.md](CHANGELOG.md) | What changed per version |

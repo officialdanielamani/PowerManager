@@ -87,6 +87,8 @@ def meter_summary(d, show_price=None, user=None):
         "id": d.id,
         "device_id": d.device_id,
         "kind": d.kind,                 # "ac" / "dc"
+        "system": d.type_info["system"],      # AC-1P / AC-3P / DC (services/devicetype.py)
+        "type_label": d.type_info["label"],   # "Meter · AC-1P · RB-AMP · 4 ch"
         "sensor": d.sensor_name,
         "name": d.name,
         "info": d.info,

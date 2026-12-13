@@ -131,7 +131,7 @@
 
   var modules = {};      // rbAmp modules of the last scan: address -> {variant, inputs, volt, v, hz, a[], w[], pf[], ver, up, valid, err}
   function modLine(m) {
-    return PM.esc(m.variant) + ' · ' + m.inputs + ' input' + (m.inputs === 1 ? '' : 's') + (m.volt ? ' · ' + (+m.v).toFixed(1) + ' V ' + (m.hz || '') + ' Hz' : ' · no voltage input');
+    return PM.esc(m.variant) + ' · ' + (+m.inputs || 0) + ' input' + (m.inputs === 1 ? '' : 's') + (m.volt ? ' · ' + (+m.v).toFixed(1) + ' V ' + (m.hz || '') + ' Hz' : ' · no voltage input');
   }
   function renderModules() {
     var addrs = Object.keys(modules).map(Number).sort(function (a, b) { return a - b; });
@@ -142,13 +142,13 @@
       var head = '<div class="d-flex flex-wrap align-items-center gap-2 mb-1"><code>' + hex(a) + '</code><strong>' + modLine(m) + '</strong>' +
         (inP ? '<span class="badge text-bg-success">in the profile as B' + (P.boards.indexOf(a) + 1) + '</span>' : '<span class="badge text-bg-warning">not in the profile</span>') +
         (m.err ? '<span class="badge text-bg-danger">module error</span>' : (m.valid ? '' : '<span class="badge text-bg-secondary">no valid result yet</span>')) +
-        '<span class="text-body-secondary">version 0x' + ('0' + (m.ver >>> 0).toString(16)).slice(-2).toUpperCase() + ' · up ' + m.up + '</span></div>';
+        '<span class="text-body-secondary">version 0x' + ('0' + (m.ver >>> 0).toString(16)).slice(-2).toUpperCase() + ' · up ' + PM.esc(String(m.up)) + '</span></div>';
       var bi = P.boards.indexOf(a) + 1;
       var rows = (m.a || []).map(function (x, i) {
         var amps = (m.ct || [])[i], want = null;
         P.ch.forEach(function (c) { if (c.b === bi && c.i === i + 1) want = c.a; });
-        var clamp = amps ? '<span class="badge text-bg-' + (want && want !== amps ? 'danger' : 'secondary') + '" title="read back from the module">clamp ' + amps + ' A</span>' +
-          (want && want !== amps ? ' <span class="text-danger">profile says ' + want + ' A</span>' : '') : '';
+        var clamp = amps ? '<span class="badge text-bg-' + (want && want !== amps ? 'danger' : 'secondary') + '" title="read back from the module">clamp ' + (+amps || 0) + ' A</span>' +
+          (want && want !== amps ? ' <span class="text-danger">profile says ' + (+want || 0) + ' A</span>' : '') : '';
         return '<tr><td>input ' + (i + 1) + ' ' + clamp + '</td><td class="text-end">' + (+x).toFixed(3) + ' A</td><td class="text-end">' + (+m.w[i]).toFixed(1) + ' W</td><td class="text-end">PF ' + (+m.pf[i]).toFixed(2) + '</td></tr>';
       }).join('');
       return '<div class="border rounded p-2 mb-2">' + head + (rows ? '<table class="table table-sm mb-0" style="max-width:420px"><tbody>' + rows + '</tbody></table>' : '') + '</div>';
@@ -174,7 +174,7 @@
       return '<tr><td class="small text-nowrap">' + range + '</td>' +
         '<td><select class="form-select form-select-sm" style="width:190px" data-rdrv="' + i + '">' + dopt + '</select></td>' +
         '<td><select class="form-select form-select-sm" style="width:100px" data-raddr="' + i + '"' + (r.drv === 'gpio' ? ' disabled' : '') + '>' + aopt + '</select></td>' +
-        '<td><input class="form-control form-control-sm" style="width:80px" data-rn="' + i + '" value="' + r.n + '"></td>' +
+        '<td><input class="form-control form-control-sm" style="width:80px" data-rn="' + i + '" value="' + c + '"></td>' +
         '<td><input class="form-check-input" type="checkbox" data-rhi="' + i + '"' + (r.hi ? ' checked' : '') + '></td>' +
         '<td>' + (r.drv === 'gpio' ? '' : badge(r.addr)) + '</td>' +
         '<td><button class="btn btn-sm btn-outline-danger" data-delrelay="' + i + '" type="button"><i class="bi bi-x-lg"></i></button></td></tr>';

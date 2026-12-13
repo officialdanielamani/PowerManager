@@ -319,3 +319,19 @@ def test_history_several_channels_and_total(app, admin, mc):
     # the Info page offers the picker
     html = admin.get(f"/meters/{mc}").get_data(as_text=True)
     assert 'id="chPick"' in html and "Total of the selected channels" in html
+
+
+def test_device_type_vocabulary():
+    """Meter / supply / phases / system code / sensor family, derived from the caps a meter sends (services/devicetype.py)."""
+    from app.services import devicetype
+    d = devicetype.describe({"kind": "ac", "sensor": "pzem004t", "channels": 1})
+    assert (d["class"], d["system"], d["sensor"], d["label"]) == ("meter", "AC-1P", "PZEM", "Meter · AC-1P · PZEM")
+    d = devicetype.describe({"kind": "dc", "sensor": "pzem017", "channels": 1})
+    assert (d["system"], d["sensor"], d["phases"]) == ("DC", "PZEM", 0)
+    d = devicetype.describe({"kind": "ac", "mc": True, "sensor": "rbamp", "channels": 4})
+    assert (d["system"], d["sensor"], d["label"]) == ("AC-1P", "RB-AMP", "Meter · AC-1P · RB-AMP · 4 ch")
+    # what a newer firmware may send: three phases, other sensors, another class (unknown class = meter)
+    assert devicetype.describe({"kind": "ac", "phases": 3, "sensor": "jsy-mk-333"})["system"] == "AC-3P"
+    assert devicetype.describe({"sensor": "ina226", "kind": "dc"})["sensor"] == "INA"
+    assert devicetype.describe({"class": "plug"})["class"] == "meter"
+    assert devicetype.describe(None)["system"] == "AC-1P"

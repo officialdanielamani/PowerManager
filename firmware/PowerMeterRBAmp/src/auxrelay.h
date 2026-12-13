@@ -3,7 +3,8 @@
 //   - schedule : up to 14 time windows (local time; chosen week days or one date) with ON or OFF, otherwise a
 //                default state
 //   - event    : ON / OFF while a condition holds (temperature, humidity, current, power, kWh balance, session,
-//                tamper, over-current trip, voltage protection, no Wi-Fi, no server, UPS input, battery %); per channel or any channel
+//                tamper, over-current trip, voltage protection, no Wi-Fi, no server, UPS input, battery %, or the state of
+//                another relay of the meter = mirror it); per channel or any channel
 // "Override" lets a manual ON / OFF win over the automation until the automation changes state again.
 // Runs on the meter, so it keeps working offline. Shared by both firmwares (firmware/tools/check_shared.py).
 #pragma once
@@ -24,6 +25,7 @@ struct Inputs {
   float balance[MAX_CH];   // kWh left in the session that governs the channel (NAN = no limit / no session)
   bool running[MAX_CH] = {false};  // that session is running (relay allowed by the session)
   bool tripped[MAX_CH] = {false};  // over-current trip latched on the channel
+  uint32_t chRelays = 0;   // relays (bit k = relay k+1) that switch a measured channel and are ON now (event "relay": mirror)
   bool tamper = false;     // tamper input active
   bool voltOut = false;    // voltage outside the allowed range
   bool noWifi = false;     // Wi-Fi not connected

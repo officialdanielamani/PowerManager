@@ -144,34 +144,41 @@
   function addBoard(addr) {
     var d = document.createElement('div');
     d.className = 'input-group input-group-sm g-board'; d.style.width = '120px';
-    d.innerHTML = '<input class="form-control" value="' + addr + '">' + del;
+    d.innerHTML = '<input class="form-control">' + del;
+    d.querySelector('input').value = addr;   // as text, never as HTML
     $('gBoards').appendChild(d);
   }
   function addChannel(board, input, clamp, rb, ro) {
     var tr = document.createElement('tr');
     tr.dataset.rb = rb || 0; tr.dataset.ro = ro || 0;
     tr.innerHTML = '<td class="g-no small"></td>' +
-      '<td><input class="form-control form-control-sm g-b" style="width:70px" value="' + board + '"></td>' +
-      '<td><input class="form-control form-control-sm g-i" style="width:70px" value="' + input + '"></td>' +
+      '<td><input class="form-control form-control-sm g-b" style="width:70px"></td>' +
+      '<td><input class="form-control form-control-sm g-i" style="width:70px"></td>' +
       '<td><select class="form-select form-select-sm g-c" style="width:240px">' + opts(CLAMPS, clamp) + '</select></td>' +
       '<td><select class="form-select form-select-sm g-rb" style="width:150px"></select></td>' +
       '<td><select class="form-select form-select-sm g-ro" style="width:100px"></select></td><td>' + del + '</td>';
+    tr.querySelector('.g-b').value = board;   // values as text, never as HTML
+    tr.querySelector('.g-i').value = input;
     $('gChannels').appendChild(tr);
   }
   function addRelay(driver, addr, n, high) {
     var tr = document.createElement('tr');
     tr.innerHTML = '<td class="g-range small text-nowrap"></td>' +
       '<td><select class="form-select form-select-sm g-d" style="width:300px">' + opts(DRIVERS, driver, function (v) { return v[0]; }) + '</select></td>' +
-      '<td><input class="form-control form-control-sm g-a" style="width:80px" value="' + addr + '"></td>' +
-      '<td><input class="form-control form-control-sm g-n" style="width:80px" value="' + n + '"></td>' +
-      '<td><input class="form-check-input g-h" type="checkbox"' + (high ? ' checked' : '') + '></td><td>' + del + '</td>';
+      '<td><input class="form-control form-control-sm g-a" style="width:80px"></td>' +
+      '<td><input class="form-control form-control-sm g-n" style="width:80px"></td>' +
+      '<td><input class="form-check-input g-h" type="checkbox"></td><td>' + del + '</td>';
+    tr.querySelector('.g-a').value = addr;
+    tr.querySelector('.g-n').value = n;
+    tr.querySelector('.g-h').checked = !!high;
     $('gRelays').appendChild(tr);
   }
   function addSht(type, addr) {
     var d = document.createElement('div');
     d.className = 'd-flex gap-2 mb-1 g-sht';
     d.innerHTML = '<select class="form-select form-select-sm g-t" style="width:220px">' + opts(SHT, type) + '</select>' +
-      '<input class="form-control form-control-sm g-a" style="width:80px" value="' + addr + '">' + del;
+      '<input class="form-control form-control-sm g-a" style="width:80px">' + del;
+    d.querySelector('.g-a').value = addr;
     $('gSht').appendChild(d);
   }
   function renumber() {
