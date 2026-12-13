@@ -6,6 +6,7 @@ Each matching account gets its own in-app notification; Telegram goes to that ac
 import json
 import logging
 import threading
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -78,8 +79,15 @@ def send_telegram(token, chat_id, text):
         with urllib.request.urlopen(url, data=data, timeout=10) as resp:
             body = json.loads(resp.read().decode())
             return bool(body.get("ok")), body.get("description")
-    except Exception as exc:  # network errors, HTTP errors
-        return False, str(exc)
+    except urllib.error.HTTPError as exc:   # Telegram answers with a JSON description ("chat not found" ...)
+        try:
+            desc = json.loads(exc.read().decode()).get("description")
+        except Exception:
+            desc = None
+        return False, str(desc)[:200] if desc else f"Telegram answered with an error (HTTP {exc.code})"
+    except Exception as exc:  # network errors
+        log.warning("Telegram send failed: %s", exc)   # details in the log only
+        return False, "Cannot reach Telegram (see the server log)"
 
 
 def _telegram_bg(token, chat_id, text):

@@ -62,3 +62,13 @@ def test_password_change_logs_out_other_sessions(app, admin):
     assert r.status_code == 302
     assert admin.get("/").status_code == 200       # this session stays logged in
     assert other.get("/").status_code == 302       # other session is logged out
+
+
+def test_login_redirect_only_to_own_paths(app):
+    """?next= after the login: a path on this server only (no host, no backslash trick)."""
+    from app.routes.auth import _safe_next
+    with app.test_request_context():
+        assert _safe_next("/meters/3/configure?tab=aux") == "/meters/3/configure?tab=aux"
+        for bad in ("", "https://evil.example/", "//evil.example", "/\\evil.example", "/\\\\evil.example", "http:evil.example",
+                    "meters", "/ok\r\nSet-Cookie: x=1", "javascript:alert(1)"):
+            assert _safe_next(bad) == "/", bad

@@ -12,6 +12,7 @@ import hmac
 import itertools
 import json
 import logging
+import socket
 import ssl
 import threading
 import time
@@ -264,7 +265,12 @@ def test_connection(cfg, timeout=8):
         client.disconnect()
         client.loop_stop()
     except Exception as e:  # bad host name, TLS error ...
-        return False, f"Cannot connect: {e}"
+        log.warning("MQTT test connection failed: %s", e)   # the details stay in the log, the page gets a fixed text
+        if isinstance(e, socket.gaierror):
+            return False, "Cannot connect: the broker address was not found"
+        if isinstance(e, ssl.SSLError):
+            return False, "Cannot connect: TLS error (certificate or TLS setting wrong?)"
+        return False, "Cannot connect to the broker (see the server log)"
     return result["ok"], result["msg"]
 
 

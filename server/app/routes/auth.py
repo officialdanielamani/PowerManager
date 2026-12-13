@@ -1,4 +1,5 @@
 import hmac
+from urllib.parse import urlsplit
 
 from flask import Blueprint, abort, current_app, flash, redirect, render_template, request, url_for
 from flask_login import current_user, login_required, login_user, logout_user
@@ -89,11 +90,18 @@ def login():
             user.locked_until = None
             db.session.commit()
             login_user(user, remember=request.form.get("remember") == "on")
-            nxt = request.args.get("next", "")
-            if not nxt.startswith("/") or nxt.startswith("//"):
-                nxt = url_for("main.dashboard")
-            return redirect(nxt)
+            return redirect(_safe_next(request.args.get("next", "")))
     return render_template("login.html", error=error)
+
+
+def _safe_next(target):
+    """Where to go after the login: only a path on this server. Anything with a host, a scheme, a backslash (browsers read
+    "/\\host" as "//host") or control characters goes to the dashboard instead."""
+    if target and target.startswith("/") and not target.startswith("//") and not any(ch in target for ch in "\\\r\n\t"):
+        parts = urlsplit(target)
+        if not parts.scheme and not parts.netloc:
+            return target
+    return url_for("main.dashboard")
 
 
 @bp.post("/logout")
