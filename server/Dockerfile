@@ -16,7 +16,10 @@ RUN apt-get update \
 RUN useradd --system --uid 10001 --user-group --no-create-home --shell /usr/sbin/nologin app
 
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+# The packaging tools (pip, setuptools, wheel and the libraries setuptools carries inside, e.g. jaraco.context) are not needed to
+# run the program, so they are removed after the install: no CVEs of them in the image, and nothing to install extra code later.
+RUN pip install --no-cache-dir -r requirements.txt \
+ && pip uninstall -y setuptools wheel pip
 
 # Front-end libraries (Bootstrap, icons, Chart.js) are already in app/static/vendor,
 # so the build needs network access only for apt (system updates) and pip.
