@@ -575,7 +575,7 @@
   <div class="small text-body-secondary mb-3">Now: {{ 'online' if online else 'offline' }}{% if li.get('transport') %} · link to the server: <strong>{{ 'MQTT broker ' ~ (li.get('mqtt') or '') if li.get('transport') == 'mqtt' else 'WebSocket' }}</strong>{% endif %}{% if li.get('ssid') %} · Wi-Fi: <strong>{{ li.get('ssid') }}</strong>{{ ' (backup)' if li.get('wifi_net') == 'backup' }}{% endif %}{% if li.get('ip') %} · IP {{ li.get('ip') }}{% endif %}
     <span class="text-body-tertiary">(from the last <em>Get meter info</em> on the Info page)</span></div>
   <div class="row g-4">
-    <form class="col-12 col-lg-5" method="post" action="{{ url_for('meters.connection', pk=d.id) }}" onsubmit="return confirm('Send this Wi-Fi to the meter? It keeps it only if it can connect within 20 s; otherwise it returns to the current network.')">
+    <form class="col-12 col-lg-6" method="post" action="{{ url_for('meters.connection', pk=d.id) }}" onsubmit="return confirm('Send this Wi-Fi to the meter? It keeps it only if it can connect within 20 s; otherwise it returns to the current network.')">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="what" value="wifi">
       <div class="fw-semibold mb-1">Change Wi-Fi</div>
       <div class="mb-2"><label class="form-label small mb-0">Wi-Fi name (SSID)</label><input class="form-control form-control-sm" name="ssid" maxlength="32" required autocomplete="off" placeholder="type the exact name"></div>
@@ -583,7 +583,7 @@
       <button class="btn btn-sm btn-outline-primary"><i class="bi bi-wifi me-1"></i>Send to meter</button>
       <div class="form-text">The meter must be able to reach this server (or the broker) from the new network. If it cannot connect to the new Wi-Fi it goes back to the current one by itself. The password is not kept on the server.</div>
     </form>
-    <form class="col-12 col-lg-5 order-lg-last" method="post" action="{{ url_for('meters.connection', pk=d.id) }}">
+    <form class="col-12 col-lg-6" method="post" action="{{ url_for('meters.connection', pk=d.id) }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="what" value="wifi2">
       {% set w2 = li.get('wifi2') or (d.net or {}).get('wifi2') %}
       <div class="fw-semibold mb-1">Backup Wi-Fi <span class="fw-normal small text-body-secondary">· now: {{ w2 or 'none' }}</span></div>
@@ -593,7 +593,7 @@
       {% if w2 %}<button class="btn btn-sm btn-outline-danger" name="remove" value="1" formnovalidate>Remove</button>{% endif %}
       <div class="form-text">Used only while the main Wi-Fi is not reachable; the meter goes back to the main one when it returns. It is saved without a test, so check the name and password. Type the password again when you change the name.</div>
     </form>
-    <form class="col-12 col-lg-5" method="post" action="{{ url_for('meters.connection', pk=d.id) }}">
+    <form class="col-12 col-lg-6" method="post" action="{{ url_for('meters.connection', pk=d.id) }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="what" value="offline_grace">
       <div class="fw-semibold mb-1">Offline event</div>
       <label class="form-label small mb-1">Only set the Offline event if the server cannot reach the meter, or the meter cannot reach the server, for</label>
@@ -602,7 +602,7 @@
       <div class="form-text">Short drops (a few seconds) then make no Offline event, notification or log entry. 0 = every drop. Saved on the server only.</div>
     </form>
     {% if (d.caps or {}).get('mqtt') %}
-    <form class="col-12 col-lg-7" method="post" action="{{ url_for('meters.connection', pk=d.id) }}">
+    <form class="col-12 col-lg-6" method="post" action="{{ url_for('meters.connection', pk=d.id) }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="what" value="mqtt">
       {% set net = d.net or {} %}{% set mm = net.get('mqtt', 'server') %}
       <div class="fw-semibold mb-1">MQTT</div>
