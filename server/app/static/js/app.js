@@ -534,8 +534,8 @@ var PM = (function () {
     var state = {range: '1d', series: 'w', from: '', to: '', chs: [0], total: false};
     var chColors = ['#0d6efd', '#fd7e14', '#198754', '#dc3545', '#6f42c1', '#20c997', '#d63384', '#6c757d', '#0dcaf0', '#ffc107', '#6610f2', '#795548', '#009688', '#e83e8c', '#17a2b8', '#343a40'];
     var chart = null, last = null;
-    var colors = {w: '#0d6efd', a: '#fd7e14', v: '#198754', kwh: '#6f42c1'};
-    var units = {w: 'W', a: 'A', v: 'V', kwh: 'kWh'};
+    var colors = {w: '#0d6efd', a: '#fd7e14', v: '#198754', hz: '#d63384', pf: '#20c997', kwh: '#6f42c1'};
+    var units = {w: 'W', a: 'A', v: 'V', hz: 'Hz', pf: 'PF', kwh: 'kWh'};
     var tempColors = ['#dc3545', '#20c997', '#6610f2', '#fd7e14', '#0dcaf0', '#d63384', '#6c757d', '#198754'];
 
     function query() {
@@ -584,7 +584,7 @@ var PM = (function () {
       var keys = Object.keys(all).map(Number).sort(function (a, b) { return a - b; });
       var labels = keys.map(function (k) { return label(all[k], span, off); }), datasets;
       function series(l, f) { var m = {}; l.pts.forEach(function (p) { m[Math.round(p.t * 10) / 10] = p[f]; }); return keys.map(function (k) { return m[k] == null ? null : m[k]; }); }
-      if (s === 'v') lines = lines.slice(0, 1);   // one voltage for the whole meter
+      if (s === 'v' || s === 'hz') lines = lines.slice(0, 1);   // one voltage / frequency for the whole meter
       var bars = s === 'kwh' && last.source !== 'raw';
       datasets = lines.map(function (l) {
         var f = s === 'kwh' ? (last.source === 'raw' ? 'kwh_cum' : 'kwh') : s;
@@ -597,7 +597,7 @@ var PM = (function () {
       chart = new Chart(document.getElementById('chart'), {
         type: 'line', data: {labels: labels, datasets: datasets},
         options: {responsive: true, maintainAspectRatio: false, animation: false, interaction: {mode: 'index', intersect: false},
-                  scales: {x: {ticks: {maxTicksLimit: 10, autoSkip: true}}, y: {beginAtZero: s !== 'v'}},
+                  scales: {x: {ticks: {maxTicksLimit: 10, autoSkip: true}}, y: {beginAtZero: s !== 'v' && s !== 'hz'}},
                   plugins: {legend: {display: true, labels: {boxWidth: 12}}}}
       });
       var html = '<div class="col-12"><div class="table-responsive"><table class="table table-sm mb-1"><thead><tr><th></th><th>Power W (min · avg · max)</th><th>Current A (min · avg · max)</th><th>Energy kWh</th></tr></thead><tbody>';
@@ -641,12 +641,13 @@ var PM = (function () {
       chart = new Chart(document.getElementById('chart'), {
         type: 'line', data: {labels: labels, datasets: datasets},
         options: {responsive: true, maintainAspectRatio: false, animation: false, interaction: {mode: 'index', intersect: false},
-                  scales: {x: {ticks: {maxTicksLimit: 10, autoSkip: true}}, y: {beginAtZero: s !== 'v' && s !== 'temp' && s !== 'hum'}},
+                  scales: {x: {ticks: {maxTicksLimit: 10, autoSkip: true}}, y: {beginAtZero: s !== 'v' && s !== 'hz' && s !== 'pf' && s !== 'temp' && s !== 'hum'}},
                   plugins: {legend: {display: true, labels: {boxWidth: 12}}}}
       });
       var st = last.stats, html = '';
-      [['v', 'Voltage', 'V', 1], ['a', 'Current', 'A', 3], ['w', 'Power', 'W', 1]].forEach(function (x) {
+      [['v', 'Voltage', 'V', 1], ['hz', 'Frequency', 'Hz', 1], ['pf', 'Power factor', '', 2], ['a', 'Current', 'A', 3], ['w', 'Power', 'W', 1]].forEach(function (x) {
         var k = st[x[0]] || {};
+        if ((x[0] === 'hz' || x[0] === 'pf') && k.avg == null) return;   // DC meters / no frequency recorded
         html += '<div class="col-6 col-md-3"><div class="pm-stat"><div class="text-body-secondary">' + x[1] + ' (' + x[2] + ')</div>' +
           '<div>min <b>' + fmt(k.min, x[3]) + '</b> · max <b>' + fmt(k.max, x[3]) + '</b> · avg <b>' + fmt(k.avg, x[3]) + '</b></div></div></div>';
       });

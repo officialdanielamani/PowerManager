@@ -135,6 +135,8 @@
       <button class="btn btn-sm btn-outline-secondary active" data-series="w">Power (W)</button>
       <button class="btn btn-sm btn-outline-secondary" data-series="a">Current (A)</button>
       <button class="btn btn-sm btn-outline-secondary" data-series="v">Voltage (V)</button>
+      {% if d.kind != 'dc' %}<button class="btn btn-sm btn-outline-secondary" data-series="hz">Frequency (Hz)</button>
+      <button class="btn btn-sm btn-outline-secondary" data-series="pf">Power factor</button>{% endif %}
       <button class="btn btn-sm btn-outline-secondary" data-series="kwh">Energy (kWh)</button>
       {% if (d.caps or {}).get('temp') is not none or m.temps %}<button class="btn btn-sm btn-outline-secondary" data-series="temp">Temperature (°C)</button>{% endif %}
       {% if m.temps|selectattr('rh', 'ne', none)|list %}<button class="btn btn-sm btn-outline-secondary" data-series="hum">Humidity (%RH)</button>{% endif %}

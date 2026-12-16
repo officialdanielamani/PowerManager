@@ -18,7 +18,7 @@ def _fill(device, start, n, step_ms=100):
         if k == n // 2:
             e = 0.0  # register reset: ignored, not a negative step
         rows.append(dict(device_fk=device.id, ch=0, gen=1, seq=-(k + 1), ts=start + off // 1000, ms=off % 1000,
-                         v=230 + random.random(), a=random.random() * 10, w=random.random() * 2000,
+                         v=230 + random.random(), hz=50.0 + (k % 3) * 0.1, pf=0.9 + (k % 2) * 0.05, a=random.random() * 10, w=random.random() * 2000,
                          e=round(e, 5) if k % 10 == 9 else None, time_estimated=False))
     db.session.execute(Measurement.__table__.insert(), rows)
     db.session.commit()
@@ -55,3 +55,19 @@ def test_rollups_sql_and_daily_from_hourly(app, device):
     hours = Rollup.query.filter_by(device_fk=device.id, period="h").all()
     assert sum(h.n for h in hours) == 50_000
     assert history.first_ts(device.id) == start
+
+
+def test_history_has_frequency(app, device):
+    start = 1_700_000_000
+    _fill(device, start, 50)                       # few readings: row by row
+    st = history.query(device.id, 0, start, start + 10)["stats"]
+    assert st["hz"] == {"min": 50.0, "max": 50.2, "avg": st["hz"]["avg"]} and 50.0 < st["hz"]["avg"] < 50.2
+    p = history.query(device.id, 0, start, start + 10)["points"][0]
+    assert "hz" in p
+    Measurement.query.delete()
+    db.session.commit()
+    start2 = start + 100_000
+    _fill(device, start2, 20_000)                  # many readings: SQL buckets
+    st = history.query(device.id, 0, start2, start2 + 2000)["stats"]
+    assert st["hz"]["min"] == 50.0 and st["hz"]["max"] == 50.2
+    assert st["pf"]["min"] == 0.9 and st["pf"]["max"] == 0.95

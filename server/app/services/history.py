@@ -67,7 +67,8 @@ def _count(device_pk, ch, start, end):
 
 _BUCKET_SQL = text("""
     SELECT (ts - :s) / :bs AS b, COUNT(*), MAX(ts + COALESCE(ms, 0) / 1000.0),
-           MIN(v), MAX(v), SUM(v), COUNT(v), MIN(a), MAX(a), SUM(a), COUNT(a), MIN(w), MAX(w), SUM(w), COUNT(w)
+           MIN(v), MAX(v), SUM(v), COUNT(v), MIN(a), MAX(a), SUM(a), COUNT(a), MIN(w), MAX(w), SUM(w), COUNT(w),
+           MIN(hz), MAX(hz), SUM(hz), COUNT(hz), MIN(pf), MAX(pf), SUM(pf), COUNT(pf)
     FROM measurement WHERE device_fk = :d AND ch = :c AND ts >= :s AND ts <= :e
     GROUP BY b ORDER BY b""")
 
@@ -86,13 +87,13 @@ def _raw_buckets(device_pk, ch, start, end):
     args = {"d": device_pk, "c": ch, "s": start, "e": end, "bs": bs}
     energy = {b: de or 0.0 for b, de in db.session.execute(_BUCKET_ENERGY_SQL, args)}
     points, cum, n_total = [], 0.0, 0
-    tot = {f: [None, None, 0.0, 0] for f in ("v", "a", "w")}  # min, max, sum, count
+    tot = {f: [None, None, 0.0, 0] for f in ("v", "a", "w", "hz", "pf")}  # min, max, sum, count
     for row in db.session.execute(_BUCKET_SQL, args):
         b, n, t = row[0], row[1], row[2]
         n_total += n
         cum += energy.get(b, 0.0)
         p = {"t": round(t, 3), "kwh_cum": round(cum, 4)}
-        for k, f in enumerate(("v", "a", "w")):
+        for k, f in enumerate(("v", "a", "w", "hz", "pf")):
             mn, mx, sm, cnt = row[3 + 4 * k:7 + 4 * k]
             p[f] = _r(sm / cnt) if cnt else None
             p[f + "_min"], p[f + "_max"] = _r(mn), _r(mx)
@@ -129,11 +130,11 @@ def query(device_pk, ch, start, end):
                     cum += r.e - last_e
                 last_e = r.e
             p = {"t": r.ts + (r.ms or 0) / 1000, "kwh_cum": round(cum, 4)}
-            for f in ("v", "a", "w"):
+            for f in ("v", "a", "w", "hz", "pf"):
                 val = getattr(r, f)
                 p[f] = p[f + "_min"] = p[f + "_max"] = _r(val)
             points.append(p)
-        for f in ("v", "a", "w"):
+        for f in ("v", "a", "w", "hz", "pf"):
             vals = [getattr(r, f) for r in rows if getattr(r, f) is not None]
             stats[f] = {"min": _r(min(vals)) if vals else None, "max": _r(max(vals)) if vals else None,
                         "avg": _r(sum(vals) / len(vals)) if vals else None}
@@ -147,6 +148,8 @@ def query(device_pk, ch, start, end):
                 p[f] = _r(getattr(r, f + "_avg"))
                 p[f + "_min"] = _r(getattr(r, f + "_min"))
                 p[f + "_max"] = _r(getattr(r, f + "_max"))
+            p["hz"] = p["hz_min"] = p["hz_max"] = _r(r.hz_avg)  # the roll-up keeps the average only
+            p["pf"] = p["pf_min"] = p["pf_max"] = _r(r.pf_avg)
             p["kwh"] = _r(r.kwh, 4)
             points.append(p)
         total_n = sum(r.n for r in rows)
@@ -157,6 +160,10 @@ def query(device_pk, ch, start, end):
             n = sum(c for _, c in wavg)
             stats[f] = {"min": _r(min(mins)) if mins else None, "max": _r(max(maxs)) if maxs else None,
                         "avg": _r(sum(v * c for v, c in wavg) / n) if n else None}
+        for f in ("hz", "pf"):   # the roll-up keeps the average only: min / max are of the bucket averages
+            xs = [(getattr(r, f + "_avg"), r.n) for r in rows if getattr(r, f + "_avg") is not None]
+            stats[f] = {"min": _r(min(h for h, _ in xs)) if xs else None, "max": _r(max(h for h, _ in xs)) if xs else None,
+                        "avg": _r(sum(h * n for h, n in xs) / sum(n for _, n in xs)) if xs else None}
         stats["kwh"] = _r(sum(r.kwh for r in rows), 4)
         stats["n"] = total_n
     return {"source": src, "start": start, "end": end, "points": points, "stats": stats}
