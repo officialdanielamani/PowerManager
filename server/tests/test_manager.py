@@ -175,3 +175,13 @@ def test_viewer_limited_to_channels(app, admin):
     # the admin still sees everything
     assert [c["i"] for c in admin.get(f"/meters/{pk}/live").get_json()["channels"]] == [0, 1]
 
+
+
+def test_repair_data_is_admin_only(app, admin):
+    a, b, k, adam, m = _setup(app, admin)
+    assert b"Repair data" in admin.get(f"/meters/{a}").data
+    page = m.get(f"/meters/{a}").data
+    assert b"Delete data" in page and b"Repair data" not in page and b"repairModal" not in page   # a manager does not see it
+    r = m.post(f"/meters/{a}/history/repair", json={"mode": "suggest", "ch": 0})
+    assert r.status_code in (302, 403)
+    assert admin.post(f"/meters/{a}/history/repair", json={"mode": "suggest", "ch": 0}).get_json()["ok"]

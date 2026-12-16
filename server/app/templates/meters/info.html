@@ -129,7 +129,7 @@
     </div>
     {% if can_csv %}<a class="btn btn-sm btn-outline-primary ms-auto" id="csvBtn" href="#"><i class="bi bi-download me-1"></i>Export CSV</a>{% endif %}
     {% if manage %}<button type="button" class="btn btn-sm btn-outline-danger {{ '' if can_csv else 'ms-auto' }}" data-bs-toggle="modal" data-bs-target="#delDataModal"><i class="bi bi-trash me-1"></i>Delete data…</button>
-    <button type="button" class="btn btn-sm btn-outline-warning" data-bs-toggle="modal" data-bs-target="#repairModal"><i class="bi bi-wrench me-1"></i>Repair data…</button>{% endif %}
+    {% endif %}{% if current_user.is_admin and manage %}<button type="button" class="btn btn-sm btn-outline-warning" data-bs-toggle="modal" data-bs-target="#repairModal"><i class="bi bi-wrench me-1"></i>Repair data…</button>{% endif %}
   </div>
   <div class="card-body">
     <div class="d-flex flex-wrap gap-2 mb-2 small" id="seriesBtns">
@@ -268,7 +268,7 @@
   </div>
   <div class="modal-footer"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button><button type="button" class="btn btn-danger" id="delGo"><i class="bi bi-trash me-1"></i>Delete</button></div>
 </div></div></div>
-<div class="modal fade" id="repairModal" tabindex="-1"><div class="modal-dialog modal-lg"><div class="modal-content">
+{% if current_user.is_admin %}<div class="modal fade" id="repairModal" tabindex="-1"><div class="modal-dialog modal-lg"><div class="modal-content">
   <div class="modal-header"><h5 class="modal-title"><i class="bi bi-wrench me-1"></i>Repair Historical Data</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
   <div class="modal-body">
     <p class="small text-body-secondary">Repairs <strong>{{ d.name }}</strong> only, one channel and the time range you pick. Only the values that break a limit are removed, from that one reading (nothing else, no session). The kWh of a counter that went wrong is worked out from the power readings (power × time), an estimate. Press <em>Scan</em> first: nothing changes until you press <em>Repair</em>.</p>
@@ -286,13 +286,14 @@
         <label class="d-flex align-items-center gap-1">power above <input type="number" min="0" step="any" class="form-control form-control-sm" style="width:100px" id="repWmax"> W</label>
         <label class="d-flex align-items-center gap-1">voltage above <input type="number" min="0" step="any" class="form-control form-control-sm" style="width:80px" id="repVmax"> V</label>
         <button type="button" class="btn btn-sm btn-outline-secondary" id="repReset" title="Back to the suggested values">Reset</button></div>
-      <div class="small text-body-secondary mt-1">{% if current_user.is_admin %}Empty = that check is off. Suggested values come from the clamp rating of the channel.{% else %}Suggested values (only an admin can change them).{% endif %}</div></div>
+      <div class="small text-body-secondary mt-1">Empty = that check is off. Suggested values come from the clamp rating of the channel.</div></div>
     <div class="d-flex gap-3 mb-2 small"><label class="form-check"><input class="form-check-input" type="checkbox" id="repPts" checked> Remove values above the limits</label>
       <label class="form-check"><input class="form-check-input" type="checkbox" id="repKwh" checked> Repair kWh</label></div>
     <div id="repOut" class="small"></div>
   </div>
   <div class="modal-footer"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button><button type="button" class="btn btn-warning" id="repGo" disabled><i class="bi bi-wrench me-1"></i>Repair</button></div>
 </div></div></div>
+{% endif %}
 {% endif %}
 {% endblock %}
 {% block scripts %}
@@ -334,12 +335,11 @@ PM.meterInfo({
   });
   sync();
 })();
-(function () {
+{% if current_user.is_admin %}(function () {
   var scan = document.getElementById('repScan'), go = document.getElementById('repGo'), out = document.getElementById('repOut');
   if (!scan) return;
-  var url = "{{ url_for('meters.history_repair', pk=d.id) }}", isAdmin = {{ 'true' if current_user.is_admin else 'false' }};
+  var url = "{{ url_for('meters.history_repair', pk=d.id) }}", isAdmin = true;
   var inA = document.getElementById('repAmax'), inW = document.getElementById('repWmax'), inV = document.getElementById('repVmax');
-  [inA, inW, inV].forEach(function (i) { i.disabled = !isAdmin; });
   function num(el) { return el.value === '' ? 0 : +el.value; }   // 0 / empty = that check is off
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]; }); }
   function fill(l) { inA.value = l.a_max == null ? '' : l.a_max; inW.value = l.w_max == null ? '' : l.w_max; inV.value = l.v_max == null ? '' : l.v_max; }
@@ -379,6 +379,7 @@ PM.meterInfo({
     });
   });
 })();
+{% endif %}
 {% endif %}
 </script>
 {% endblock %}

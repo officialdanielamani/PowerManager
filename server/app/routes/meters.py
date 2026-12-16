@@ -19,7 +19,7 @@ from ..services import calib as calib_svc
 from ..services import nextsession
 from ..services import repair as repair_svc
 from ..services import tare as tare_svc
-from .decorators import staff_required
+from .decorators import admin_required, staff_required
 from .device_api import ensure_device_defaults
 from .main import _relay_label, meter_summary
 
@@ -810,9 +810,9 @@ DELETE_UNITS = {"minutes": 60, "hours": 3600, "days": 86400}
 
 
 @bp.post("/<int:pk>/history/repair")
-@staff_required
+@admin_required
 def history_repair(pk):
-    """Repair Historical Data of one channel and range: remove ONLY the impossible values of single readings and work the
+    """Admin only. Repair Historical Data of one channel and range: remove ONLY the impossible values of single readings and work the
     kWh of a corrupted counter out from the power (see services/repair.py). mode "scan" shows what would change."""
     device = _device(pk, allow_removed=True)
     b = request.get_json(silent=True) or {}
@@ -825,7 +825,7 @@ def history_repair(pk):
                                        settings.local_to_epoch(b.get("to") or ""))
     if b.get("range") == "custom" and not (settings.local_to_epoch(b.get("from") or "") and settings.local_to_epoch(b.get("to") or "")):
         return jsonify(ok=False, error="bad", message="Pick a start and an end (end after start)."), 400
-    limits = b.get("limits") if current_user.is_admin and isinstance(b.get("limits"), dict) else None   # only an admin changes the limits
+    limits = b.get("limits") if isinstance(b.get("limits"), dict) else None
     if b.get("mode") == "apply":
         res = repair_svc.apply(device, ch, start, end, points=bool(b.get("points", True)), kwh=bool(b.get("kwh", True)), limits=limits)
         if res.get("ok"):
