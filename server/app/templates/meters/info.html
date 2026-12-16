@@ -227,7 +227,7 @@
         <thead><tr>{% if pick %}<th style="width:1%"><input class="form-check-input" type="checkbox" id="sesAll" title="Select all"></th>{% endif %}<th>#</th>{% if d.is_mc %}<th>Channel</th>{% endif %}<th>Started</th><th>Ended</th><th>Duration</th><th>kWh used</th>{% if price[1] is not none %}<th>Cost</th>{% endif %}<th>Limit</th><th>End reason</th><th></th></tr></thead>
         <tbody>
         {% for s in sessions %}
-          <tr class="pm-sesrow" data-ch="{{ s.ch if s.ch is not none else -1 }}" data-st="{{ s.started_at or 0 }}" data-en="{{ s.ended_at or 0 }}" data-dur="{{ ((s.ended_at or now) - s.started_at) if s.started_at else 0 }}" data-kwh="{{ s.kwh_used or 0 }}" data-rs="{{ s.end_reason or '' }}">{% if pick %}<td><input class="form-check-input pm-ses" type="checkbox" value="{{ s.id }}"></td>{% endif %}<td>{{ s.sid }}</td>{% if d.is_mc %}<td>{{ d.channel_name(s.ch) if s.ch is not none else 'All' }}</td>{% endif %}<td>{{ s.started_at|dt }}</td><td>{{ s.ended_at|dt if s.ended_at else 'Active' }}</td>
+          <tr class="pm-sesrow" data-ch="{{ s.ch if s.ch is not none else -1 }}" data-st="{{ s.started_at or 0 }}" data-en="{{ s.ended_at or 0 }}" data-dur="{{ ((s.ended_at or now) - s.started_at) if s.started_at else 0 }}" data-kwh="{{ s.kwh_used or 0 }}" data-rs="{{ s.end_reason or '' }}">{% if pick %}<td><input class="form-check-input pm-ses" type="checkbox" value="{{ s.id }}"></td>{% endif %}<td>{{ sid_shown(s.sid) }}</td>{% if d.is_mc %}<td>{{ d.channel_name(s.ch) if s.ch is not none else 'All' }}</td>{% endif %}<td>{{ s.started_at|dt }}</td><td>{{ s.ended_at|dt if s.ended_at else 'Active' }}</td>
             <td class="text-nowrap">{{ ((s.ended_at or now) - s.started_at)|duration if s.started_at else '–' }}</td>
             {% set kt = tare_kwh(s) %}
             {% set hide = allowed is not none and s.ch is none %}{# whole-meter kWh of a shared session: not for a per-channel viewer #}
@@ -239,7 +239,8 @@
             <td class="text-end text-nowrap">{% if s.started_at %}
               {% set s_end = s.ended_at or now %}
               <button type="button" class="btn btn-sm btn-outline-primary py-0" data-hist-from="{{ s.started_at }}" data-hist-to="{{ s_end }}"
-                data-hist-label="Session {{ s.sid }}" title="Show this session in the Historical data chart"><i class="bi bi-graph-up"></i> Historical</button>
+                data-hist-label="Session {{ sid_shown(s.sid) }}" title="Show this session in the Historical data chart"><i class="bi bi-graph-up"></i> Historical</button>
+              {% if s.id in merge_into %}<button type="button" class="btn btn-sm btn-outline-warning py-0 pm-merge" data-url="{{ url_for('meters.session_merge', pk=d.id, sid=s.id) }}" data-msg="Merge this running session into session #{{ merge_into[s.id] }} of the same channel?&#10;&#10;It then continues as #{{ merge_into[s.id] }}: it starts when #{{ merge_into[s.id] }} started, its kWh are added (the meter checks the kWh limit on the sum) and it ends when this session ends. Later sessions shift down one number. This cannot be undone." title="Admin: add the previous session of this channel to this one"><i class="bi bi-union"></i> Merge</button>{% endif %}
               {% if can_csv %}<a class="btn btn-sm btn-outline-secondary py-0" href="{{ url_for('meters.export_csv', pk=d.id, session=s.id) }}" title="Power data of this session"><i class="bi bi-download"></i> CSV</a>{% endif %}
             {% endif %}</td></tr>
         {% else %}
@@ -336,6 +337,16 @@
   $('sfClear').addEventListener('click', function () { bar.querySelectorAll('input,select').forEach(function (e) { e.value = ''; }); apply(); });
   apply();
 })();
+document.addEventListener('click', function (e) {
+  var b = e.target.closest('.pm-merge');
+  if (!b) return;
+  if (!confirm(b.getAttribute('data-msg'))) return;
+  b.disabled = true;
+  PM.post(b.getAttribute('data-url')).then(function (r) {
+    PM.toast(r.message || (r.ok ? 'Merged' : 'Failed'), r.ok ? 'success' : 'danger');
+    if (r.ok) setTimeout(function () { location.reload(); }, 1200); else b.disabled = false;
+  });
+});
 PM.meterInfo({
   live: "{{ url_for('meters.live', pk=d.id) }}",
   history: "{{ url_for('meters.history_json', pk=d.id) }}",

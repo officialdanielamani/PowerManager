@@ -3,7 +3,7 @@ from flask_login import current_user, login_required
 
 from ..extensions import db
 from ..models import Device, Incident, Notification, Session, now
-from ..services import access, auxcfg, devconfig, hub, mesh, settings, tare as tare_svc
+from ..services import access, auxcfg, devconfig, hub, mesh, sessmerge, settings, tare as tare_svc
 
 bp = Blueprint("main", __name__)
 
@@ -169,6 +169,7 @@ def _mc_summary(d, base, show_price, allowed=None):
     readings = {c.get("i"): c for c in (d.last_reading or {}).get("ch") or []}
     relays = {r.get("i"): r for r in st.get("relay") or []}
     sessions = {s.get("ch"): s for s in st.get("sessions") or []} if indep else {}
+    shown_sid = sessmerge.shown(d)
     t = now()
     channels, totals, costs, maxes = [], 0.0, [], []
     totals_t, costs_t = 0.0, []
@@ -206,13 +207,13 @@ def _mc_summary(d, base, show_price, allowed=None):
             if rec is not None and rec.price_per_kwh is not None:
                 cur, price = rec.currency or "", rec.price_per_kwh
             cost = round(float(kwh) * price, 4) if show_price and price is not None and kwh is not None else None
-            start = ss.get("start") or (rec.started_at if rec else None)
+            start = (rec.started_at if rec and rec.started_at else ss.get("start"))  # a merged session starts with the earlier one
             secs = ((rec.ended_at if rec and rec.ended_at else t) - start) if start else 0
             kwh_t = None
             if kwh is not None:  # the meter's own tared value (its limit) wins, else computed from the tare
                 kwh_t = round(float(ss["kwh_t"]), 4) if tr and ss.get("kwh_t") is not None else round(tare_svc.kwh(float(kwh), secs, tr), 4)
             cost_t = round(kwh_t * price, 4) if show_price and price is not None and kwh_t is not None else None
-            c.update({"sid": ss.get("sid"), "status": status, "kwh": kwh, "kwh_max": ss.get("max") or 0,
+            c.update({"sid": shown_sid(ss.get("sid")), "status": status, "kwh": kwh, "kwh_max": ss.get("max") or 0,
                       "kwh_tared": kwh_t, "cost_tared": settings.money(cost_t, cur) if cost_t is not None else None,
                       "cost": settings.money(cost, cur) if cost is not None else None,
                       "sess_start_ts": start, "sess_start": settings.fmt_ts(start) if start else None,

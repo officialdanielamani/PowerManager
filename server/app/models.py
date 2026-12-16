@@ -296,6 +296,21 @@ class Session(db.Model):
     __table_args__ = (db.UniqueConstraint("device_fk", "gen", "sid", name="uq_session_sid"),)
 
 
+class SessionMerge(db.Model):
+    """Admin merged a running session into the previous one of its channel (services/sessmerge.py).
+    The meter keeps counting its own session numbers: `from_sid` (the running one) now shows as `into_sid`,
+    and every later number shifts down by one so no number stays unused."""
+    __tablename__ = "session_merge"
+    id = db.Column(db.Integer, primary_key=True)
+    device_fk = db.Column(db.Integer, db.ForeignKey("device.id"), nullable=False, index=True)
+    gen = db.Column(db.Integer, nullable=False, default=1)
+    ch = db.Column(db.Integer)
+    from_sid = db.Column(db.Integer, nullable=False)   # the meter's number of the running session
+    into_sid = db.Column(db.Integer, nullable=False)   # the meter's number of the previous session (deleted here)
+    at = db.Column(db.Integer, nullable=False, default=now)
+    by = db.Column(db.String(80))
+
+
 class Event(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     device_fk = db.Column(db.Integer, db.ForeignKey("device.id"), nullable=False, index=True)

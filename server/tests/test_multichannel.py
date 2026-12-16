@@ -396,3 +396,32 @@ def test_repair_route_suggest_scan_and_admin_limits(app, admin, mc):
     assert r["ok"] and r["n_points"] == 0 and r["limits"]["a_max"] == 2000.0
     assert admin.post(url, json={"mode": "scan", "ch": 9}).status_code == 400
     assert admin.post(url, json={"mode": "scan", "ch": 0, "range": "custom"}).status_code == 400
+
+
+def test_merge_running_session_into_previous(app, admin, mc):
+    from app.models import SessionMerge
+    from app.services import sessmerge, hub
+    with app.app_context():
+        d = db.session.get(Device, mc)
+        d.cfg = dict(d.cfg, mode="independent")
+        d.fw = "1.2.5"
+        conn, t = FakeConn(), now() - 5000
+        ingest.handle(conn, d, {"t": "evt", "seq": 1, "ts": t, "tv": 1, "e": "session_start", "sid": 3, "ch": 1, "max": 5})
+        ingest.handle(conn, d, {"t": "evt", "seq": 2, "ts": t + 100, "tv": 1, "e": "session_end", "sid": 3, "ch": 1, "kwh": 3.2, "reason": "manual"})
+        ingest.handle(conn, d, {"t": "evt", "seq": 3, "ts": t + 100, "tv": 1, "e": "session_start", "sid": 4, "ch": 1, "max": 4})
+        ingest.handle(conn, d, {"t": "evt", "seq": 4, "ts": t + 3000, "tv": 1, "e": "session_start", "sid": 5, "ch": 0, "max": 4})
+        db.session.commit()
+        run = Session.query.filter_by(sid=4).one()
+        run.kwh_used = 0.2
+        db.session.commit()
+        assert sessmerge.target(d, run).sid == 3
+        ok, msg = sessmerge.merge(d, run)
+        assert ok, msg
+        run = Session.query.filter_by(sid=4).one()
+        assert Session.query.filter_by(sid=3).count() == 0
+        assert run.started_at == t and abs(run.kwh_used - 3.4) < 1e-9 and run.ended_at is None
+        cmd = Command.query.filter_by(device_fk=d.id, c="add_energy").one()
+        assert cmd.params["e"] == 0 and cmd.params["used"] == 3.2 and cmd.params["ch"] == 1
+        f = sessmerge.shown(d)
+        assert f(4) == 3 and f(5) == 4 and f(2) == 2   # the freed number is used again
+        assert SessionMerge.query.count() == 1

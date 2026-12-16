@@ -467,12 +467,12 @@ bool addEnergy(uint8_t ch, double addE, double usedKwh, uint32_t rid, const char
   err = nullptr;
   if (rid && rid == store::energyRid(ch)) return true;  // the same command again (its answer was lost): already done
   if (ch >= g.nch) err = "bad_ch";
-  else if (!(addE >= 0 && addE < 1.0e7) || !(usedKwh < 1.0e7) || usedKwh > addE) err = "bad_value";
+  else if (!(addE >= 0 && addE < 1.0e7) || !(usedKwh < 1.0e7)) err = "bad_value";
   if (err) return false;
   g.ch[ch].e += addE;
   if (!(g.ch[ch].e >= 0 && g.ch[ch].e < 1.0e7)) g.ch[ch].e = addE;
   lastGoodE_[ch] = g.ch[ch].e;
-  if (usedKwh >= 0 && indep()) {  // used = counter - e0: e0 moves up by the part of the restored counter that is not session usage
+  if (usedKwh >= 0 && indep()) {  // used = counter - e0: e0 moves up by the part of the added counter that is not session usage (negative: a merged session's kWh counts here, counter 0 added)
     SessionState &ss = g.sess[slotOf(ch)];
     ss.e0 += addE - usedKwh;
     store::saveSession(slotOf(ch), ss);

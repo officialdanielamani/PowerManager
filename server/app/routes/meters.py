@@ -14,7 +14,7 @@ from ..extensions import db
 from ..models import (Command, Device, Event, Incident, Measurement, MeterViewer, Notification,
                       NotificationRule, User,
                       PairingCode, Rollup, RollupDirty, Session, Temperature, now)
-from ..services import access, auxcfg, commands, devconfig, mqtt_bridge, history, hub, incidents, ingest, lifecycle, notify, settings, validation
+from ..services import access, auxcfg, commands, devconfig, mqtt_bridge, history, hub, incidents, ingest, lifecycle, notify, sessmerge, settings, validation
 from ..services import calib as calib_svc
 from ..services import nextsession
 from ..services import repair as repair_svc
@@ -559,6 +559,18 @@ def incidents_delete(pk):
     return jsonify(ok=True, deleted=n, message=f"Deleted {n} event(s)")
 
 
+@bp.post("/<int:pk>/sessions/<int:sid>/merge")
+@admin_required
+def session_merge(pk, sid):
+    """Admin: merge a running session into the previous session of its channel (services/sessmerge.py)."""
+    device = _device(pk)
+    run = db.session.get(Session, sid)
+    if run is None or run.device_fk != device.id:
+        abort(404)
+    ok, msg = sessmerge.merge(device, run, current_user)
+    return jsonify(ok=ok, message=msg), (200 if ok else 409)
+
+
 @bp.post("/<int:pk>/sessions/delete")
 @staff_required
 def sessions_delete(pk):
@@ -758,7 +770,10 @@ def info(pk):
         q = q.filter((Session.ch.is_(None)) | (Session.ch.in_(allowed)))
     sessions = q.order_by(Session.started_at.desc()).limit(500).all()
     owner = db.session.get(User, device.owner_fk) if device.owner_fk else None
-    return render_template("meters/info.html", d=device, m=meter_summary(device), manage=access.can_manage(current_user, device),
+    sid_shown = sessmerge.shown(device)
+    merge_into = ({s.id: sid_shown(t.sid) for s in sessions if s.ended_at is None and (t := sessmerge.target(device, s)) is not None}
+                  if current_user.is_admin and device.is_mc and device.mc_mode == "independent" else {})
+    return render_template("meters/info.html", d=device, sid_shown=sid_shown, merge_into=merge_into, m=meter_summary(device), manage=access.can_manage(current_user, device),
                            manager_name=owner.username if owner else None,
                            pagination=pagination, incident_types=incidents.TYPES, sel_types=types,
                            f_from=request.args.get("from", ""), f_to=request.args.get("to", ""),
@@ -1069,13 +1084,13 @@ def export_csv(pk):
             header, rows = _csv_wide_tare(device, source, header, rows)
             out = (_ts_cols(ts) + [("" if v is None else v) for v in vals] for ts, vals in rows)
             hdr = ["time_utc", f"time_local ({settings.get('timezone')})"] + header
-            return _csv_response(f"{device.device_id}_session{sess.sid}_{_fname_ts(start)}.csv", hdr, out)
+            return _csv_response(f"{device.device_id}_session{sessmerge.shown(device)(sess.sid)}_{_fname_ts(start)}.csv", hdr, out)
         source, header, rows = history.csv_rows(device.id, ch, start, end)
         header, rows = _csv_tare(device, source, header, rows)
         header, rows = _csv_kind(device, header, rows)
         out = (_ts_cols(ts) + [ch + 1] + [("" if v is None else v) for v in vals] for ts, vals in rows)
         hdr = ["time_utc", f"time_local ({settings.get('timezone')})", "channel"] + header
-        return _csv_response(f"{device.device_id}_session{sess.sid}_{_fname_ts(start)}.csv", hdr, out)
+        return _csv_response(f"{device.device_id}_session{sessmerge.shown(device)(sess.sid)}_{_fname_ts(start)}.csv", hdr, out)
     start, end = _range_args(device)
     if device.is_mc or devconfig.channel_count(device) > 1:  # every channel side by side
         source, header, rows = history.csv_wide(device, start, end, allowed)
@@ -1127,6 +1142,7 @@ def sessions_summary(pk):
         "duration_s", "kWh used"] + (["cost", "currency", "price per kWh"] if show_price else []) + [
         "kWh limit", "end reason", "auto renew",
         "V min", "V max", "V avg", "A min", "A max", "A avg", "W min", "W max", "W avg", "readings"]
+    sid_shown = sessmerge.shown(device)
     rows = []
     for x in sessions:
         dur = ((x.ended_at or t) - x.started_at) if x.started_at else None
@@ -1135,7 +1151,7 @@ def sessions_summary(pk):
         p = x.price_per_kwh if x.price_per_kwh is not None else price
         c = x.currency if x.price_per_kwh is not None else cur
         st = x.stats or {}
-        row = [x.sid] + ([device.channel_name(x.ch) if x.ch is not None else "All"] if device.is_mc else []) + [
+        row = [sid_shown(x.sid)] + ([device.channel_name(x.ch) if x.ch is not None else "All"] if device.is_mc else []) + [
             _utc(x.started_at) if x.started_at else "", settings.fmt_ts(x.started_at) if x.started_at else "",
             _utc(x.ended_at) if x.ended_at else "", settings.fmt_ts(x.ended_at) if x.ended_at else "Active",
             _hms(dur), dur if dur is not None else ""]
