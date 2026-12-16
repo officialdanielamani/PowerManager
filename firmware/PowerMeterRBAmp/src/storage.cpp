@@ -213,37 +213,11 @@ void saveFlags(uint16_t wantMask, uint16_t trippedMask) {
   if (pm.getUShort("tripw", 0) != trippedMask || !pm.isKey("tripw")) pm.putUShort("tripw", trippedMask);
 }
 
-static bool plausibleKwh(double v) { return v >= 0 && v < 1.0e7; }
-// The counters are kept twice ("energy" and "energy2"). A counter that is not plausible in one copy is taken from the
-// other (the session kWh then stays right instead of starting again at 0); a value that is not plausible is never written.
 void loadEnergy(double e[MC_MAX_CH]) {
-  double a[MC_MAX_CH], b[MC_MAX_CH];
-  for (int i = 0; i < MC_MAX_CH; i++) a[i] = b[i] = e[i] = 0;
-  bool hasA = pm.getBytesLength("energy") == sizeof(double) * MC_MAX_CH;
-  bool hasB = pm.getBytesLength("energy2") == sizeof(double) * MC_MAX_CH;
-  if (hasA) pm.getBytes("energy", a, sizeof(a));
-  if (hasB) pm.getBytes("energy2", b, sizeof(b));
-  for (int i = 0; i < MC_MAX_CH; i++) {
-    if (hasA && plausibleKwh(a[i]) && !(hasB && plausibleKwh(b[i]) && b[i] > a[i])) e[i] = a[i];
-    else if (hasB && plausibleKwh(b[i])) e[i] = b[i];
-    else e[i] = hasA ? a[i] : b[i];  // none plausible: boot repair resets it
-  }
+  for (int i = 0; i < MC_MAX_CH; i++) e[i] = 0;
+  if (pm.getBytesLength("energy") == sizeof(double) * MC_MAX_CH) pm.getBytes("energy", e, sizeof(double) * MC_MAX_CH);
 }
-void saveEnergy(const double e[MC_MAX_CH]) {
-  static double good[MC_MAX_CH];
-  static bool init = false;
-  double w[MC_MAX_CH];
-  if (!init) {
-    for (int i = 0; i < MC_MAX_CH; i++) good[i] = plausibleKwh(e[i]) ? e[i] : 0;
-    init = true;
-  }
-  for (int i = 0; i < MC_MAX_CH; i++) {
-    if (plausibleKwh(e[i])) good[i] = e[i];
-    w[i] = good[i];
-  }
-  pm.putBytes("energy", w, sizeof(double) * MC_MAX_CH);
-  pm.putBytes("energy2", w, sizeof(double) * MC_MAX_CH);
-}
+void saveEnergy(const double e[MC_MAX_CH]) { pm.putBytes("energy", e, sizeof(double) * MC_MAX_CH); }
 uint8_t loadChannels() { return pm.getUChar("nch", 0); }
 void saveChannels(uint8_t n) {
   if (pm.getUChar("nch", 0) != n) pm.putUChar("nch", n);

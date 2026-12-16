@@ -129,6 +129,7 @@ Commands (`cmd.c`):
 | `renew` | – | End the current session (`manual`), start a new one, clear quota/expired flags |
 | `send_now` | – | Send `tel` right away |
 | `reset_trip` | – | Clear the over-current latch |
+| `add_energy` | `ch`, `e`, `used` (optional) | rbAmp: the server gives back a corrupted kWh counter: the channel counter += `e` kWh, the session of that channel gets `used` kWh of usage back (independent mode). Sent once after the meter started the counter again at 0 (docs: CHANGELOG 1.2.4) |
 | `get_state` | – | Reply with `state` |
 | `remove` | – | Reply `cmd_ack`, close, then **factory reset**: wipe local admin, Wi-Fi, pairing, config, session, trip latch and buffer (AP password kept) → reboot into first-boot AP mode |
 | `disable` | – | Server disabled the meter: end the session (reason `disabled`), relay OFF, refuse Relay ON (also locally), no new sessions. Persisted across reboots |

@@ -175,10 +175,12 @@ static uint16_t tripMask() {
   return m;
 }
 static void saveFlags() { store::saveFlags(wantMask(), tripMask()); }
+static double lastGoodE_[MC_MAX_CH];  // the last counter values that were plausible
+static bool lastGoodInit_ = false;
 static void saveEnergy() {
   double e[MC_MAX_CH];
   for (int i = 0; i < MC_MAX_CH; i++) e[i] = g.ch[i].e;
-  store::saveEnergy(e);  // (storage keeps a second copy; a value that is not plausible is never written over a good one)
+  store::saveEnergy(e);
 }
 
 uint32_t nextReset(uint8_t slot) {
@@ -442,6 +444,28 @@ void relayTest(bool on) {
 }
 
 void bumpState() { bump(); }
+
+// The server restores what a corrupted counter lost (command "add_energy"): the channel counter gets addE kWh more and the
+// session of that channel its usage back (usedKwh < 0 = leave the session alone). Adding, not setting: the meter has counted
+// on since the reset, that stays.
+bool addEnergy(uint8_t ch, double addE, double usedKwh, const char *&err) {
+  StateLock l;
+  err = nullptr;
+  if (ch >= g.nch) err = "bad_ch";
+  else if (!(addE >= 0 && addE < 1.0e7) || !(usedKwh < 1.0e7) || usedKwh > addE) err = "bad_value";
+  if (err) return false;
+  g.ch[ch].e += addE;
+  if (!(g.ch[ch].e >= 0 && g.ch[ch].e < 1.0e7)) g.ch[ch].e = addE;
+  lastGoodE_[ch] = g.ch[ch].e;
+  if (usedKwh >= 0 && indep()) {  // used = counter - e0: e0 moves up by the part of the restored counter that is not session usage
+    SessionState &ss = g.sess[slotOf(ch)];
+    ss.e0 += addE - usedKwh;
+    store::saveSession(slotOf(ch), ss);
+  }
+  saveEnergy();
+  bump();
+  return true;
+}
 
 bool resetTrip(int8_t ch, const char *src, const char *by) {
   StateLock l;
@@ -1027,8 +1051,6 @@ static void readSensor() {
 
 // Energy: close a module period every ENERGY_PERIOD_MS; ~60 ms later read each channel's average
 // power over it and add avg W x dt (master clock) to the channel's kWh counter.
-static double lastGoodE_[MC_MAX_CH];  // the last counter values that were plausible
-static bool lastGoodInit_ = false;
 static const float MAX_PLAUSIBLE_W = 1.0e6f;  // 1 MW on one channel: no clamp of this meter reaches it
 static void energyTick() {
   static uint32_t lastStartMs = 0, finishAt = 0, pendingDt = 0, lastSaveMs = 0;

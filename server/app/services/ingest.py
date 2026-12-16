@@ -7,7 +7,7 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from ..extensions import db
 from ..models import Channel, Device, Event, Incident, Measurement, RollupDirty, Session, Temperature, now
-from . import calib, commands, devconfig, hwprofile, incidents, notify, settings
+from . import calib, commands, devconfig, energyguard, hwprofile, incidents, notify, settings
 from . import firmware as firmware_svc
 
 log = logging.getLogger(__name__)
@@ -264,7 +264,7 @@ def h_tel(conn, device, msg):
             seq = int(item["seq"])
         except (TypeError, ValueError):
             continue
-        rows = []
+        rows, raw_e = [], {}
         if isinstance(item.get("fr"), list):  # DRDY data mode: one reading per measurement window
             rows, ts = _frame_rows(device, item, seq, ts, est)
         for ch in [] if rows else (item.get("ch") or []):
@@ -276,6 +276,7 @@ def h_tel(conn, device, msg):
                 continue
             row = {"device_fk": device.id, "gen": device.pair_gen, "ch": idx, "seq": seq, "ts": ts, "time_estimated": est,
                    "ms": _ms(item)}
+            raw_e[idx] = _f(ch.get("e"))
             for f in FIELDS:
                 val = _f(ch.get(f))
                 lo, hi = LIMITS[f]
@@ -291,6 +292,8 @@ def h_tel(conn, device, msg):
             db.session.execute(sqlite_insert(Measurement).values(rows).on_conflict_do_nothing())
             for ch, ts0 in {(row["ch"], row["ts"] - row["ts"] % 3600) for row in rows}:  # once per channel-hour
                 _mark_dirty(device.id, ch, ts0)
+        if raw_e:
+            energyguard.observe(device, raw_e)  # a corrupted counter: restore it from the last good one
         temps = _store_temps(device, item, ts)
         if temps is not None and (latest_t is None or ts >= latest_t[1]):
             latest_t = (temps[0], ts, temps[1])

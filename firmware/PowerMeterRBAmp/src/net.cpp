@@ -894,6 +894,8 @@ static void handleCommand(JsonObject m) {
     control::endSessions(ch);
   } else if (!strcmp(c, "send_now")) {
     control::reportNow();
+  } else if (!strcmp(c, "add_energy")) {
+    ok = control::addEnergy(m["ch"] | 0, m["e"] | -1.0, m["used"] | -1.0, err);
   } else if (!strcmp(c, "reset_trip")) {
     control::resetTrip(ch, "server", m["by"] | "");
   } else if (!strcmp(c, "reboot")) {

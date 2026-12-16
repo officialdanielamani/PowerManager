@@ -335,3 +335,31 @@ def test_device_type_vocabulary():
     assert devicetype.describe({"sensor": "ina226", "kind": "dc"})["sensor"] == "INA"
     assert devicetype.describe({"class": "plug"})["class"] == "meter"
     assert devicetype.describe(None)["system"] == "AC-1P"
+
+
+def test_corrupted_kwh_counter_is_restored_from_the_server(app, admin, mc):
+    """A counter that went to garbage is given back to the meter ("add_energy") when it starts again: the session keeps its kWh."""
+    from app.services import energyguard  # noqa: F401
+    d = db.session.get(Device, mc)
+    cfg = dict(d.cfg or {})
+    cfg["mode"] = "independent"
+    d.cfg = cfg
+    db.session.commit()
+    assert d.mc_mode == "independent"
+    conn = FakeConn()
+    d.last_state = {"sessions": [{"ch": 0, "sid": 5, "kwh": 2.2, "max": 2.5, "status": "active"}]}
+    db.session.commit()
+
+    def tel(seq, e):
+        ingest.handle(conn, d, {"t": "tel", "items": [{"seq": seq, "ts": now() - 100 + seq, "tv": 1,
+                                                       "ch": [{"i": 0, "v": 230, "a": 1, "w": 200, "pf": 0.9, "hz": 50, "e": e}]}]})
+    tel(1, 41.5)
+    assert d.last_state["egood"]["0"] == {"e": 41.5, "used": 2.2}
+    tel(2, 5.7e30)                      # garbage: remembered, not restored yet
+    assert "0" in d.last_state["ebad"] and Command.query.filter_by(device_fk=mc, c="add_energy").count() == 0
+    tel(3, 0.02)                        # the meter started again at 0: give it back what it lost
+    cmd = Command.query.filter_by(device_fk=mc, c="add_energy").one()
+    assert cmd.params == {"ch": 0, "e": 41.5, "used": 2.2}
+    assert "0" not in (d.last_state.get("ebad") or {})
+    tel(4, 41.6)                        # normal again: no second command
+    assert Command.query.filter_by(device_fk=mc, c="add_energy").count() == 1
