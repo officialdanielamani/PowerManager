@@ -55,6 +55,7 @@ uint32_t chSchedGen();              // changes when the schedules or the time zo
 void tick(const Inputs &in);        // every control pass: runs the automation
 uint32_t outputMask();              // relay bits (bit k = relay k+1) that are ON now
 bool set(uint8_t i, bool on, const char *src, const char *&err);  // manual ON / OFF
+bool resume(uint8_t i, const char *src, const char *&err);        // "Auto": end the manual override now
 void stateJson(JsonArray a);        // state "aux": [{"i", "relay", "on", "mode", "override"?}]
 void configJson(JsonArray a);       // the active automation (local page)
 void wipe();                        // factory reset

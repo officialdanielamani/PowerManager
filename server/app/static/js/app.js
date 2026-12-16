@@ -122,7 +122,9 @@ var PM = (function () {
         '<span class="ms-auto">' + chBadge({relay_on: a.on}) + '</span></div>' +
         (a.desc && a.desc !== 'Manual' ? '<div class="small text-body-secondary mt-1">' + esc(a.desc) + '</div>' : '') +
         (canSwitch ? '<div class="d-flex gap-1 mt-2"><button class="btn btn-sm btn-success" data-mc-action="aux_on" data-i="' + a.i + '">ON</button>' +
-                     '<button class="btn btn-sm btn-outline-secondary" data-mc-action="aux_off" data-i="' + a.i + '">OFF</button></div>'
+                     '<button class="btn btn-sm btn-outline-secondary" data-mc-action="aux_off" data-i="' + a.i + '">OFF</button>' +
+                     (a.mode && a.mode !== 'manual' ? '<button class="btn btn-sm btn-outline-warning" data-mc-action="aux_auto" data-i="' + a.i + '"' +
+                       (a.override ? '' : ' disabled') + ' title="Back to the schedule / event now">Auto</button>' : '') + '</div>'
                    : (admin ? '<div class="small text-body-secondary mt-2">Automatic (override not enabled)</div>' : '')) +
         '</div></div>';
     }).join('') + '</div>';

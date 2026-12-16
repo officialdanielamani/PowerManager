@@ -587,7 +587,7 @@ def action(pk):
         if device.is_mc:
             params["ch"] = ch or 0
         cmd, err = commands.issue(device, "relay", params, current_user)
-    elif act in ("aux_on", "aux_off"):  # AUX relay (relay outputs no measured channel uses)
+    elif act in ("aux_on", "aux_off", "aux_auto"):  # AUX relay (relay outputs no measured channel uses)
         i = body.get("i")
         if not str(i).isdigit() or int(i) >= devconfig.aux_count(device):
             return jsonify(ok=False, error="bad_aux", message="No such AUX relay."), 400
@@ -596,7 +596,13 @@ def action(pk):
             return jsonify(ok=False, error="automation",
                            message="This AUX relay runs on its schedule / event. Tick \"Enable override\" in its configuration "
                                    "to switch it by hand."), 409
-        cmd, err = commands.issue(device, "aux", {"i": int(i), "on": act == "aux_on"}, current_user)
+        if act == "aux_auto":  # end the manual override: back to the schedule / event
+            if a.get("mode", "manual") == "manual" or not a.get("override"):
+                return jsonify(ok=False, error="automation",
+                               message="Auto only applies to a scheduled / event AUX relay with \"Enable override\" ticked."), 409
+            cmd, err = commands.issue(device, "aux", {"i": int(i), "auto": True}, current_user)
+        else:
+            cmd, err = commands.issue(device, "aux", {"i": int(i), "on": act == "aux_on"}, current_user)
     elif act in ("renew", "end", "reset_trip", "send_now"):
         params = {"by": current_user.username} if act == "reset_trip" else {}
         if ch is not None and act != "send_now":

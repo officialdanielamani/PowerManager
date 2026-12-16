@@ -53,6 +53,10 @@ def test_schedule_and_event_config(app, admin):
     r = admin.post(f"/meters/{pk}/action", json={"action": "aux_on", "i": 1})
     assert r.status_code == 409 and r.get_json()["error"] == "automation"
     assert admin.post(f"/meters/{pk}/action", json={"action": "aux_on", "i": 2}).get_json()["ok"]
+    # "Auto" (end the override) only exists for an automated relay with override enabled
+    for i in (1, 2):
+        r = admin.post(f"/meters/{pk}/action", json={"action": "aux_auto", "i": i})
+        assert r.status_code == 409 and r.get_json()["error"] == "automation"
     page = admin.get(f"/meters/{pk}/configure").get_data(as_text=True)
     assert "Exhaust Fan" in page and 'name="aux_s0_start_0" value="18:00"' in page
 
@@ -311,3 +315,16 @@ def test_aux_mirror_refuses_itself_and_loops(app, admin):
     assert r.status_code in (200, 302) and "follow each other" not in r.get_data(as_text=True)
     with app.app_context():
         assert db.session.get(Device, pk).cfg["aux"][0]["events"] == [{"src": "relay", "idx": 3, "active": True}]
+
+
+def test_aux_auto_button_ends_override(app, admin):
+    pk = _mc_with_aux(app, admin)
+    form = _form(**{"aux_name_1": "Fan", "aux_mode_1": "event", "aux_ev_src_1": "temp", "aux_ev_idx_1": "1",
+                    "aux_ev_cmp_1": "over", "aux_ev_value_1": "30", "aux_ev_on_1": "on", "aux_override_1": "on"})
+    assert admin.post(f"/meters/{pk}/configure", data=form).status_code in (200, 302)
+    r = admin.post(f"/meters/{pk}/action", json={"action": "aux_auto", "i": 1})
+    assert r.get_json()["ok"], r.get_json()
+    with app.app_context():
+        from app.models import Command
+        cmd = Command.query.filter_by(device_fk=pk, c="aux").order_by(Command.id.desc()).first()
+        assert cmd.params == {"i": 1, "auto": True}

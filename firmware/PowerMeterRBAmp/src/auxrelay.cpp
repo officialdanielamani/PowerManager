@@ -462,6 +462,20 @@ uint32_t outputMask() {
   return m;
 }
 
+// Ends a manual override at once: the relay follows the schedule / event again at the next tick.
+bool resume(uint8_t i, const char *src, const char *&err) {
+  StateLock l;
+  err = nullptr;
+  if (i >= count()) err = "bad_aux";
+  else if (active.c[i].mode == M_MANUAL || !active.c[i].override) err = "automation";  // nothing to resume
+  if (err) return false;
+  Run &rn = run[i];
+  rn.ovr = false;
+  rn.src = src;
+  control::bumpState();
+  return true;
+}
+
 bool set(uint8_t i, bool on, const char *src, const char *&err) {
   StateLock l;
   err = nullptr;

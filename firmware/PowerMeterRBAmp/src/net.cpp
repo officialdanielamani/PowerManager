@@ -888,7 +888,8 @@ static void handleCommand(JsonObject m) {
   } else if (!strcmp(c, "renew")) {
     control::renew(ch, "manual");
   } else if (!strcmp(c, "aux")) {
-    ok = auxrelay::set(m["i"] | 0, m["on"] | false, "server", err);
+    ok = (m["auto"] | false) ? auxrelay::resume(m["i"] | 0, "server", err)
+                             : auxrelay::set(m["i"] | 0, m["on"] | false, "server", err);
   } else if (!strcmp(c, "end")) {
     control::endSessions(ch);
   } else if (!strcmp(c, "send_now")) {

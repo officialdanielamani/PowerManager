@@ -834,7 +834,8 @@ static void handleCommand(JsonObject m) {
     ok = control::setRelay(m["on"] | false, "server", err);
     if (!ok) led::flash(led::FLASH_REJECT);
   } else if (!strcmp(c, "aux")) {
-    ok = auxrelay::set(m["i"] | 0, m["on"] | false, "server", err);
+    ok = (m["auto"] | false) ? auxrelay::resume(m["i"] | 0, "server", err)
+                             : auxrelay::set(m["i"] | 0, m["on"] | false, "server", err);
   } else if (!strcmp(c, "renew")) {
     control::renew("manual", false);
   } else if (!strcmp(c, "end")) {

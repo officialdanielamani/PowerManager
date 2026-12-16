@@ -403,7 +403,9 @@ static void hAux() {
   JsonDocument b;
   if (!body(b)) return;
   const char *err = nullptr;
-  if (!auxrelay::set(b["i"] | 0, b["on"] | false, "local", err))
+  bool okAux = (b["auto"] | false) ? auxrelay::resume(b["i"] | 0, "local", err)
+                                   : auxrelay::set(b["i"] | 0, b["on"] | false, "local", err);
+  if (!okAux)
     return sendErr(409, !strcmp(err, "disabled") ? "Blocked: this meter is disabled by the server."
                         : !strcmp(err, "automation") ? "This AUX relay runs on its schedule / event (override not allowed)."
                         : "No such AUX relay.");

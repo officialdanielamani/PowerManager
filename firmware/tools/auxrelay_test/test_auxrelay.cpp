@@ -34,6 +34,12 @@ int main() {
   assert(auxrelay::set(0, false, "server", err)); step(T(7, 1, 5)); assert(!on(1));
   step(T(7, 1, 50)); assert(!on(1));      // still overridden
   step(T(7, 2, 0)); assert(!on(1));       // automation -> OFF, override ends
+  // "Auto": ends an override at once (01:00-02:00 window of the next Saturday, automation says ON)
+  step(T(14, 1, 0)); assert(on(1));
+  assert(auxrelay::set(0, false, "server", err)); step(T(14, 1, 5)); assert(!on(1));
+  assert(auxrelay::resume(0, "server", err)); step(T(14, 1, 6)); assert(on(1));   // back on the schedule
+  assert(!auxrelay::resume(1, "server", err) && !strcmp(err, "automation"));       // override not enabled: refused
+  step(T(14, 2, 0));
   step(T(7, 18, 0)); assert(on(1));       // next window ON again
   // Fan: override not allowed
   assert(!auxrelay::set(1, true, "server", err) && !strcmp(err, "automation"));

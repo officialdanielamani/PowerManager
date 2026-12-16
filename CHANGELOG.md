@@ -7,6 +7,7 @@ Server and firmware share the version number (1.2.4); the server needs firmware 
 Meters on 1.2.3 still work (`MIN_FW` stays 1.2.3). The release collects the fixes made after 1.2.3 (see the entries under 1.2.3 below for the details):
 AUX relay event "mirror another relay", device model vocabulary, container hardening and security fixes, kWh overflow protection (server scrub and repair, rbAmp plausibility checks) and rbAmp median-of-three reads. Flash the rbAmp meter to get the read protection.
 
+- **AUX "Auto" button:** an automated AUX relay with "Enable override" ticked gets an **Auto** button next to ON / OFF (server meter Info page and the meter's own AP / LAN page). It ends the manual override at once and the relay follows its schedule / event again (command `aux` with `"auto":true`). The button is not shown when override is not enabled for that relay; it is greyed out while the relay is not overridden.
 - **Crash report on the meter info page:** after a crash, the "Last reset" line also shows where each task was (uptime, lowest free heap, loop / net / web / control / led step), so the cause can be found without a serial cable.
 
 ## 1.2.3 (server and firmware)
