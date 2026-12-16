@@ -736,7 +736,7 @@ def _incident_query(device, types, start, end):
         q = q.filter((Incident.ended_at.is_(None)) | (Incident.ended_at >= start))
     if end:
         q = q.filter(Incident.started_at <= end)
-    return q.order_by(Incident.started_at.desc())
+    return q.order_by(Incident.ended_at.is_(None).desc(), Incident.started_at.desc())  # ongoing ones first
 
 
 def incident_detail_text(inc):
@@ -936,7 +936,10 @@ def history_json(pk):
             if tared:
                 one = history.apply_tare(one, tare_svc.offsets(device, c))
             datas.append(one)
-            series.append({"ch": c, "name": device.channel_name(c), "points": one["points"], "stats": one["stats"]})
+            k = one["stats"].get("kwh")
+            cur_, pr_ = settings.price(device)
+            series.append({"ch": c, "name": device.channel_name(c), "points": one["points"], "stats": one["stats"],
+                           "cost": settings.money(k * pr_, cur_) if access.can_price(current_user) and pr_ is not None and k is not None else None})
         data = {"multi": True, "source": datas[0]["source"], "start": start, "end": end, "series": series,
                 "total": history.combine(datas) if want_total else None, "points": [], "stats": {}}
         kw = [d["stats"].get("kwh") for d in datas if d["stats"].get("kwh") is not None]

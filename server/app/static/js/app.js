@@ -665,8 +665,8 @@ var PM = (function () {
     }
     function drawMulti() {   // several channels and / or their total
       var s = state.series, span = last.end - last.start, off = last.tz_offset_s;
-      var lines = last.series.map(function (x, i) { return {name: x.name, pts: x.points, stats: x.stats, color: chColors[x.ch % chColors.length]}; });
-      if (last.total) lines.push({name: 'Total', pts: last.total.points, stats: last.total.stats, color: '#000000', total: true});
+      var lines = last.series.map(function (x, i) { return {name: x.name, pts: x.points, stats: x.stats, cost: x.cost, color: chColors[x.ch % chColors.length]}; });
+      if (last.total) lines.push({name: 'Total', pts: last.total.points, stats: last.total.stats, cost: last.cost, color: '#000000', total: true});
       var all = {};
       lines.forEach(function (l) { l.pts.forEach(function (p) { all[Math.round(p.t * 10) / 10] = p.t; }); });
       var keys = Object.keys(all).map(Number).sort(function (a, b) { return a - b; });
@@ -705,7 +705,7 @@ var PM = (function () {
         var st = l.stats || {}, w = st.w || {}, a = st.a || {};
         html += '<tr' + (l.total ? ' class="fw-semibold"' : '') + '><td><span class="badge" style="background:' + l.color + '">&nbsp;</span> ' + esc(l.name) + '</td>' + (vh ? '<td>' + fmt((st[s] || {}).min, vd) + ' · ' + fmt((st[s] || {}).avg, vd) + ' · ' + fmt((st[s] || {}).max, vd) + '</td>' :
           '<td>' + fmt(w.min, 1) + ' · ' + fmt(w.avg, 1) + ' · ' + fmt(w.max, 1) + '</td><td>' +
-          fmt(a.min, 3) + ' · ' + fmt(a.avg, 3) + ' · ' + fmt(a.max, 3) + '</td><td>' + fmt(st.kwh, 3) + '</td>') + '</tr>';
+          fmt(a.min, 3) + ' · ' + fmt(a.avg, 3) + ' · ' + fmt(a.max, 3) + '</td><td>' + fmt(st.kwh, 3) + (l.cost ? ' @ ' + esc(l.cost) : '') + '</td>') + '</tr>';
       });
       html += '</tbody></table></div></div>';
       if (last.cost) html += '<div class="col-12 small">Energy of the selected channels: <b>' + fmt((last.stats || {}).kwh, 3) + '</b> kWh · <b>' + esc(last.cost) + '</b></div>';
