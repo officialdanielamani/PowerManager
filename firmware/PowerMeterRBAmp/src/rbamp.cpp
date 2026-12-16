@@ -1,4 +1,5 @@
 #include "rbamp.h"
+#include "median3.h"
 
 #include "../config.h"
 #include "hwmap.h"
@@ -60,6 +61,22 @@ static bool windowRead(uint8_t addr, uint8_t field, uint8_t in, float &out) {
   i2cbus::Lock l;
   if (!i2cbus::writeReg(addr, REG_CH_SELECT, (uint8_t)((field << 4) | in))) return false;
   return readFloat(addr, REG_CH_DATA, out);
+}
+
+// The same reads, three times, the middle value (median3.h): a glitch on the I2C bus (no CRC on these registers) is outvoted.
+static bool readFloat3(uint8_t addr, uint8_t reg, float &out) {
+  float v[3];
+  for (uint8_t k = 0; k < 3; k++)
+    if (!readFloat(addr, reg, v[k])) return false;
+  out = med3::of(v[0], v[1], v[2]);
+  return true;
+}
+static bool windowRead3(uint8_t addr, uint8_t field, uint8_t in, float &out) {
+  float v[3];
+  for (uint8_t k = 0; k < 3; k++)
+    if (!windowRead(addr, field, in, v[k])) return false;
+  out = med3::of(v[0], v[1], v[2]);
+  return true;
 }
 
 static float modelAmps(uint8_t code) {
@@ -311,11 +328,14 @@ bool read(Sample &out) {
     uint8_t st = 0, valid = 0, hz = 0;
     {
       i2cbus::Lock l;
-      if (!i2cbus::readRegs(b.addr, REG_RT, rt[i], sizeof(rt[i]))) {
+      static uint8_t rt2[sizeof(rt[0])], rt3[sizeof(rt[0])];   // the burst is read three times, the middle value of each float is used
+      if (!i2cbus::readRegs(b.addr, REG_RT, rt[i], sizeof(rt[i])) || !i2cbus::readRegs(b.addr, REG_RT, rt2, sizeof(rt2)) ||
+          !i2cbus::readRegs(b.addr, REG_RT, rt3, sizeof(rt3))) {
         err = SENS_NO_REPLY;
         noteSilent();
         return false;
       }
+      med3::blockWords(rt[i], rt2, rt3, sizeof(rt[i]));
       i2cbus::readRegs(b.addr, REG_STATUS, &st, 1);
       i2cbus::readRegs(b.addr, REG_RT_STATUS, &valid, 1);
       if (vBoard < 0 && b.volt) i2cbus::readRegs(b.addr, REG_AC_FREQ, &hz, 1);
@@ -360,8 +380,8 @@ bool read(Sample &out) {
       out.pf[c] = f32(rt[bi] + 44 + in * 4);  // 0xB2 + 4 x input
     } else {
       uint8_t addr = boards[bi].addr;
-      if (!windowRead(addr, F_I_RMS, in, out.a[c]) || !windowRead(addr, F_P_REAL, in, out.w[c]) ||
-          !windowRead(addr, F_PF, in, out.pf[c])) {
+      if (!windowRead3(addr, F_I_RMS, in, out.a[c]) || !windowRead3(addr, F_P_REAL, in, out.w[c]) ||
+          !windowRead3(addr, F_PF, in, out.pf[c])) {
         err = SENS_NO_REPLY;
         noteSilent();
         return false;
@@ -404,8 +424,8 @@ bool periodFinish(float avgW[MC_MAX_CH], bool &valid) {
     const hw::ChannelMap &m = hw::CHANNEL[c];
     uint8_t addr = boards[m.board - 1].addr, in = m.input - 1;
     float p = 0;
-    bool ok = in == 0 ? readFloat(addr, REG_AVG_P0, p) : in == 1 ? readFloat(addr, REG_AVG_P1, p)
-            : in == 2 ? readFloat(addr, REG_AVG_P2, p) : windowRead(addr, F_PERIOD_AVG_P, in, p);
+    bool ok = in == 0 ? readFloat3(addr, REG_AVG_P0, p) : in == 1 ? readFloat3(addr, REG_AVG_P1, p)
+            : in == 2 ? readFloat3(addr, REG_AVG_P2, p) : windowRead3(addr, F_PERIOD_AVG_P, in, p);   // feeds the kWh counter: median of 3
     if (!ok) return false;
     avgW[c] = p > 0 ? p : 0;
   }
