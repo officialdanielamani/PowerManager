@@ -7,7 +7,7 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from ..extensions import db
 from ..models import Channel, Device, Event, Incident, Measurement, RollupDirty, Session, Temperature, now
-from . import calib, commands, devconfig, energyguard, hwprofile, incidents, notify, settings
+from . import calib, commands, devconfig, energyguard, hwprofile, incidents, notify, repair, settings
 from . import firmware as firmware_svc
 
 log = logging.getLogger(__name__)
@@ -281,6 +281,9 @@ def h_tel(conn, device, msg):
                 val = _f(ch.get(f))
                 lo, hi = LIMITS[f]
                 row[f] = val if val is not None and lo <= val <= hi else None
+            rate = repair.rating(device, idx) if device.is_mc else None
+            if rate is not None and row["a"] is not None and row["a"] > rate * repair.RATING_MARGIN:
+                row["a"] = row["w"] = row["pf"] = None  # far above the clamp's rating: a glitching read, only this reading's values go
             rows.append(row)
         if rows:
             _check_reversed(device, rows)  # before "positive watt only" hides the sign

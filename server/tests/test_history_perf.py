@@ -71,3 +71,35 @@ def test_history_has_frequency(app, device):
     st = history.query(device.id, 0, start2, start2 + 2000)["stats"]
     assert st["hz"]["min"] == 50.0 and st["hz"]["max"] == 50.2
     assert st["pf"]["min"] == 0.9 and st["pf"]["max"] == 0.95
+
+
+def test_repair_removes_only_the_impossible_values_and_works_out_lost_kwh(app, device):
+    from app.services import repair
+    device.caps = dict(device.caps or {}, ratings=[100], amp_rating=100)
+    start = 1_700_000_000
+    rows = []
+    e = 40.0
+    for k in range(120):                                   # a minute apart, 600 W steady = 0.01 kWh per minute
+        if k < 60:
+            e += 0.01
+            ev = round(e, 4)
+        elif k < 70:
+            ev = None                                      # garbage (stored as no value)
+        else:
+            ev = round(0.02 + (k - 70) * 0.01, 4)          # the meter started again at 0
+        rows.append(dict(device_fk=device.id, ch=0, gen=1, seq=k + 1, ts=start + k * 60, ms=None, v=230.0,
+                         a=195.263 if k == 30 else 2.6, w=600.0, pf=0.9, hz=50.0, e=ev, time_estimated=False))
+    db.session.execute(Measurement.__table__.insert(), rows)
+    db.session.commit()
+    end = start + 120 * 60
+    res = repair.scan(device, 0, start, end)
+    assert res["n_points"] == 1 and res["points"][0]["ts"] == start + 30 * 60 and "195" in res["points"][0]["why"]
+    assert len(res["resets"]) == 1 and 0.05 < res["resets"][0]["est_kwh"] < 0.2
+    out = repair.apply(device, 0, start, end)
+    assert out["points_removed"] == 1
+    bad = Measurement.query.filter_by(device_fk=device.id, seq=31).one()
+    assert bad.a is None and bad.w is None and bad.pf is None and bad.v == 230.0   # only that reading's values
+    assert Measurement.query.filter(Measurement.device_fk == device.id, Measurement.a.is_(None)).count() == 1
+    es = [r.e for r in Measurement.query.filter_by(device_fk=device.id).order_by(Measurement.ts)]
+    assert all(es[i + 1] >= es[i] for i in range(len(es) - 1))                    # continuous again
+    assert abs(energy_kwh(es) - (es[-1] - es[0])) < 1e-6 and 41.0 < es[-1] < 42.0

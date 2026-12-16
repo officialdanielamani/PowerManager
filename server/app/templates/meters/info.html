@@ -128,7 +128,8 @@
       <button class="btn btn-sm btn-primary" id="applyCustom">Apply</button>
     </div>
     {% if can_csv %}<a class="btn btn-sm btn-outline-primary ms-auto" id="csvBtn" href="#"><i class="bi bi-download me-1"></i>Export CSV</a>{% endif %}
-    {% if manage %}<button type="button" class="btn btn-sm btn-outline-danger {{ '' if can_csv else 'ms-auto' }}" data-bs-toggle="modal" data-bs-target="#delDataModal"><i class="bi bi-trash me-1"></i>Delete data…</button>{% endif %}
+    {% if manage %}<button type="button" class="btn btn-sm btn-outline-danger {{ '' if can_csv else 'ms-auto' }}" data-bs-toggle="modal" data-bs-target="#delDataModal"><i class="bi bi-trash me-1"></i>Delete data…</button>
+    <button type="button" class="btn btn-sm btn-outline-warning" data-bs-toggle="modal" data-bs-target="#repairModal"><i class="bi bi-wrench me-1"></i>Repair data…</button>{% endif %}
   </div>
   <div class="card-body">
     <div class="d-flex flex-wrap gap-2 mb-2 small" id="seriesBtns">
@@ -267,6 +268,21 @@
   </div>
   <div class="modal-footer"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button><button type="button" class="btn btn-danger" id="delGo"><i class="bi bi-trash me-1"></i>Delete</button></div>
 </div></div></div>
+<div class="modal fade" id="repairModal" tabindex="-1"><div class="modal-dialog modal-lg"><div class="modal-content">
+  <div class="modal-header"><h5 class="modal-title"><i class="bi bi-wrench me-1"></i>Repair Historical Data</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body">
+    <p class="small text-body-secondary">Looks for readings that cannot be right on one channel. Only <strong>those values of those readings</strong> are removed (nothing else, no session). The kWh of a counter that went wrong is worked out from the power readings (power × time), an estimate. Press <em>Scan</em> first: nothing changes until you press <em>Repair</em>.</p>
+    <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+      <select class="form-select form-select-sm w-auto" id="repCh">{% for c in channels %}<option value="{{ c.idx }}">{{ c.label }}</option>{% endfor %}</select>
+      <input type="datetime-local" class="form-control form-control-sm w-auto" id="repFrom"><span>–</span>
+      <input type="datetime-local" class="form-control form-control-sm w-auto" id="repTo"><span class="small text-body-secondary">{{ tz_label() }} (max 31 days)</span>
+      <button type="button" class="btn btn-sm btn-primary" id="repScan">Scan</button></div>
+    <div class="d-flex gap-3 mb-2 small"><label class="form-check"><input class="form-check-input" type="checkbox" id="repPts" checked> Remove impossible values</label>
+      <label class="form-check"><input class="form-check-input" type="checkbox" id="repKwh" checked> Repair kWh</label></div>
+    <div id="repOut" class="small"></div>
+  </div>
+  <div class="modal-footer"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button><button type="button" class="btn btn-warning" id="repGo" disabled><i class="bi bi-wrench me-1"></i>Repair</button></div>
+</div></div></div>
 {% endif %}
 {% endblock %}
 {% block scripts %}
@@ -307,6 +323,36 @@ PM.meterInfo({
     }).finally(sync);
   });
   sync();
+})();
+(function () {
+  var scan = document.getElementById('repScan'), go = document.getElementById('repGo'), out = document.getElementById('repOut');
+  if (!scan) return;
+  var url = "{{ url_for('meters.history_repair', pk=d.id) }}";
+  function body(mode) {
+    return {mode: mode, ch: +document.getElementById('repCh').value, from: document.getElementById('repFrom').value, to: document.getElementById('repTo').value,
+            points: document.getElementById('repPts').checked, kwh: document.getElementById('repKwh').checked};
+  }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]; }); }
+  scan.addEventListener('click', function () {
+    go.disabled = true; out.textContent = 'Scanning…';
+    PM.post(url, body('scan')).then(function (r) {
+      if (!r.ok) { out.innerHTML = '<span class="text-danger">' + esc(r.message || r.error) + '</span>'; return; }
+      var h = '<div><b>' + r.n_points + '</b> reading(s) with an impossible value' + (r.n_points > r.points.length ? ' (first ' + r.points.length + ' shown)' : '') + '</div>';
+      if (r.points.length) h += '<ul class="mb-2">' + r.points.map(function (p) { return '<li>' + esc(p.at) + ': ' + esc(p.why) + '</li>'; }).join('') + '</ul>';
+      h += '<div><b>' + r.resets.length + '</b> place(s) where the kWh counter went wrong' + (r.resets.length ? ' (about ' + r.est_kwh + ' kWh worked out from the power)' : '') + '</div>';
+      if (r.resets.length) h += '<ul>' + r.resets.map(function (x) { return '<li>' + esc(x.from_at) + ' → ' + esc(x.to_at) + ': counter ' + x.last_e + ' → ' + x.new_e + ' kWh, about +' + x.est_kwh + ' kWh from the power</li>'; }).join('') + '</ul>';
+      out.innerHTML = h;
+      go.disabled = !(r.n_points || r.resets.length);
+    });
+  });
+  go.addEventListener('click', function () {
+    if (!confirm('Repair this data now? This cannot be undone.')) return;
+    go.disabled = true;
+    PM.post(url, body('apply')).then(function (r) {
+      PM.toast(r.ok ? 'Repaired: ' + r.points_removed + ' value(s) removed, ' + r.kwh_rows + ' kWh reading(s) fixed' : (r.message || r.error), r.ok ? 'success' : 'danger');
+      if (r.ok) setTimeout(function () { location.reload(); }, 900);
+    });
+  });
 })();
 {% endif %}
 </script>

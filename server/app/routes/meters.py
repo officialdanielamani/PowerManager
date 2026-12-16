@@ -17,6 +17,7 @@ from ..models import (Command, Device, Event, Incident, Measurement, MeterViewer
 from ..services import access, auxcfg, commands, devconfig, mqtt_bridge, history, hub, incidents, ingest, lifecycle, notify, settings, validation
 from ..services import calib as calib_svc
 from ..services import nextsession
+from ..services import repair as repair_svc
 from ..services import tare as tare_svc
 from .decorators import staff_required
 from .device_api import ensure_device_defaults
@@ -806,6 +807,38 @@ def _range_args(device):
 
 
 DELETE_UNITS = {"minutes": 60, "hours": 3600, "days": 86400}
+
+
+@bp.post("/<int:pk>/history/repair")
+@staff_required
+def history_repair(pk):
+    """Repair Historical Data of one channel and range: remove ONLY the impossible values of single readings and work the
+    kWh of a corrupted counter out from the power (see services/repair.py). mode "scan" shows what would change."""
+    device = _device(pk, allow_removed=True)
+    b = request.get_json(silent=True) or {}
+    ch = b.get("ch", 0)
+    if not isinstance(ch, int) or not 0 <= ch < max(1, devconfig.channel_count(device)):
+        return jsonify(ok=False, error="bad", message="Pick a channel."), 400
+    start = settings.local_to_epoch(b.get("from") or "")
+    end = settings.local_to_epoch(b.get("to") or "")
+    if not start or not end or start >= end:
+        return jsonify(ok=False, error="bad", message="Pick a start and an end (end after start)."), 400
+    if b.get("mode") == "apply":
+        res = repair_svc.apply(device, ch, start, end, points=bool(b.get("points", True)), kwh=bool(b.get("kwh", True)))
+        if res.get("ok"):
+            ingest.server_event(device, "data_repaired", {"by": current_user.username, "ch": ch, "points": res["points_removed"],
+                                                          "kwh_rows": res["kwh_rows"]})
+            db.session.commit()
+            log.info("Historical data of %s channel %d repaired by %s: %s", device.device_id, ch, current_user.username, res)
+    else:
+        res = repair_svc.scan(device, ch, start, end)
+    if not res.get("ok"):
+        return jsonify(ok=False, error=res.get("error", "bad"), message=res.get("message", "")), 400
+    for p in res.get("points", []):
+        p["at"] = settings.fmt_ts(p["ts"])
+    for x in res.get("resets", []):
+        x["from_at"], x["to_at"] = settings.fmt_ts(x["from"]), settings.fmt_ts(x["to"])
+    return jsonify(res)
 
 
 @bp.post("/<int:pk>/history/delete")
