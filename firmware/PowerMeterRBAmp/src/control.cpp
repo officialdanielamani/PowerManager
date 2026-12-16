@@ -905,6 +905,14 @@ static void checkVoltage(bool ok, float v) {
   }
 }
 
+// Defaults for a config.h written before these settings existed (the generated / example files have them).
+#ifndef BOARD_FAULT_MS
+#define BOARD_FAULT_MS 5000
+#endif
+#ifndef BOARD_VOLT_MIN_RATIO
+#define BOARD_VOLT_MIN_RATIO 0.8f
+#endif
+
 // Boards share one supply (the voltage input is wired from board to board). A board that has no result while the
 // others measure, or that measures far less voltage than the others, has a loose / cut voltage wire: its channels
 // get no values (no made-up zeros in the history), and the server is told (event "board_fault", state "board_lost").
