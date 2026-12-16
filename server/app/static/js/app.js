@@ -187,12 +187,13 @@ var PM = (function () {
         (c.relay_block && !c.relay_on ? '<div class="small text-body-secondary">Off: ' + esc(c.relay_block) + '</div>' : '') + sess +
         (c.relay_sched ? '<div class="small text-body-secondary mt-1"><i class="bi bi-clock me-1"></i>' + esc(c.relay_sched) + ' (session and limits decide)</div>' : '') +
         (c.next_at ? '<div class="small text-body-secondary mt-1"><i class="bi bi-calendar-event me-1"></i>New session settings on ' + esc(c.next_at_local) + '</div>' : '') +
-        (admin ? '<div class="d-flex flex-wrap gap-1 mt-2">' +
+        (admin ? '<div class="d-flex flex-wrap align-items-center gap-2 mt-2">' +
           toggleHtml('ch' + c.i, !!c.relay_on, 'data-ch="' + c.i + '"', blocked && !c.relay_on, blocked && !c.relay_on ? 'Blocked until the session is renewed / trip is reset' : 'Switch the relay') +
-          (c.tripped ? btn('reset_trip', 'btn-outline-danger', 'bi-shield-check', 'Reset Trip') : '') +
-          (ind ? btn('renew', 'btn-outline-primary', 'bi-arrow-repeat', 'Renew Now', 'Start a new session on ' + c.name + '?') +
-                 btn('end', 'btn-outline-danger', 'bi-stop-circle', 'End session', 'End the session of ' + c.name + ' now? Its relay stays off until renewed.') : '') +
-          '</div>' : '') + '</div></div>';
+          (c.tripped ? btn('reset_trip', 'btn-outline-danger', 'bi-shield-check', 'Reset Trip') : '') + '</div>' +
+          (ind ? '<div class="d-flex justify-content-between gap-4 mt-3 pt-2 border-top">' +  // far apart: no mis-click between Renew and End
+                 btn('renew', 'btn-outline-primary', 'bi-arrow-repeat', 'Renew Now', 'Start a new session on ' + c.name + '?') +
+                 btn('end', 'btn-outline-danger', 'bi-stop-circle', 'End session', 'End the session of ' + c.name + ' now? Its relay stays off until renewed.') + '</div>' : '')
+          : '') + '</div></div>';
     }).join('') + '</div>';
   }
 
