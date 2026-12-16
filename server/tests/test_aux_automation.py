@@ -323,6 +323,11 @@ def test_aux_auto_button_ends_override(app, admin):
                     "aux_ev_cmp_1": "over", "aux_ev_value_1": "30", "aux_ev_on_1": "on", "aux_override_1": "on"})
     assert admin.post(f"/meters/{pk}/configure", data=form).status_code in (200, 302)
     r = admin.post(f"/meters/{pk}/action", json={"action": "aux_auto", "i": 1})
+    assert r.status_code == 409 and r.get_json()["error"] == "fw_old"   # the test meter reports 0.8.1
+    with app.app_context():
+        db.session.get(Device, pk).fw = "1.2.4"
+        db.session.commit()
+    r = admin.post(f"/meters/{pk}/action", json={"action": "aux_auto", "i": 1})
     assert r.get_json()["ok"], r.get_json()
     with app.app_context():
         from app.models import Command

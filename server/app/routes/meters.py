@@ -600,6 +600,10 @@ def action(pk):
             if a.get("mode", "manual") == "manual" or not a.get("override"):
                 return jsonify(ok=False, error="automation",
                                message="Auto only applies to a scheduled / event AUX relay with \"Enable override\" ticked."), 409
+            import re
+            m = re.match(r"(\d+)\.(\d+)\.(\d+)", device.fw or "")
+            if not m or tuple(int(x) for x in m.groups()) < (1, 2, 4):  # an older meter would read it as "OFF"
+                return jsonify(ok=False, error="fw_old", message="Auto needs meter firmware 1.2.4 or newer. Update the meter first."), 409
             cmd, err = commands.issue(device, "aux", {"i": int(i), "auto": True}, current_user)
         else:
             cmd, err = commands.issue(device, "aux", {"i": int(i), "on": act == "aux_on"}, current_user)
