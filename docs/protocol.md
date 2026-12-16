@@ -150,6 +150,7 @@ Commands for an offline device are **queued** on the server and sent on reconnec
     {
       "seq": 10233, "ts": 1762170000, "tv": 1,
       "ch": [ {"i":0, "v":230.1, "a":4.21, "w":960.2, "pf":0.98, "hz":50.0, "e":12.345} ],
+      // rbAmp (1.2.5): each channel carries the voltage and frequency of its own board
       "s": {"sid":17, "kwh":1.2345}
     }
   ]
@@ -195,6 +196,7 @@ Items are sent oldest first, at most **50 items per message**. After sending, th
 | `board_fault` | rbAmp with several boards (they share one supply): `lost` = bit mask of the boards (bit 0 = board 1) that have no voltage result or measure < 80 % of the voltage of the others, for 5 s; `vb` = voltage of each board; `lost` 0 = all boards have voltage again. The meter sends no values for the channels of a lost board. State: `board_lost` (mask, only while not 0) |
 | `trip_reset` | Over-current latch cleared (`src`: server/local, `by`: username) |
 | `offline_relay_off` | Relay switched off because the server was unreachable longer than the limit |
+| `sessions_merged` (server event) | Admin merged a running session into the previous one of the channel: `ch`, `from`, `into` (shown numbers), `kwh_added`, `by`. The meter got `add_energy` with `e` 0 and `used` = the earlier kWh (1.2.5) |
 | `server_lost` / `server_back` | Device's own view of when it lost / regained the server (`ts` from the device clock). Lets the server see the real offline time even when the server itself was down. |
 | `relay` | Relay changed (`on`, `src`: server/local/rule) |
 

@@ -133,6 +133,12 @@ Configuration → General: **Reboot in [60] s** (restarts the meter after the co
 
 Admin: tick ended sessions (or the header box for all) → **Delete selected**. Only the session record is deleted (power readings stay); the running session has no checkbox. Session numbers are not renumbered.
 
+**Merge (admin only, independent multi-channel meters, meter firmware 1.2.5):** a running session can be merged into the previous session of its channel (row button *Merge*, or tick several running sessions → **Merge selected**). The merged session starts when the earlier one started, adds its kWh (the meter counts it into its limit: the relay goes off when the sum reaches the limit, its energy counter does not change), and keeps its own limit and end time. The meter keeps its own session numbers; the server shows the merged session under the earlier number and every later session one lower, so no number stays unused. Cannot be undone. The Sessions tab also has filters (channel, state, reason, start/end, duration, kWh).
+
+**Relay controls:** channel and AUX relays have one toggle: it keeps the new position only when the meter confirms (else it returns after 12 s); the ON/OFF text is the last confirmed state. Tick channels on the Info page to make the header buttons *Renew selected / End selected*.
+
+**Offline delay:** Configuration → Connection → *Offline event*: only set the Offline event when the meter was unreachable this many seconds (0 = every drop). Short drops make no event or notification, in both directions (server lost the meter / meter lost the server). Server-side only; stored per meter.
+
 ## Meter Status notification
 
 Meter → Notification Options → **Meter status** (disabled / enabled / unsynced / synced / removed). **On by default** for every account that can see the meter, until the account switches it off. *Synced* = hardware that was unsynced pairs again. A *removed* notice is kept after the meter's data is deleted.

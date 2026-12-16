@@ -2,7 +2,7 @@
 
 A separate firmware (`firmware/PowerMeterRBAmp/`) for an ESP32-S3 N16R8 with one or more **rbAmp BASIC**
 modules (SCT-013 clamps), a DS3231, a tamper limit switch and **I²C relay board(s)** (PCF8574 + SSRs, or
-XL9535 relay boards), optionally DS18B20 temperature sensors. One voltage input, 1–16 current channels; the
+XL9535 relay boards), optionally DS18B20 temperature sensors. One voltage input per rbAmp module (boards on one supply, 1–16 current channels in total; since 1.2.5 each channel reports the voltage and frequency of its own board, and Historical data shows one voltage / frequency line per board); the
 `CHANNELS` table in `config.h` maps each channel to a module input, a clamp model and a relay: a relay board
 (A, B … = the entries of `RELAY_BOARDS`, in order) and an output on it. A profile sent from the server keeps the
 letter of each board (Board A removed: Board B stays B); `config.h` counts by position. The same table can be changed from the server

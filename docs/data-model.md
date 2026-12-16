@@ -128,6 +128,7 @@ Pairs a **start** event with its **end** event so the UI can show "from → to, 
 
 Rules:
 - At most **one open incident per (device, ch, type)**. A repeated start event while one is open is ignored; an end event with no open incident is stored as an event only.
+- **Session merges** (`session_merge`): which running session (`from_sid`, the meter's number) was merged into which earlier one (`into_sid`, deleted); the shown number = number of the target minus the merges before it. **Offline delay**: Setting `offline_grace_s.<device id>` (seconds; a drop shorter than this makes no Offline incident).
 - **Offline times** use the server's clock. If the device sent `server_lost` / `server_back`, those times are stored in `detail` too (useful when the server itself was down).
 - **Server restart:** on startup the server writes `server_started`. For each device that was online when the server stopped, it opens an `offline` incident starting at `last_seen_at` with `detail.cause = "server_down"`, closed when the device reconnects.
 - **Missed end event:** if `hello.state` says the condition is gone (e.g. `tamper:false`) but the incident is still open, it is closed at the `hello` time with `detail.closed_by = "state_sync"`.
