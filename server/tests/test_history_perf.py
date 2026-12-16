@@ -92,6 +92,7 @@ def test_repair_removes_only_the_impossible_values_and_works_out_lost_kwh(app, d
     db.session.execute(Measurement.__table__.insert(), rows)
     db.session.commit()
     end = start + 120 * 60
+    assert repair.suggested(device, 0)["a_max"] == 125.0
     res = repair.scan(device, 0, start, end)
     assert res["n_points"] == 1 and res["points"][0]["ts"] == start + 30 * 60 and "195" in res["points"][0]["why"]
     assert len(res["resets"]) == 1 and 0.05 < res["resets"][0]["est_kwh"] < 0.2
@@ -103,3 +104,19 @@ def test_repair_removes_only_the_impossible_values_and_works_out_lost_kwh(app, d
     es = [r.e for r in Measurement.query.filter_by(device_fk=device.id).order_by(Measurement.ts)]
     assert all(es[i + 1] >= es[i] for i in range(len(es) - 1))                    # continuous again
     assert abs(energy_kwh(es) - (es[-1] - es[0])) < 1e-6 and 41.0 < es[-1] < 42.0
+
+
+def test_repair_limits_can_be_changed(app, device):
+    from app.services import repair
+    device.caps = dict(device.caps or {}, ratings=[100])
+    start = 1_700_000_000
+    rows = [dict(device_fk=device.id, ch=0, gen=1, seq=k + 1, ts=start + k * 60, ms=None, v=230.0, a=a, w=a * 200, pf=0.9, hz=50.0,
+                 e=None, time_estimated=False) for k, a in enumerate([2.0, 150.0, 3000.0, 2.0])]
+    db.session.execute(Measurement.__table__.insert(), rows)
+    db.session.commit()
+    end = start + 600
+    assert repair.scan(device, 0, start, end)["n_points"] == 2                       # suggested: above 125 A
+    assert repair.scan(device, 0, start, end, {"a_max": 2000, "w_max": 0})["n_points"] == 1   # admin: only above 2000 A
+    assert repair.scan(device, 0, start, end, {"a_max": 0, "w_max": 0})["n_points"] == 0       # checks off
+    repair.apply(device, 0, start, end, limits={"a_max": 2000, "w_max": 0})
+    assert [r.a for r in Measurement.query.filter_by(device_fk=device.id).order_by(Measurement.ts)] == [2.0, 150.0, None, 2.0]

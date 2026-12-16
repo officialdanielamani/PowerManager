@@ -819,19 +819,22 @@ def history_repair(pk):
     ch = b.get("ch", 0)
     if not isinstance(ch, int) or not 0 <= ch < max(1, devconfig.channel_count(device)):
         return jsonify(ok=False, error="bad", message="Pick a channel."), 400
-    start = settings.local_to_epoch(b.get("from") or "")
-    end = settings.local_to_epoch(b.get("to") or "")
-    if not start or not end or start >= end:
+    if b.get("mode") == "suggest":
+        return jsonify(ok=True, limits=repair_svc.suggested(device, ch))
+    start, end = history.resolve_range(device.id, b.get("range") or "all", settings.local_to_epoch(b.get("from") or ""),
+                                       settings.local_to_epoch(b.get("to") or ""))
+    if b.get("range") == "custom" and not (settings.local_to_epoch(b.get("from") or "") and settings.local_to_epoch(b.get("to") or "")):
         return jsonify(ok=False, error="bad", message="Pick a start and an end (end after start)."), 400
+    limits = b.get("limits") if current_user.is_admin and isinstance(b.get("limits"), dict) else None   # only an admin changes the limits
     if b.get("mode") == "apply":
-        res = repair_svc.apply(device, ch, start, end, points=bool(b.get("points", True)), kwh=bool(b.get("kwh", True)))
+        res = repair_svc.apply(device, ch, start, end, points=bool(b.get("points", True)), kwh=bool(b.get("kwh", True)), limits=limits)
         if res.get("ok"):
             ingest.server_event(device, "data_repaired", {"by": current_user.username, "ch": ch, "points": res["points_removed"],
                                                           "kwh_rows": res["kwh_rows"]})
             db.session.commit()
             log.info("Historical data of %s channel %d repaired by %s: %s", device.device_id, ch, current_user.username, res)
     else:
-        res = repair_svc.scan(device, ch, start, end)
+        res = repair_svc.scan(device, ch, start, end, limits=limits)
     if not res.get("ok"):
         return jsonify(ok=False, error=res.get("error", "bad"), message=res.get("message", "")), 400
     for p in res.get("points", []):

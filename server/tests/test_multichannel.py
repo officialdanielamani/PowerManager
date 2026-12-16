@@ -378,3 +378,21 @@ def test_corrupted_kwh_counter_is_restored_from_the_server(app, admin, mc):
     conn.sent.clear()
     tel(6, 41.8)
     assert not [m for m in conn.sent if m.get("t") == "cmd"] and "0" not in (d.last_state.get("erest") or {})
+
+
+def test_repair_route_suggest_scan_and_admin_limits(app, admin, mc):
+    d = db.session.get(Device, mc)
+    d.caps = dict(d.caps or {}, ratings=[100, 100])
+    db.session.commit()
+    url = f"/meters/{mc}/history/repair"
+    r = admin.post(url, json={"mode": "suggest", "ch": 0}).get_json()
+    assert r["ok"] and r["limits"]["a_max"] == 125.0 and r["limits"]["v_max"] == 300.0
+    t = now() - 600
+    db.session.add(Measurement(device_fk=mc, ch=0, gen=d.pair_gen, seq=1, ts=t, v=230, a=500.0, w=1000, pf=0.9, hz=50))
+    db.session.commit()
+    r = admin.post(url, json={"mode": "scan", "ch": 0, "range": "all"}).get_json()
+    assert r["ok"] and r["n_points"] == 1 and r["limits"]["a_max"] == 125.0
+    r = admin.post(url, json={"mode": "scan", "ch": 0, "range": "all", "limits": {"a_max": 2000, "w_max": 0, "v_max": 0}}).get_json()
+    assert r["ok"] and r["n_points"] == 0 and r["limits"]["a_max"] == 2000.0
+    assert admin.post(url, json={"mode": "scan", "ch": 9}).status_code == 400
+    assert admin.post(url, json={"mode": "scan", "ch": 0, "range": "custom"}).status_code == 400

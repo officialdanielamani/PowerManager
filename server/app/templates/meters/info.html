@@ -271,13 +271,23 @@
 <div class="modal fade" id="repairModal" tabindex="-1"><div class="modal-dialog modal-lg"><div class="modal-content">
   <div class="modal-header"><h5 class="modal-title"><i class="bi bi-wrench me-1"></i>Repair Historical Data</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
   <div class="modal-body">
-    <p class="small text-body-secondary">Looks for readings that cannot be right on one channel. Only <strong>those values of those readings</strong> are removed (nothing else, no session). The kWh of a counter that went wrong is worked out from the power readings (power × time), an estimate. Press <em>Scan</em> first: nothing changes until you press <em>Repair</em>.</p>
+    <p class="small text-body-secondary">Repairs <strong>{{ d.name }}</strong> only, one channel and the time range you pick. Only the values that break a limit are removed, from that one reading (nothing else, no session). The kWh of a counter that went wrong is worked out from the power readings (power × time), an estimate. Press <em>Scan</em> first: nothing changes until you press <em>Repair</em>.</p>
     <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
       <select class="form-select form-select-sm w-auto" id="repCh">{% for c in channels %}<option value="{{ c.idx }}">{{ c.label }}</option>{% endfor %}</select>
-      <input type="datetime-local" class="form-control form-control-sm w-auto" id="repFrom"><span>–</span>
-      <input type="datetime-local" class="form-control form-control-sm w-auto" id="repTo"><span class="small text-body-secondary">{{ tz_label() }} (max 31 days)</span>
+      <select class="form-select form-select-sm w-auto" id="repRange">
+        <option value="all" selected>All time</option><option value="1h">Last hour</option><option value="1d">Last day</option><option value="1w">Last week</option><option value="1m">Last month</option><option value="custom">Custom…</option></select>
+      <span class="d-none align-items-center gap-1" id="repCustom"><input type="datetime-local" class="form-control form-control-sm w-auto" id="repFrom"><span>–</span>
+        <input type="datetime-local" class="form-control form-control-sm w-auto" id="repTo"><span class="small text-body-secondary">{{ tz_label() }}</span></span>
       <button type="button" class="btn btn-sm btn-primary" id="repScan">Scan</button></div>
-    <div class="d-flex gap-3 mb-2 small"><label class="form-check"><input class="form-check-input" type="checkbox" id="repPts" checked> Remove impossible values</label>
+    <div class="border rounded p-2 mb-2">
+      <div class="d-flex flex-wrap gap-2 align-items-center small">
+        <span class="fw-semibold">Remove the value when</span>
+        <label class="d-flex align-items-center gap-1">current above <input type="number" min="0" step="any" class="form-control form-control-sm" style="width:90px" id="repAmax"> A</label>
+        <label class="d-flex align-items-center gap-1">power above <input type="number" min="0" step="any" class="form-control form-control-sm" style="width:100px" id="repWmax"> W</label>
+        <label class="d-flex align-items-center gap-1">voltage above <input type="number" min="0" step="any" class="form-control form-control-sm" style="width:80px" id="repVmax"> V</label>
+        <button type="button" class="btn btn-sm btn-outline-secondary" id="repReset" title="Back to the suggested values">Reset</button></div>
+      <div class="small text-body-secondary mt-1">{% if current_user.is_admin %}Empty = that check is off. Suggested values come from the clamp rating of the channel.{% else %}Suggested values (only an admin can change them).{% endif %}</div></div>
+    <div class="d-flex gap-3 mb-2 small"><label class="form-check"><input class="form-check-input" type="checkbox" id="repPts" checked> Remove values above the limits</label>
       <label class="form-check"><input class="form-check-input" type="checkbox" id="repKwh" checked> Repair kWh</label></div>
     <div id="repOut" class="small"></div>
   </div>
@@ -327,17 +337,32 @@ PM.meterInfo({
 (function () {
   var scan = document.getElementById('repScan'), go = document.getElementById('repGo'), out = document.getElementById('repOut');
   if (!scan) return;
-  var url = "{{ url_for('meters.history_repair', pk=d.id) }}";
-  function body(mode) {
-    return {mode: mode, ch: +document.getElementById('repCh').value, from: document.getElementById('repFrom').value, to: document.getElementById('repTo').value,
-            points: document.getElementById('repPts').checked, kwh: document.getElementById('repKwh').checked};
-  }
+  var url = "{{ url_for('meters.history_repair', pk=d.id) }}", isAdmin = {{ 'true' if current_user.is_admin else 'false' }};
+  var inA = document.getElementById('repAmax'), inW = document.getElementById('repWmax'), inV = document.getElementById('repVmax');
+  [inA, inW, inV].forEach(function (i) { i.disabled = !isAdmin; });
+  function num(el) { return el.value === '' ? 0 : +el.value; }   // 0 / empty = that check is off
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]; }); }
+  function fill(l) { inA.value = l.a_max == null ? '' : l.a_max; inW.value = l.w_max == null ? '' : l.w_max; inV.value = l.v_max == null ? '' : l.v_max; }
+  function suggest() { PM.post(url, {mode: 'suggest', ch: +document.getElementById('repCh').value}).then(function (r) { if (r.ok) fill(r.limits); }); }
+  function body(mode) {
+    var b = {mode: mode, ch: +document.getElementById('repCh').value, range: document.getElementById('repRange').value,
+             from: document.getElementById('repFrom').value, to: document.getElementById('repTo').value,
+             points: document.getElementById('repPts').checked, kwh: document.getElementById('repKwh').checked};
+    if (isAdmin) b.limits = {a_max: num(inA), w_max: num(inW), v_max: num(inV)};
+    return b;
+  }
+  document.getElementById('repRange').addEventListener('change', function () {
+    document.getElementById('repCustom').classList.toggle('d-none', this.value !== 'custom');
+    document.getElementById('repCustom').classList.toggle('d-flex', this.value === 'custom');
+  });
+  document.getElementById('repCh').addEventListener('change', function () { go.disabled = true; suggest(); });
+  document.getElementById('repReset').addEventListener('click', suggest);
+  document.getElementById('repairModal').addEventListener('show.bs.modal', suggest);
   scan.addEventListener('click', function () {
     go.disabled = true; out.textContent = 'Scanning…';
     PM.post(url, body('scan')).then(function (r) {
       if (!r.ok) { out.innerHTML = '<span class="text-danger">' + esc(r.message || r.error) + '</span>'; return; }
-      var h = '<div><b>' + r.n_points + '</b> reading(s) with an impossible value' + (r.n_points > r.points.length ? ' (first ' + r.points.length + ' shown)' : '') + '</div>';
+      var h = '<div><b>' + r.n_points + '</b> value(s) above the limits' + (r.n_points > r.points.length ? ' (first ' + r.points.length + ' shown)' : '') + '</div>';
       if (r.points.length) h += '<ul class="mb-2">' + r.points.map(function (p) { return '<li>' + esc(p.at) + ': ' + esc(p.why) + '</li>'; }).join('') + '</ul>';
       h += '<div><b>' + r.resets.length + '</b> place(s) where the kWh counter went wrong' + (r.resets.length ? ' (about ' + r.est_kwh + ' kWh worked out from the power)' : '') + '</div>';
       if (r.resets.length) h += '<ul>' + r.resets.map(function (x) { return '<li>' + esc(x.from_at) + ' → ' + esc(x.to_at) + ': counter ' + x.last_e + ' → ' + x.new_e + ' kWh, about +' + x.est_kwh + ' kWh from the power</li>'; }).join('') + '</ul>';
@@ -349,7 +374,7 @@ PM.meterInfo({
     if (!confirm('Repair this data now? This cannot be undone.')) return;
     go.disabled = true;
     PM.post(url, body('apply')).then(function (r) {
-      PM.toast(r.ok ? 'Repaired: ' + r.points_removed + ' value(s) removed, ' + r.kwh_rows + ' kWh reading(s) fixed' : (r.message || r.error), r.ok ? 'success' : 'danger');
+      PM.toast(r.ok ? 'Repaired: ' + r.points_removed + ' reading(s) cleaned, ' + r.kwh_rows + ' kWh reading(s) fixed' : (r.message || r.error), r.ok ? 'success' : 'danger');
       if (r.ok) setTimeout(function () { location.reload(); }, 900);
     });
   });
