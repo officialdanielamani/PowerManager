@@ -356,6 +356,7 @@ bool read(Sample &out) {
     okMask |= 1u << i;
     out.vb[i] = f32(rt[i] + 0);
     hzv[i] = hz;
+    out.hzb[i] = hz;
     if (vBoard < 0 && b.volt) {
       vBoard = i;
       out.v = out.vb[i];

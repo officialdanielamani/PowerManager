@@ -123,6 +123,8 @@ struct AppState {
   char variant[6] = "?";
   float v = 0;                 // voltage (shared by all channels)
   uint8_t hz = 0;
+  float vb[8] = {0};           // voltage and frequency each rbAmp board measured (a channel shows its own board's values)
+  uint8_t hzb[8] = {0};
   bool readOk = false;         // the latest read was valid
   uint32_t readAtMs = 0;
   ChState ch[MC_MAX_CH];

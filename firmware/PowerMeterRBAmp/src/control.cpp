@@ -748,12 +748,15 @@ static void pushTelemetry() {
         if (g.boardLost && ((g.boardLost >> (hw::CHANNEL[i].board - 1)) & 1)) continue;  // its board has no voltage: a gap, not zeros
         JsonObject c = ch.add<JsonObject>();
         c["i"] = i;
-        if (g.hasVoltage) c["v"] = serialized(String(g.v, 1));
+        const uint8_t bd = hw::CHANNEL[i].board - 1;  // each channel reports the voltage / frequency of its own board
+        const float cv = (bd < 8 && g.vb[bd] > 0) ? g.vb[bd] : g.v;
+        const uint8_t chz = (bd < 8 && g.hzb[bd]) ? g.hzb[bd] : g.hz;
+        if (g.hasVoltage) c["v"] = serialized(String(cv, 1));
         c["a"] = serialized(String(g.ch[i].r.a, 3));
         if (g.hasVoltage) {
           c["w"] = serialized(String(g.ch[i].r.w, 1));
           c["pf"] = serialized(String(g.ch[i].r.pf, 2));
-          if (g.hz) c["hz"] = g.hz;
+          if (chz) c["hz"] = chz;
         }
         c["e"] = serialized(String(g.ch[i].e, 4));
       }
@@ -1017,6 +1020,10 @@ static void readSensor() {
   if (ok) {
     g.v = smp.v;
     g.hz = smp.hz;
+    for (uint8_t b = 0; b < 8; b++) {
+      g.vb[b] = ((smp.boards >> b) & 1) ? smp.vb[b] : 0;
+      g.hzb[b] = ((smp.boards >> b) & 1) ? smp.hzb[b] : 0;
+    }
     g.readAtMs = millis();
     g.sensorEverOk = true;
     for (uint8_t i = 0; i < g.nch; i++) {  // zero: the sensor offset is subtracted right after the read (§13.4)

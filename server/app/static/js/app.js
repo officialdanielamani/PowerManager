@@ -671,7 +671,18 @@ var PM = (function () {
       var keys = Object.keys(all).map(Number).sort(function (a, b) { return a - b; });
       var labels = keys.map(function (k) { return label(all[k], span, off); }), datasets;
       function series(l, f) { var m = {}; l.pts.forEach(function (p) { m[Math.round(p.t * 10) / 10] = p[f]; }); return keys.map(function (k) { return m[k] == null ? null : m[k]; }); }
-      if (s === 'v' || s === 'hz') lines = lines.slice(0, 1);   // one voltage / frequency for the whole meter
+      if (s === 'v' || s === 'hz') {
+        // Each rbAmp board measures its own voltage / frequency: channels of one board show the same values, so they share
+        // one line (named after its channels); a board with other values gets its own line.
+        var groups = [];
+        lines.filter(function (l) { return !l.total; }).forEach(function (l) {
+          var sig = series(l, s).join(',');
+          l.sig = sig;
+          var g = groups.filter(function (x) { return x.sig === sig; })[0];
+          if (g) g.names.push(l.name); else groups.push({sig: sig, names: [l.name], line: l});
+        });
+        lines = groups.map(function (g) { g.line.name = g.names.length > 1 ? g.names.join(' + ') : g.names[0]; return g.line; });
+      }
       var bars = s === 'kwh' && last.source !== 'raw';
       datasets = lines.map(function (l) {
         var f = s === 'kwh' ? (last.source === 'raw' ? 'kwh_cum' : 'kwh') : s;
@@ -687,11 +698,13 @@ var PM = (function () {
                   scales: {x: {ticks: {maxTicksLimit: 10, autoSkip: true}}, y: {beginAtZero: s !== 'v' && s !== 'hz'}},
                   plugins: {legend: {display: true, labels: {boxWidth: 12}}}}
       });
-      var html = '<div class="col-12"><div class="table-responsive"><table class="table table-sm mb-1"><thead><tr><th></th><th>Power W (min · avg · max)</th><th>Current A (min · avg · max)</th><th>Energy kWh</th></tr></thead><tbody>';
+      var vh = s === 'v' || s === 'hz', vn = s === 'v' ? 'Voltage V' : 'Frequency Hz', vd = s === 'v' ? 1 : 1;
+      var html = '<div class="col-12"><div class="table-responsive"><table class="table table-sm mb-1"><thead><tr><th></th>' + (vh ? '<th>' + vn + ' (min · avg · max)</th>' : '<th>Power W (min · avg · max)</th><th>Current A (min · avg · max)</th><th>Energy kWh</th>') + '</tr></thead><tbody>';
       lines.concat(s === 'v' ? [] : []).forEach(function (l) {
         var st = l.stats || {}, w = st.w || {}, a = st.a || {};
-        html += '<tr' + (l.total ? ' class="fw-semibold"' : '') + '><td><span class="badge" style="background:' + l.color + '">&nbsp;</span> ' + esc(l.name) + '</td><td>' + fmt(w.min, 1) + ' · ' + fmt(w.avg, 1) + ' · ' + fmt(w.max, 1) + '</td><td>' +
-          fmt(a.min, 3) + ' · ' + fmt(a.avg, 3) + ' · ' + fmt(a.max, 3) + '</td><td>' + fmt(st.kwh, 3) + '</td></tr>';
+        html += '<tr' + (l.total ? ' class="fw-semibold"' : '') + '><td><span class="badge" style="background:' + l.color + '">&nbsp;</span> ' + esc(l.name) + '</td>' + (vh ? '<td>' + fmt((st[s] || {}).min, vd) + ' · ' + fmt((st[s] || {}).avg, vd) + ' · ' + fmt((st[s] || {}).max, vd) + '</td>' :
+          '<td>' + fmt(w.min, 1) + ' · ' + fmt(w.avg, 1) + ' · ' + fmt(w.max, 1) + '</td><td>' +
+          fmt(a.min, 3) + ' · ' + fmt(a.avg, 3) + ' · ' + fmt(a.max, 3) + '</td><td>' + fmt(st.kwh, 3) + '</td>') + '</tr>';
       });
       html += '</tbody></table></div></div>';
       if (last.cost) html += '<div class="col-12 small">Energy of the selected channels: <b>' + fmt((last.stats || {}).kwh, 3) + '</b> kWh · <b>' + esc(last.cost) + '</b></div>';

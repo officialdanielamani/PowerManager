@@ -625,7 +625,7 @@
       <button class="btn btn-sm btn-outline-primary"><i class="bi bi-send me-1"></i>Send to meter</button>
       <div class="form-text">If the meter cannot reach the broker for 5 minutes it uses the server's WebSocket instead and tries the broker again every 30 minutes, so a wrong address can be corrected here.</div>
     </form>
-    {% else %}<div class="col-12 col-lg-7 small text-body-secondary"><div class="fw-semibold text-body mb-1">MQTT</div>This meter's firmware was built without MQTT (<code>NET_MQTT 0</code>): it uses the server's WebSocket.</div>{% endif %}
+    {% else %}<div class="col-12 col-lg-6 small text-body-secondary"><div class="fw-semibold text-body mb-1">MQTT</div>This meter's firmware was built without MQTT (<code>NET_MQTT 0</code>): it uses the server's WebSocket.</div>{% endif %}
   </div>
 </div></div>
 

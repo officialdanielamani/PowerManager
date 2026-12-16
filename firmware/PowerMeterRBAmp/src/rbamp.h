@@ -18,6 +18,7 @@ struct Sample {
   float w[MC_MAX_CH] = {0};
   float pf[MC_MAX_CH] = {0};
   uint8_t boards = 0;     // bit i = board i+1 gave a valid result in this window (a board without voltage / cut wire does not)
+  uint8_t hzb[8] = {0};   // the frequency each board measured
   float vb[8] = {0};      // the voltage each board measured (all boards share one supply: they should agree)
 };
 
