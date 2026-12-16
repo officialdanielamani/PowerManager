@@ -219,6 +219,7 @@
       {% if pick %}
       <div class="d-none mb-2 align-items-center flex-wrap gap-2" id="sesBar"><span class="small fw-semibold me-1"><span id="sesCount">0</span> selected</span>
         {% if can_csv %}<button class="btn btn-sm btn-outline-primary" id="sesSummary"><i class="bi bi-filetype-csv me-1"></i>Download selected summary</button>{% endif %}
+        {% if current_user.is_admin and d.is_mc and d.mc_mode == 'independent' %}<button class="btn btn-sm btn-outline-warning" id="sesMerge" title="Admin: merge each selected running session into the previous session of its channel"><i class="bi bi-union me-1"></i>Merge selected</button>{% endif %}
         {% if manage %}<button class="btn btn-sm btn-outline-danger" id="sesDelete"><i class="bi bi-trash me-1"></i>Delete selected</button>
         <span class="small text-body-secondary">Delete removes the session record only; power readings stay. A running session is not deleted.</span>{% endif %}</div>
       {% endif %}
@@ -227,7 +228,7 @@
         <thead><tr>{% if pick %}<th style="width:1%"><input class="form-check-input" type="checkbox" id="sesAll" title="Select all"></th>{% endif %}<th>#</th>{% if d.is_mc %}<th>Channel</th>{% endif %}<th>Started</th><th>Ended</th><th>Duration</th><th>kWh used</th>{% if price[1] is not none %}<th>Cost</th>{% endif %}<th>Limit</th><th>End reason</th><th></th></tr></thead>
         <tbody>
         {% for s in sessions %}
-          <tr class="pm-sesrow" data-ch="{{ s.ch if s.ch is not none else -1 }}" data-st="{{ s.started_at or 0 }}" data-en="{{ s.ended_at or 0 }}" data-dur="{{ ((s.ended_at or now) - s.started_at) if s.started_at else 0 }}" data-kwh="{{ s.kwh_used or 0 }}" data-rs="{{ s.end_reason or '' }}">{% if pick %}<td><input class="form-check-input pm-ses" type="checkbox" value="{{ s.id }}"></td>{% endif %}<td>{{ sid_shown(s.sid) }}</td>{% if d.is_mc %}<td>{{ d.channel_name(s.ch) if s.ch is not none else 'All' }}</td>{% endif %}<td>{{ s.started_at|dt }}</td><td>{{ s.ended_at|dt if s.ended_at else 'Active' }}</td>
+          <tr class="pm-sesrow" data-ch="{{ s.ch if s.ch is not none else -1 }}" data-st="{{ s.started_at or 0 }}" data-en="{{ s.ended_at or 0 }}" data-dur="{{ ((s.ended_at or now) - s.started_at) if s.started_at else 0 }}" data-kwh="{{ s.kwh_used or 0 }}" data-rs="{{ s.end_reason or '' }}">{% if pick %}<td><input class="form-check-input pm-ses" type="checkbox" value="{{ s.id }}"{% if s.id in merge_into %} data-merge="{{ d.channel_name(s.ch) }}: running #{{ sid_shown(s.sid) }} into #{{ merge_into[s.id] }}"{% endif %}></td>{% endif %}<td>{{ sid_shown(s.sid) }}</td>{% if d.is_mc %}<td>{{ d.channel_name(s.ch) if s.ch is not none else 'All' }}</td>{% endif %}<td>{{ s.started_at|dt }}</td><td>{{ s.ended_at|dt if s.ended_at else 'Active' }}</td>
             <td class="text-nowrap">{{ ((s.ended_at or now) - s.started_at)|duration if s.started_at else '–' }}</td>
             {% set kt = tare_kwh(s) %}
             {% set hide = allowed is not none and s.ch is none %}{# whole-meter kWh of a shared session: not for a per-channel viewer #}
@@ -347,6 +348,25 @@ document.addEventListener('click', function (e) {
     if (r.ok) setTimeout(function () { location.reload(); }, 1200); else b.disabled = false;
   });
 });
+(function () {
+  var mb = document.getElementById('sesMerge');
+  if (!mb) return;
+  mb.addEventListener('click', function () {
+    var boxes = Array.prototype.filter.call(document.querySelectorAll('.pm-ses:checked'), function (b) { return !b.closest('tr.d-none'); });
+    var ok = boxes.filter(function (b) { return b.getAttribute('data-merge'); });
+    if (!ok.length) { PM.toast('Select running sessions that have an earlier session on the same channel.', 'warning'); return; }
+    var skipped = boxes.length - ok.length;
+    var txt = 'Merge into the previous session of the same channel?\n\n' + ok.map(function (b) { return '• ' + b.getAttribute('data-merge'); }).join('\n') +
+      '\n\nEach continues as the earlier session number: it starts when that one started, adds its kWh and keeps its own limit and end time. Later numbers shift down. This cannot be undone.' +
+      (skipped ? '\n\n' + skipped + ' selected row(s) cannot be merged and are skipped.' : '');
+    if (!confirm(txt)) return;
+    mb.disabled = true;
+    PM.post({{ url_for('meters.sessions_merge', pk=d.id)|tojson }}, {ids: ok.map(function (b) { return +b.value; })}).then(function (r) {
+      PM.toast(r.message || (r.ok ? 'Merged' : 'Failed'), r.ok ? 'success' : 'danger');
+      if (r.ok) setTimeout(function () { location.hash = 'sessions'; location.reload(); }, 1500); else mb.disabled = false;
+    });
+  });
+})();
 PM.meterInfo({
   live: "{{ url_for('meters.live', pk=d.id) }}",
   history: "{{ url_for('meters.history_json', pk=d.id) }}",

@@ -425,3 +425,23 @@ def test_merge_running_session_into_previous(app, admin, mc):
         f = sessmerge.shown(d)
         assert f(4) == 3 and f(5) == 4 and f(2) == 2   # the freed number is used again
         assert SessionMerge.query.count() == 1
+
+
+def test_bulk_merge_admin_only(app, admin, mc):
+    with app.app_context():
+        d = db.session.get(Device, mc)
+        d.cfg = dict(d.cfg, mode="independent")
+        d.fw = "1.2.5"
+        conn, t = FakeConn(), now() - 5000
+        for seq, (sid, ch) in enumerate([(3, 0), (4, 1)], 1):
+            ingest.handle(conn, d, {"t": "evt", "seq": seq, "ts": t, "tv": 1, "e": "session_start", "sid": sid, "ch": ch, "max": 5})
+            ingest.handle(conn, d, {"t": "evt", "seq": seq + 10, "ts": t + 60, "tv": 1, "e": "session_end", "sid": sid, "ch": ch, "kwh": 1.0, "reason": "manual"})
+        ingest.handle(conn, d, {"t": "evt", "seq": 20, "ts": t + 100, "tv": 1, "e": "session_start", "sid": 5, "ch": 0, "max": 4})
+        ingest.handle(conn, d, {"t": "evt", "seq": 21, "ts": t + 100, "tv": 1, "e": "session_start", "sid": 6, "ch": 1, "max": 4})
+        db.session.commit()
+        ids = [s.id for s in Session.query.filter(Session.sid.in_([5, 6])).all()]
+    r = admin.post(f"/meters/{mc}/sessions/merge", json={"ids": ids})
+    assert r.status_code == 200 and "Merged 2" in r.get_json()["message"]
+    with app.app_context():
+        assert Session.query.count() == 2 and all(s.ended_at is None for s in Session.query.all())
+    assert admin.get(f"/meters/{mc}").status_code == 200

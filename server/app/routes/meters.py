@@ -571,6 +571,26 @@ def session_merge(pk, sid):
     return jsonify(ok=ok, message=msg), (200 if ok else 409)
 
 
+@bp.post("/<int:pk>/sessions/merge")
+@admin_required
+def sessions_merge(pk):
+    """Admin: merge several running sessions, each into the previous session of its channel."""
+    device = _device(pk)
+    body = request.get_json(silent=True) or {}
+    ids = [int(i) for i in body.get("ids", []) if str(i).isdigit()]
+    done, failed = [], []
+    for run in Session.query.filter(Session.device_fk == device.id, Session.id.in_(ids or [-1])).order_by(Session.sid).all():
+        label = f"{device.channel_name(run.ch) if run.ch is not None else 'All'}"
+        ok, msg = sessmerge.merge(device, run, current_user)
+        (done if ok else failed).append(label if ok else f"{label}: {msg}")
+    if not done and not failed:
+        return jsonify(ok=False, message="Nothing selected."), 409
+    msg = (f"Merged {len(done)} session(s): " + ", ".join(done) + ". ") if done else ""
+    if failed:
+        msg += "Not merged: " + " | ".join(failed)
+    return jsonify(ok=bool(done), message=msg.strip()), (200 if done else 409)
+
+
 @bp.post("/<int:pk>/sessions/delete")
 @staff_required
 def sessions_delete(pk):
