@@ -7,6 +7,8 @@ Server and firmware share the version number (1.2.4); the server needs firmware 
 Meters on 1.2.3 still work (`MIN_FW` stays 1.2.3). The release collects the fixes made after 1.2.3 (see the entries under 1.2.3 below for the details):
 AUX relay event "mirror another relay", device model vocabulary, container hardening and security fixes, kWh overflow protection (server scrub and repair, rbAmp plausibility checks) and rbAmp median-of-three reads. Flash the rbAmp meter to get the read protection.
 
+- **Crash report on the meter info page:** after a crash, the "Last reset" line also shows where each task was (uptime, lowest free heap, loop / net / web / control / led step), so the cause can be found without a serial cable.
+
 ## 1.2.3 (server and firmware)
 
 Firmware and server 1.2.3 (everything below was developed as 1.1.0 / 1.2.0 and is released as 1.2.3).

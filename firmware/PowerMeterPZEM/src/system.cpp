@@ -85,6 +85,8 @@ struct CrashInfo {
 RTC_NOINIT_ATTR static CrashInfo crash;
 bool safeMode = false;
 static esp_reset_reason_t reason = ESP_RST_UNKNOWN;
+static char crashTxt[200] = "";  // where the previous run crashed (shown on the meter info page)
+const char *crashText() { return crashTxt; }
 static const char *SLOT_NAMES[CR_COUNT] = {"boot step", "loop", "net", "web", "control", "led"};
 
 void crumb(uint8_t slot, const char *where) {
@@ -127,6 +129,9 @@ void bootCheck() {
     }
     Serial.println("[crash] (send these lines with the crash log)");
     crash.streak = crash.upS < 120 ? crash.streak + 1 : 1;
+    int n = snprintf(crashTxt, sizeof(crashTxt), "up %lu s, heap min %lu B", (unsigned long)crash.upS, (unsigned long)crash.minHeap);
+    for (int i = 0; i < CR_COUNT && n > 0 && n < (int)sizeof(crashTxt); i++)
+      if (crash.where[i][0]) n += snprintf(crashTxt + n, sizeof(crashTxt) - n, "; %s: %s", SLOT_NAMES[i], crash.where[i]);
   } else {
     crash.streak = valid ? crash.streak : 0;
     if (reason == ESP_RST_POWERON || reason == ESP_RST_EXT) crash.streak = 0;

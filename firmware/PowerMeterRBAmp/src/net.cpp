@@ -798,7 +798,8 @@ static void sendInfo() {
   doc["stack"] = sys::stackReport();
   doc["relay_sw"] = control::relaySwitches();
   doc["i2c_recov"] = i2cbus::recoveries();  // times a stuck I2C bus had to be freed since start
-  doc["reset"] = String(sys::resetReason()) + (sys::safeMode ? " - SAFE MODE (mesh + DS3231 off)" : "");
+  doc["reset"] = String(sys::resetReason()) + (sys::safeMode ? " - SAFE MODE (mesh + DS3231 off)" : "") +
+                 (sys::crashText()[0] ? String(" [") + sys::crashText() + "]" : String());
   if (battery::enabled()) {
     float v = battery::volts();
     doc["bat_v"] = serialized(String(v, 2));

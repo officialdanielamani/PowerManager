@@ -19,6 +19,7 @@ void bootCheck();          // first thing in setup(): reset reason + report of t
 void bootDone();           // end of setup()
 void tick();               // from loop(): uptime / heap for the crash report, clears the crash streak
 const char *resetReason(); // of this boot
+const char *crashText();   // where each task was when the previous run crashed ("" = no crash)
 // Safe mode: after 3 crashes in a row within 2 min of boot, the next boot skips the mesh and the
 // DS3231 so the meter keeps working (and reporting) while the cause is found.
 extern bool safeMode;
