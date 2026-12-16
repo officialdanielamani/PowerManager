@@ -78,6 +78,25 @@ def test_offline_incident_and_reconnect(app, device):
     assert incidents.find_open(device.id, "offline") is None
 
 
+def test_offline_grace_hides_short_drops(app, device):
+    from app.services import settings
+    settings.set_many({f"offline_grace_s.{device.id}": "60"})
+    conn = FakeConn()
+    ingest.on_connect(device, conn)
+    ingest.on_disconnect(device, "connection_lost")
+    assert incidents.find_open(device.id, "offline") is None   # not yet
+    ingest.on_connect(device, conn)                              # back after a moment
+    ingest.flush_pending_offline()
+    assert Incident.query.filter_by(type="offline").count() == 0
+    # a long drop: the Offline event starts when the meter was lost
+    ingest.on_disconnect(device, "connection_lost")
+    lost = ingest._pending_off[device.id][0]
+    ingest._pending_off[device.id] = (lost - 120, "connection_lost")
+    ingest.flush_pending_offline()
+    inc = incidents.find_open(device.id, "offline")
+    assert inc is not None and inc.started_at == lost - 120
+
+
 def test_hello_pushes_outdated_config(app, device):
     conn = FakeConn()
     device.cfg_ver_wanted = 3

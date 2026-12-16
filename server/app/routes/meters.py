@@ -348,7 +348,7 @@ def configure(pk):
                            aux_relays={a.get("i"): _relay_label(device, a.get("relay")) for a in (device.last_state or {}).get("aux") or []
                                        if isinstance(a, dict) and a.get("relay")},
                            n_temp=auxcfg.temp_count(device), aux_sched_max=auxcfg.SCHED_MAX, fw_old=devconfig.fw_outdated(device),
-                           mqtt_meter=mqtt_bridge.meter_config(),
+                           mqtt_meter=mqtt_bridge.meter_config(), offline_grace_s=settings.get_int(f"offline_grace_s.{device.id}", 0),
                            aux_sources=auxcfg.sources(device), aux_relay_list=auxcfg.relays(device), aux_ev_max=auxcfg.EV_MAX, aux_flags=auxcfg.FLAGS, aux_modes=auxcfg.MODES, aux_days=auxcfg.DAYS,
                            aux_cfg=auxcfg.fit(cfg.get("aux"), devconfig.aux_count(device)),
                            n_channels=devconfig.channel_count(device),
@@ -366,6 +366,15 @@ def connection(pk):
     device = _device(pk)
     f = request.form
     back = redirect(url_for("meters.configure", pk=pk) + "#connection")
+    if f.get("what") == "offline_grace":  # server-side only: nothing is sent to the meter
+        try:
+            n = max(0, min(3600, int(f.get("offline_grace_s") or 0)))
+        except ValueError:
+            flash("Enter a number of seconds.", "danger")
+            return back
+        settings.set_many({f"offline_grace_s.{device.id}": n})
+        flash(f"Offline event starts after {n} s without the meter." if n else "Every drop of the connection is an Offline event.", "success")
+        return back
     if not (device.caps or {}).get("mqtt") and f.get("what") == "mqtt":
         flash("This meter's firmware was built without MQTT (NET_MQTT 0).", "warning")
         return back
@@ -747,13 +756,13 @@ def info(pk):
     q = Session.query.filter_by(device_fk=device.id)
     if allowed is not None:  # a viewer limited to some channels: their sessions, and the shared ones
         q = q.filter((Session.ch.is_(None)) | (Session.ch.in_(allowed)))
-    sessions = q.order_by(Session.started_at.desc()).limit(50).all()
+    sessions = q.order_by(Session.started_at.desc()).limit(500).all()
     owner = db.session.get(User, device.owner_fk) if device.owner_fk else None
     return render_template("meters/info.html", d=device, m=meter_summary(device), manage=access.can_manage(current_user, device),
                            manager_name=owner.username if owner else None,
                            pagination=pagination, incident_types=incidents.TYPES, sel_types=types,
                            f_from=request.args.get("from", ""), f_to=request.args.get("to", ""),
-                           detail_text=incident_detail_text, sessions=sessions, now=now(),
+                           detail_text=incident_detail_text, sessions=sessions, now=now(), tz_offset_s=_tz_offset_s(),
                            cfg=device.cfg or {}, allowed=allowed,
                            channels=[c for c in device.channels if allowed is None or c.idx in allowed],
                            price=settings.price(device) if access.can_price(current_user) else (None, None),

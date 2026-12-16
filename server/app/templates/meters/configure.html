@@ -593,6 +593,14 @@
       {% if w2 %}<button class="btn btn-sm btn-outline-danger" name="remove" value="1" formnovalidate>Remove</button>{% endif %}
       <div class="form-text">Used only while the main Wi-Fi is not reachable; the meter goes back to the main one when it returns. It is saved without a test, so check the name and password. Type the password again when you change the name.</div>
     </form>
+    <form class="col-12 col-lg-5" method="post" action="{{ url_for('meters.connection', pk=d.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="what" value="offline_grace">
+      <div class="fw-semibold mb-1">Offline event</div>
+      <label class="form-label small mb-1">Only set the Offline event if the server cannot reach the meter, or the meter cannot reach the server, for</label>
+      <div class="input-group input-group-sm mb-2" style="max-width:14rem"><input class="form-control" type="number" min="0" max="3600" name="offline_grace_s" value="{{ offline_grace_s }}"><span class="input-group-text">seconds</span></div>
+      <button class="btn btn-sm btn-outline-primary"><i class="bi bi-save me-1"></i>Save</button>
+      <div class="form-text">Short drops (a few seconds) then make no Offline event, notification or log entry. 0 = every drop. Saved on the server only.</div>
+    </form>
     {% if (d.caps or {}).get('mqtt') %}
     <form class="col-12 col-lg-7" method="post" action="{{ url_for('meters.connection', pk=d.id) }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="what" value="mqtt">

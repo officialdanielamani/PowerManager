@@ -113,6 +113,7 @@ def start(app):
 
     sch = BackgroundScheduler(timezone="UTC", daemon=True)
     sch.add_job(wrap(check_tz_offset), "interval", minutes=30, id="tz_offset")
+    sch.add_job(wrap(ingest.flush_pending_offline), "interval", seconds=5, id="offline_grace")
     sch.add_job(wrap(check_disconnected), "interval", seconds=60, id="disconnected")
     sch.add_job(wrap(notify_limits.run), "interval", seconds=30, id="notify_limits")
     sch.add_job(wrap(fwschedule.run), "interval", seconds=30, id="fw_schedule")

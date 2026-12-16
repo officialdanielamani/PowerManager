@@ -28,8 +28,8 @@
   <div class="ms-auto d-flex flex-wrap gap-2">
     {% if manage and not d.removed_at and not d.disabled_at and d.is_mc %}
     {% set ind = d.mc_mode == 'independent' %}
-    <button class="btn btn-sm btn-outline-primary" data-action="renew" data-confirm="{{ 'Start a new session on every channel now?' if ind else 'Start a new session now?' }}"><i class="bi bi-arrow-repeat me-1"></i>{{ 'Renew all' if ind else 'Renew Now' }}</button>
-    <button class="btn btn-sm btn-outline-danger" data-action="end" data-confirm="{{ 'End the session of every channel now? The relays stay off until renewed.' if ind else 'End the session now? The relays stay off until renewed.' }}"><i class="bi bi-stop-circle me-1"></i>{{ 'End all' if ind else 'End session' }}</button>
+    <button class="btn btn-sm btn-outline-primary" data-action="renew" data-confirm="{{ 'Start a new session on every channel now?' if ind else 'Start a new session now?' }}"><i class="bi bi-arrow-repeat me-1"></i><span class="pm-lbl">{{ 'Renew all' if ind else 'Renew Now' }}</span></button>
+    <button class="btn btn-sm btn-outline-danger" data-action="end" data-confirm="{{ 'End the session of every channel now? The relays stay off until renewed.' if ind else 'End the session now? The relays stay off until renewed.' }}"><i class="bi bi-stop-circle me-1"></i><span class="pm-lbl">{{ 'End all' if ind else 'End session' }}</span></button>
     {% elif manage and not d.removed_at and not d.disabled_at %}
     <button class="btn btn-sm btn-success" data-action="relay_on" id="btnRelayOn"><i class="bi bi-toggle-on me-1"></i>Relay ON</button>
     <button class="btn btn-sm btn-outline-secondary" data-action="relay_off"><i class="bi bi-toggle-off me-1"></i>Relay OFF</button>
@@ -42,7 +42,7 @@
 
 {% set active = 'info' %}{% include "meters/_tabs.html" %}
 {% if d.is_mc %}
-<div class="card mb-3"><div class="card-header fw-semibold d-flex align-items-center gap-2">Channels
+<div class="card mb-3"><div class="card-header fw-semibold d-flex flex-wrap align-items-center gap-2">Channels
   <span class="badge text-bg-light border fw-normal">{{ 'Independent: one session per channel' if d.mc_mode == 'independent' else 'Shared: one session for all channels' }}</span>
   {% if (d.cfg or {}).get('drdy') %}<span class="badge text-bg-info fw-normal" title="Limits checked on every 100 ms measurement window">DRDY</span>{% endif %}
   <span class="ms-auto small text-body-secondary fw-normal">{{ (d.caps or {}).get('variant', '') }} {{ d.sensor_name }}</span>
@@ -91,7 +91,7 @@
     </div></div>
   </div>
   <div class="col-12 col-lg-7">
-    <div class="card h-100"><div class="card-header fw-semibold d-flex align-items-center gap-2">Latest data <span class="ms-auto small text-body-secondary fw-normal" data-field="reading_at">{{ m.reading_at }}</span>
+    <div class="card h-100"><div class="card-header fw-semibold d-flex flex-wrap align-items-center gap-2">Latest data <span class="ms-auto small text-body-secondary fw-normal" data-field="reading_at">{{ m.reading_at }}</span>
       {% if m.tare %}<div class="btn-group btn-group-sm" role="group" id="tareToggle" title="Tare: {{ '%g'|format(m.tare.a) }} A / {{ '%g'|format(m.tare.w) }} W">
         <button type="button" class="btn btn-outline-secondary" data-view="raw">Raw</button><button type="button" class="btn btn-outline-secondary" data-view="tared">Tared</button></div>{% endif %}
       {% if not d.removed_at %}<button class="btn btn-sm btn-outline-primary btn-get-data" id="btnGetData" title="Ask the meter for a reading now. While this page is open a fresh reading is also requested automatically every minute; every reading is kept in Historical data."><i class="bi bi-arrow-clockwise me-1"></i>Get Data Now</button>{% endif %}</div>
@@ -206,6 +206,16 @@
       <div class="small text-body-tertiary mt-2">Times in {{ tz_label() }}. "~" = estimated time (meter clock was not set).</div>
     </div>
     <div class="tab-pane fade" id="tabSessions">
+      <div class="d-flex flex-wrap gap-2 align-items-center mb-3" id="sesFilter">
+        {% if d.is_mc %}<select class="form-select form-select-sm w-auto" id="sfCh"><option value="">All channels</option>{% for ch in channels %}<option value="{{ ch.idx }}">{{ ch.label }}</option>{% endfor %}<option value="-1">Whole meter</option></select>{% endif %}
+        <select class="form-select form-select-sm w-auto" id="sfState"><option value="">Active + ended</option><option value="active">Active</option><option value="ended">Ended</option></select>
+        <select class="form-select form-select-sm w-auto" id="sfReason"><option value="">Any end reason</option></select>
+        <span class="d-flex align-items-center gap-1 small">started <input type="datetime-local" class="form-control form-control-sm w-auto" id="sfFrom"> – <input type="datetime-local" class="form-control form-control-sm w-auto" id="sfTo"></span>
+        <span class="d-flex align-items-center gap-1 small">duration (min) <input type="number" min="0" class="form-control form-control-sm" style="width:80px" id="sfDmin" placeholder="min"> – <input type="number" min="0" class="form-control form-control-sm" style="width:80px" id="sfDmax" placeholder="max"></span>
+        <span class="d-flex align-items-center gap-1 small">kWh <input type="number" min="0" step="any" class="form-control form-control-sm" style="width:80px" id="sfKmin" placeholder="min"> – <input type="number" min="0" step="any" class="form-control form-control-sm" style="width:80px" id="sfKmax" placeholder="max"></span>
+        <button type="button" class="btn btn-sm btn-outline-secondary" id="sfClear">Clear</button>
+        <span class="small text-body-secondary ms-auto" id="sfCount"></span>
+      </div>
       {% if pick %}
       <div class="d-none mb-2 align-items-center flex-wrap gap-2" id="sesBar"><span class="small fw-semibold me-1"><span id="sesCount">0</span> selected</span>
         {% if can_csv %}<button class="btn btn-sm btn-outline-primary" id="sesSummary"><i class="bi bi-filetype-csv me-1"></i>Download selected summary</button>{% endif %}
@@ -217,7 +227,7 @@
         <thead><tr>{% if pick %}<th style="width:1%"><input class="form-check-input" type="checkbox" id="sesAll" title="Select all"></th>{% endif %}<th>#</th>{% if d.is_mc %}<th>Channel</th>{% endif %}<th>Started</th><th>Ended</th><th>Duration</th><th>kWh used</th>{% if price[1] is not none %}<th>Cost</th>{% endif %}<th>Limit</th><th>End reason</th><th></th></tr></thead>
         <tbody>
         {% for s in sessions %}
-          <tr>{% if pick %}<td><input class="form-check-input pm-ses" type="checkbox" value="{{ s.id }}"></td>{% endif %}<td>{{ s.sid }}</td>{% if d.is_mc %}<td>{{ d.channel_name(s.ch) if s.ch is not none else 'All' }}</td>{% endif %}<td>{{ s.started_at|dt }}</td><td>{{ s.ended_at|dt if s.ended_at else 'Active' }}</td>
+          <tr class="pm-sesrow" data-ch="{{ s.ch if s.ch is not none else -1 }}" data-st="{{ s.started_at or 0 }}" data-en="{{ s.ended_at or 0 }}" data-dur="{{ ((s.ended_at or now) - s.started_at) if s.started_at else 0 }}" data-kwh="{{ s.kwh_used or 0 }}" data-rs="{{ s.end_reason or '' }}">{% if pick %}<td><input class="form-check-input pm-ses" type="checkbox" value="{{ s.id }}"></td>{% endif %}<td>{{ s.sid }}</td>{% if d.is_mc %}<td>{{ d.channel_name(s.ch) if s.ch is not none else 'All' }}</td>{% endif %}<td>{{ s.started_at|dt }}</td><td>{{ s.ended_at|dt if s.ended_at else 'Active' }}</td>
             <td class="text-nowrap">{{ ((s.ended_at or now) - s.started_at)|duration if s.started_at else '–' }}</td>
             {% set kt = tare_kwh(s) %}
             {% set hide = allowed is not none and s.ch is none %}{# whole-meter kWh of a shared session: not for a per-channel viewer #}
@@ -299,6 +309,33 @@
 {% block scripts %}
 <script src="{{ url_for('static', filename='vendor/chartjs/chart.umd.js') }}"></script>
 <script>
+(function () {   // Sessions filter (in the browser: the list is already loaded)
+  var bar = document.getElementById('sesFilter');
+  if (!bar) return;
+  var rows = Array.prototype.slice.call(document.querySelectorAll('.pm-sesrow')), $ = function (id) { return document.getElementById(id); };
+  var labels = {quota: 'kWh limit', expired: 'Time limit', manual: 'Renew Now', voltage: 'Voltage out of range', tamper: 'Tamper', sensor: 'Sensor error', temp: 'Temperature too high', next: 'Next session started', disabled: 'Disabled', stopped: 'End', mode: 'Mode changed'};
+  var seen = {};
+  rows.forEach(function (r) { var k = r.dataset.rs; if (k && !seen[k]) { seen[k] = 1; var o = document.createElement('option'); o.value = k; o.textContent = labels[k] || k; $('sfReason').appendChild(o); } });
+  var tz = {{ (tz_offset_s if tz_offset_s is defined else 0)|tojson }};
+  function epoch(v) { return v ? Date.parse(v + ':00Z') / 1000 - tz : null; }   // the inputs are in the server's time zone
+  function apply() {
+    var ch = $('sfCh') ? $('sfCh').value : '', st = $('sfState').value, rs = $('sfReason').value, f = epoch($('sfFrom').value), t = epoch($('sfTo').value);
+    var dmin = $('sfDmin').value === '' ? null : +$('sfDmin').value * 60, dmax = $('sfDmax').value === '' ? null : +$('sfDmax').value * 60;
+    var kmin = $('sfKmin').value === '' ? null : +$('sfKmin').value, kmax = $('sfKmax').value === '' ? null : +$('sfKmax').value, n = 0;
+    rows.forEach(function (r) {
+      var d = r.dataset, ok = (ch === '' || d.ch === ch) && (st === '' || (st === 'active') === (+d.en === 0)) && (rs === '' || d.rs === rs) &&
+        (f === null || +d.st >= f) && (t === null || +d.st <= t) && (dmin === null || +d.dur >= dmin) && (dmax === null || +d.dur <= dmax) &&
+        (kmin === null || +d.kwh >= kmin) && (kmax === null || +d.kwh <= kmax);
+      r.classList.toggle('d-none', !ok);
+      var cb = r.querySelector('.pm-ses'); if (cb && !ok) cb.checked = false;
+      if (ok) n++;
+    });
+    $('sfCount').textContent = n + ' of ' + rows.length;
+  }
+  bar.addEventListener('input', apply); bar.addEventListener('change', apply);
+  $('sfClear').addEventListener('click', function () { bar.querySelectorAll('input,select').forEach(function (e) { e.value = ''; }); apply(); });
+  apply();
+})();
 PM.meterInfo({
   live: "{{ url_for('meters.live', pk=d.id) }}",
   history: "{{ url_for('meters.history_json', pk=d.id) }}",

@@ -109,6 +109,30 @@ var PM = (function () {
           ' kWh"><div class="progress-bar ' + (pct >= 100 ? 'bg-warning' : '') + '" style="width:' + pct + '%"></div></div>' : '');
     }).join('');
   }
+
+  // ---- relay toggles (channel relays and AUX relays): the switch shows what the meter last confirmed. A click sends the
+  // command and the switch waits (spinner) for the meter's state; if the meter does not confirm within TOGGLE_WAIT_MS it
+  // goes back to the last confirmed position.
+  var TOGGLE_WAIT_MS = 12000, pend = {}, chSel = {};
+  function toggleHtml(key, on, attrs, disabled, title) {
+    var p = pend[key];
+    return '<div class="form-check form-switch m-0 d-inline-flex align-items-center gap-2"' + (title ? ' title="' + esc(title) + '"' : '') + '>' +
+      '<input class="form-check-input pm-toggle" type="checkbox" role="switch" id="tg_' + key + '" data-tg="' + key + '" ' + attrs +
+      ((p ? p.want : on) ? ' checked' : '') + (disabled || p ? ' disabled' : '') + '>' +
+      '<label class="form-check-label small fw-semibold" for="tg_' + key + '">' + (on ? 'ON' : 'OFF') +
+      (p ? ' <span class="spinner-border spinner-border-sm" style="width:.8rem;height:.8rem"></span>' : '') + '</label></div>';
+  }
+  function resolvePending(m) {   // the meter's state arrived: confirmed, or too late
+    var timedOut = [];
+    Object.keys(pend).forEach(function (key) {
+      var p = pend[key], now = key.charAt(0) === 'c'
+        ? ((m.channels || [])[+key.slice(2)] || {}).relay_on
+        : ((m.aux || [])[+key.slice(3)] || {}).on;
+      if (now === p.want) delete pend[key];
+      else if (Date.now() > p.until) { delete pend[key]; timedOut.push(key); }
+    });
+    return timedOut;
+  }
   function renderAux(m, admin) {  // meter Info page: AUX relays (both firmwares)
     var box = document.getElementById('auxBox');
     if (!box) return;
@@ -122,10 +146,11 @@ var PM = (function () {
         '<span class="fw-semibold">' + esc(a.name) + '</span><span class="small text-body-secondary text-nowrap">' + esc(a.relay_label || 'relay ' + a.relay) + '</span>' + modeBadge +
         '<span class="ms-auto">' + chBadge({relay_on: a.on}) + '</span></div>' +
         (a.desc && a.desc !== 'Manual' ? '<div class="small text-body-secondary mt-1">' + esc(a.desc) + '</div>' : '') +
-        (canSwitch ? '<div class="d-flex gap-1 mt-2"><button class="btn btn-sm btn-success" data-mc-action="aux_on" data-i="' + a.i + '">ON</button>' +
-                     '<button class="btn btn-sm btn-outline-secondary" data-mc-action="aux_off" data-i="' + a.i + '">OFF</button>' +
-                     (a.mode && a.mode !== 'manual' ? '<button class="btn btn-sm btn-outline-warning" data-mc-action="aux_auto" data-i="' + a.i + '"' +
-                       (a.override ? '' : ' disabled') + ' title="Back to the schedule / event now">Auto</button>' : '') + '</div>'
+        (canSwitch ? '<div class="d-flex flex-wrap align-items-center gap-2 mt-2">' + toggleHtml('aux' + a.i, !!a.on, 'data-i="' + a.i + '"', false, 'Switch this relay by hand') +
+                     (a.mode && a.mode !== 'manual'
+                       ? (a.override   // overridden: Auto (outline) returns to the schedule / event; in auto mode it is the solid, current state
+                           ? '<button class="btn btn-sm btn-outline-warning" data-mc-action="aux_auto" data-i="' + a.i + '" title="Back to the schedule / event now">Auto</button>'
+                           : '<button class="btn btn-sm btn-warning" style="pointer-events:none" tabindex="-1" title="Running on its schedule / event">Auto</button>') : '') + '</div>'
                    : (admin ? '<div class="small text-body-secondary mt-2">Automatic (override not enabled)</div>' : '')) +
         '</div></div>';
     }).join('') + '</div>';
@@ -154,7 +179,8 @@ var PM = (function () {
           '<div class="small text-body-secondary mt-1">This channel is disabled: no session, relay off.</div></div></div>';
       }
       return '<div class="col-12 col-md-6 col-xl-4"><div class="border rounded p-2 h-100">' +
-        '<div class="d-flex align-items-center gap-2"><span class="fw-semibold text-truncate">' + esc(c.name) + '</span>' + revBadge(c) + '<span class="ms-auto">' + chBadge(c) + '</span></div>' +
+        '<div class="d-flex align-items-center gap-2">' + (admin && ind ? '<input class="form-check-input pm-chsel mt-0" type="checkbox" data-ch="' + c.i + '" title="Select for Renew / End selected"' + (chSel[c.i] ? ' checked' : '') + '>' : '') +
+        '<span class="fw-semibold text-truncate">' + esc(c.name) + '</span>' + revBadge(c) + '<span class="ms-auto">' + chBadge(c) + '</span></div>' +
         (c.reversed ? '<div class="small text-danger mt-1"><i class="bi bi-exclamation-triangle me-1"></i>Negative power: the current clamp may be fitted the wrong way round. Turn it over (the arrow / K→L should point to the load); its kWh is not counted until then.</div>' : '') +
         '<div class="d-flex flex-wrap gap-3 small mt-1"><span><span class="fs-5 fw-semibold">' + (c.w == null ? '–' : c.w) + '</span> W</span><span>' + fmt(c.a, 3) + ' A</span><span>PF ' + fmt(c.pf, 2) + '</span>' +
         '<span class="text-body-secondary">' + fmt(c.e, 3) + ' kWh total</span>' + (c.amp_max ? '<span class="text-body-secondary">max ' + c.amp_max + ' A</span>' : '') + '</div>' +
@@ -162,9 +188,7 @@ var PM = (function () {
         (c.relay_sched ? '<div class="small text-body-secondary mt-1"><i class="bi bi-clock me-1"></i>' + esc(c.relay_sched) + ' (session and limits decide)</div>' : '') +
         (c.next_at ? '<div class="small text-body-secondary mt-1"><i class="bi bi-calendar-event me-1"></i>New session settings on ' + esc(c.next_at_local) + '</div>' : '') +
         (admin ? '<div class="d-flex flex-wrap gap-1 mt-2">' +
-          (blocked ? '<button class="btn btn-sm btn-success" disabled title="Blocked until the session is renewed / trip is reset"><i class="bi bi-toggle-on me-1"></i>ON</button>'
-                   : btn('relay_on', 'btn-success', 'bi-toggle-on', 'ON')) +
-          btn('relay_off', 'btn-outline-secondary', 'bi-toggle-off', 'OFF') +
+          toggleHtml('ch' + c.i, !!c.relay_on, 'data-ch="' + c.i + '"', blocked && !c.relay_on, blocked && !c.relay_on ? 'Blocked until the session is renewed / trip is reset' : 'Switch the relay') +
           (c.tripped ? btn('reset_trip', 'btn-outline-danger', 'bi-shield-check', 'Reset Trip') : '') +
           (ind ? btn('renew', 'btn-outline-primary', 'bi-arrow-repeat', 'Renew Now', 'Start a new session on ' + c.name + '?') +
                  btn('end', 'btn-outline-danger', 'bi-stop-circle', 'End session', 'End the session of ' + c.name + ' now? Its relay stays off until renewed.') : '') +
@@ -363,7 +387,69 @@ var PM = (function () {
         }, 1200);
       }).finally(function () { b.disabled = false; });
     }
-    function onLive(m) {
+    function refreshLive() { return fetch(opt.live, {credentials: 'same-origin'}).then(function (x) { return x.json(); }).then(onLive).catch(function () {}); }
+    var pollTimer = null;
+    function pollPending() {   // while a switch waits for the meter: look every 1.5 s
+      if (pollTimer || !Object.keys(pend).length) return;
+      pollTimer = setInterval(function () {
+        if (!Object.keys(pend).length) { clearInterval(pollTimer); pollTimer = null; return; }
+        refreshLive();
+      }, 1500);
+    }
+    function onToggle(e) {   // a relay switch was flipped
+      var t = e.target.closest('.pm-toggle');
+      if (!t) return;
+      var key = t.dataset.tg, want = t.checked, ch = key.charAt(0) === 'c';
+      var body = ch ? {action: want ? 'relay_on' : 'relay_off', ch: +t.dataset.ch} : {action: want ? 'aux_on' : 'aux_off', i: +t.dataset.i};
+      pend[key] = {want: want, until: Date.now() + TOGGLE_WAIT_MS};
+      onLive(lastLive, true);   // show the waiting switch
+      post(opt.action, body).then(function (r) {
+        if (!r.ok) { delete pend[key]; toast(r.message || r.error, 'danger'); onLive(lastLive, true); return; }
+        if (r.queued) toast(r.message || 'The meter is offline: the command is queued', 'info');
+        pollPending();
+        setTimeout(refreshLive, 700);
+      }).catch(function () { delete pend[key]; onLive(lastLive, true); });
+    }
+    // ---- channel selection: Renew / End selected
+    function selectedChannels() { return Object.keys(chSel).filter(function (k) { return chSel[k]; }).map(Number).sort(function (a, b) { return a - b; }); }
+    function headLabels() {
+      var n = selectedChannels().length;
+      document.querySelectorAll('#meterHead [data-action="renew"],#meterHead [data-action="end"]').forEach(function (b) {
+        var l = b.querySelector('.pm-lbl');
+        if (!l) return;
+        if (!l.dataset.all) l.dataset.all = l.textContent;
+        l.textContent = n ? (b.dataset.action === 'renew' ? 'Renew selected' : 'End selected') + ' (' + n + ')' : l.dataset.all;
+      });
+    }
+    function onSelect(e) {
+      var t = e.target.closest('.pm-chsel');
+      if (!t) return;
+      chSel[t.dataset.ch] = t.checked;
+      headLabels();
+    }
+    if (head) head.addEventListener('click', function (e) {   // capture: Renew / End selected replace the all-channels action
+      var b = e.target.closest('[data-action="renew"],[data-action="end"]');
+      var sel = selectedChannels();
+      if (!b || !sel.length) return;
+      e.stopPropagation(); e.preventDefault();
+      var act = b.dataset.action, names = sel.map(function (i) { return 'CH' + (i + 1); }).join(', ');
+      if (!confirm((act === 'renew' ? 'Start a new session on ' : 'End the session of ') + names + (act === 'renew' ? '?' : ' now? Their relays stay off until renewed.'))) return;
+      b.disabled = true;
+      sel.reduce(function (p, i) { return p.then(function () { return post(opt.action, {action: act, ch: i}).then(function (r) { if (!r.ok) toast('CH' + (i + 1) + ': ' + (r.message || r.error), 'danger'); }); }); }, Promise.resolve())
+        .then(function () { toast((act === 'renew' ? 'Renewed: ' : 'Ended: ') + names, 'success'); setTimeout(refreshLive, 1200); })
+        .finally(function () { b.disabled = false; });
+    }, true);
+    if (opt.action) [mcBox, document.getElementById('auxBox')].forEach(function (box) {
+      if (!box) return;
+      box.addEventListener('change', onToggle);
+      box.addEventListener('change', onSelect);
+    });
+    function onLive(m, local) {
+      if (!local) {
+        resolvePending(m).forEach(function (key) {
+          toast('No confirmation from the meter for ' + (key.charAt(0) === 'c' ? 'CH' + (+key.slice(2) + 1) : 'AUX' + (+key.slice(3) + 1)) + ': showing its last known state', 'warning');
+        });
+      }
       updateMeterCard(document.body, m);
       renderLatest(m);
       renderMc(m, !!opt.action);
@@ -419,7 +505,7 @@ var PM = (function () {
     });
     applyTareView();
     var origOnLive = onLive;
-    onLive = function (m) { lastLive = m; if (m.server_time) clockOffset = m.server_time - Date.now() / 1000; origOnLive(view(m, tared)); tick(); };
+    onLive = function (m, local) { lastLive = m; if (m.server_time) clockOffset = m.server_time - Date.now() / 1000; origOnLive(view(m, tared), local); tick(); };
     setInterval(tick, 1000);
 
     onLive(opt.initial);
@@ -471,7 +557,7 @@ var PM = (function () {
     function selectDelete(prefix, url, what, tab, summaryUrl) {  // row checkboxes: Delete selected / Download selected summary
       var bar = document.getElementById(prefix + 'Bar');
       if (!bar || (!url && !summaryUrl)) return;
-      var boxes = function () { return Array.prototype.slice.call(document.querySelectorAll('.pm-' + prefix)); };
+      var boxes = function () { return Array.prototype.slice.call(document.querySelectorAll('.pm-' + prefix)).filter(function (c) { return !c.closest('tr.d-none'); }); };  // filtered-out rows do not count
       var picked = function () { return boxes().filter(function (c) { return c.checked; }).map(function (c) { return +c.value; }); };
       var refresh = function () {
         var n = picked().length;

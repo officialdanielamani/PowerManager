@@ -113,15 +113,50 @@ def _bump_seq(device, seq):
 
 # ---------------------------------------------------------------- connect / disconnect
 
+_pending_off = {}   # device id -> (start, reason): lost, but not yet longer than the grace time
+
+
+def grace_s(device):
+    """Meter Configuration -> Connection: an Offline event starts only after the meter was gone this long (0 = at once)."""
+    return max(0, settings.get_int(f"offline_grace_s.{device.id}", 0))
+
+
+def _open_offline(device, start, reason, t):
+    ev = server_event(device, "disconnected", {"reason": reason}, ts=start)
+    incidents.open_incident(device.id, "offline", start, event=ev, detail={"cause": reason})
+    merge_power_into_offline(device)
+
+
+def flush_pending_offline():
+    """Scheduler: meters that are still gone after the grace time get their Offline event (it starts when they were lost)."""
+    if not _pending_off:
+        return
+    t = now()
+    for pk, (start, reason) in list(_pending_off.items()):
+        device = db.session.get(Device, pk)
+        g = grace_s(device) if device is not None else 0
+        if device is None or device.online:
+            _pending_off.pop(pk, None)
+        elif t - start >= g:
+            _pending_off.pop(pk, None)
+            if not (device.removed_at or device.disabled_at) and incidents.find_open(device.id, "offline") is None:
+                _open_offline(device, start, reason, t)
+    db.session.commit()
+
+
 def on_connect(device, conn):
     t = now()
     if device.disabled_at:  # read-only meter: no incidents
         device.online, device.last_seen_at = True, t
         db.session.commit()
         return
+    was_short = _pending_off.pop(device.id, None) is not None  # back within the grace time: no Offline event at all
     was_offline = incidents.find_open(device.id, "offline") is not None
     device.online = True
     device.last_seen_at = t
+    if was_short:
+        db.session.commit()
+        return
     ev = server_event(device, "reconnected" if was_offline else "connected", ts=t)
     inc = incidents.close_incident(device.id, "offline", t, event=ev)
     if inc is not None:
@@ -136,11 +171,13 @@ def on_disconnect(device, reason="connection_lost"):
     if device.removed_at or device.disabled_at:
         db.session.commit()
         return
-    ev = server_event(device, "disconnected", {"reason": reason}, ts=t)
     # A timeout means the device went silent after its last message; a closed socket is "now".
     start = (device.last_seen_at or t) if reason == "ping_timeout" else t
-    incidents.open_incident(device.id, "offline", start, event=ev, detail={"cause": reason})
-    merge_power_into_offline(device)
+    if grace_s(device) > 0 and incidents.find_open(device.id, "offline") is None:
+        _pending_off.setdefault(device.id, (start, reason))
+        db.session.commit()
+        return
+    _open_offline(device, start, reason, t)
     db.session.commit()
 
 
@@ -822,6 +859,16 @@ def process_event(device, ev):
             kwh = d.get("kwh")
             notify.notify(device, "session_end", f"{_chp(device, ev)}Session ended ({label})" + (f": {kwh} kWh" if kwh is not None else ""), ch=ev.ch)
     elif e == "server_back":
+        g = grace_s(device)
+        since = d.get("since")
+        if g > 0 and isinstance(since, (int, float)) and 0 <= ev.ts - since < g:
+            # The meter could not reach the server only briefly: drop both its events (no spam)
+            lost = (Event.query.filter_by(device_fk=device.id, type="server_lost")
+                    .filter(Event.ts >= since - 5).order_by(Event.id.desc()).first())
+            if lost is not None:
+                db.session.delete(lost)
+            db.session.delete(ev)
+            return
         last_off = (Incident.query
                     .filter_by(device_fk=device.id, type="offline")
                     .order_by(Incident.id.desc()).first())
