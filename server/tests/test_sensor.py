@@ -86,3 +86,21 @@ def test_hello_state_opens_and_closes_sensor_incident(app, device):
     ingest.handle(conn, device, {"t": "hello", "up": 200, "boot": 1, "cfg_ver": 0,
                                  "state": {"relay": [{"i": 0, "on": True, "block": None}]}})
     assert Incident.query.filter_by(type="sensor", ended_at=None).count() == 0
+
+
+def test_board_without_voltage_incident_and_notification(app, device):
+    """rbAmp boards share one supply: one board without voltage = incident + notification (on by default), cleared when back."""
+    u = User(username="adm2", role="admin")
+    u.set_password("Str0ng!Passw0rd")
+    db.session.add(u)
+    db.session.commit()
+    conn = FakeConn()
+    t = now() - 100
+    ingest.handle(conn, device, {"t": "evt", "seq": 1, "ts": t, "tv": 1, "e": "board_fault", "lost": 2, "vb": [231.0, 0.0]})
+    assert Incident.query.filter_by(type="board", ended_at=None).count() == 1
+    n = Notification.query.filter_by(type="board_fault").one()
+    assert "B2" in n.message and "no voltage" in n.message
+    ingest.handle(conn, device, {"t": "evt", "seq": 2, "ts": t + 40, "tv": 1, "e": "board_fault", "lost": 0, "vb": [231.0, 230.0]})
+    inc = Incident.query.filter_by(type="board").one()
+    assert inc.duration_s == 40 and inc.detail["boards"] == "B2"
+    assert Notification.query.filter_by(type="board_fault").count() == 2

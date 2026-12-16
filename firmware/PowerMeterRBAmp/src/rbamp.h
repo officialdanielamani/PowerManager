@@ -17,6 +17,8 @@ struct Sample {
   float a[MC_MAX_CH] = {0};
   float w[MC_MAX_CH] = {0};
   float pf[MC_MAX_CH] = {0};
+  uint8_t boards = 0;     // bit i = board i+1 gave a valid result in this window (a board without voltage / cut wire does not)
+  float vb[8] = {0};      // the voltage each board measured (all boards share one supply: they should agree)
 };
 
 // Finds the boards that did not answer yet, checks the CHANNELS table against their variants and
@@ -38,7 +40,7 @@ uint8_t lastError();
 // average power of every channel over it. `valid` = false for a primer / restarted / stale period
 // (discard it). avgW[] is >= 0 (BASIC counts consumption only).
 bool periodStart();
-bool periodFinish(float avgW[MC_MAX_CH], bool &valid);
+bool periodFinish(float avgW[MC_MAX_CH], bool &valid);  // a board without a valid period gives 0 W for its channels only
 
 bool isRbamp(uint8_t addr);                        // an rbAmp answers at this address
 bool describe(uint8_t addr, JsonObject o);  // identity + one live reading of a module (scan result); false = not an rbAmp

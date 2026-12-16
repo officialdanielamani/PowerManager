@@ -9,6 +9,7 @@ TYPES = {
     "tamper": "Tamper",
     "voltage": "Voltage out of range",
     "sensor": "Sensor error",
+    "board": "Board without voltage",
     "temp": "Temperature too high",
     "ups": "On UPS power",
 }

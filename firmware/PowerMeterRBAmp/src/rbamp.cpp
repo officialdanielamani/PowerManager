@@ -321,8 +321,10 @@ bool read(Sample &out) {
   }
   static uint8_t rt[HWP_MAX_BOARDS][56];  // 0x86..0xBD of each board in one burst = one coherent window
   static bool everValid = false;          // a valid result was seen since the start: "no result" now means "no AC", not a fault
+  static uint32_t warmSince = 0;          // first read since the start: a board has some time to give its first result
+  if (!warmSince) warmSince = millis();
   int8_t vBoard = -1;
-  bool noResult = false;
+  uint8_t okMask = 0, hzv[HWP_MAX_BOARDS] = {0};
   for (uint8_t i = 0; i < hw::BOARDS; i++) {
     Board &b = boards[i];
     uint8_t st = 0, valid = 0, hz = 0;
@@ -338,27 +340,30 @@ bool read(Sample &out) {
       med3::blockWords(rt[i], rt2, rt3, sizeof(rt[i]));
       i2cbus::readRegs(b.addr, REG_STATUS, &st, 1);
       i2cbus::readRegs(b.addr, REG_RT_STATUS, &valid, 1);
-      if (vBoard < 0 && b.volt) i2cbus::readRegs(b.addr, REG_AC_FREQ, &hz, 1);
+      if (vBoard < 0) i2cbus::readRegs(b.addr, REG_AC_FREQ, &hz, 1);
     }
     if (st & 0x02) {  // the module reports an error of its own
       err = SENS_BAD;
       return false;
     }
-    if (!(valid & 0x01)) {  // it answers but has no result
-      if (!everValid) {     // just started: not valid yet
+    if (!(valid & 0x01)) {  // it answers but has no result: no voltage on THIS board (wire loose / cut) or no AC at all
+      if (!everValid && millis() - warmSince < 3000) {  // just started: not valid yet
         err = SENS_BAD;
         return false;
       }
-      noResult = true;      // detected, talking, nothing to measure = no voltage (a sensor error is "cannot talk to it")
       continue;
     }
+    okMask |= 1u << i;
+    out.vb[i] = f32(rt[i] + 0);
+    hzv[i] = hz;
     if (vBoard < 0 && b.volt) {
       vBoard = i;
-      out.v = f32(rt[i] + 0);
+      out.v = out.vb[i];
       out.hz = hz;
     }
   }
-  if (noResult) {  // module detected but no reading: zeros (control sees U ~ 0 = no voltage, no sensor error)
+  out.boards = okMask;
+  if (!okMask) {  // every module is detected and talking but none has a reading: zeros (control sees U ~ 0 = no AC, not a sensor error)
     out.v = 0;
     out.hz = 0;
     for (uint8_t c = 0; c < hw::NCH; c++) out.a[c] = out.w[c] = out.pf[c] = 0;
@@ -367,13 +372,19 @@ bool read(Sample &out) {
     return true;
   }
   everValid = true;
-  if (vBoard < 0) {
-    out.v = 0;
-    out.hz = 0;
+  if (vBoard < 0) {  // the voltage board has no result: the other boards share the supply, take theirs
+    int8_t f = 0;
+    while (!((okMask >> f) & 1)) f++;
+    out.v = out.vb[f];
+    out.hz = hzv[f];
   }
   for (uint8_t c = 0; c < hw::NCH; c++) {
     const hw::ChannelMap &m = hw::CHANNEL[c];
     uint8_t bi = m.board - 1, in = m.input - 1;
+    if (!((okMask >> bi) & 1)) {  // that board sees no voltage: no value (not a made-up one) for its channels
+      out.a[c] = out.w[c] = out.pf[c] = 0;
+      continue;
+    }
     if (in < 3) {
       out.a[c] = f32(rt[bi] + 8 + in * 4);    // 0x8E + 4 x input
       out.w[c] = f32(rt[bi] + 32 + in * 4);   // 0xA6 + 4 x input
@@ -403,7 +414,7 @@ bool periodStart() {
 bool periodFinish(float avgW[MC_MAX_CH], bool &valid) {
   valid = false;
   if (!ready) return false;
-  bool allValid = true;
+  uint8_t okMask = 0;   // boards with a valid period: a board without voltage does not stop the others
   for (uint8_t i = 0; i < hw::BOARDS; i++) {
     Board &b = boards[i];
     uint8_t pv = 0, up[4] = {0};
@@ -417,11 +428,15 @@ bool periodFinish(float avgW[MC_MAX_CH], bool &valid) {
     b.lastUptime = uptime;
     bool wasPrimed = b.primed;
     b.primed = true;
-    if (!(pv & 0x01) || restarted || !wasPrimed) allValid = false;  // primer / stale: discard
+    if ((pv & 0x01) && !restarted && wasPrimed) okMask |= 1u << i;  // primer / stale: discard (this board only)
   }
-  if (!allValid) return true;
+  if (!okMask) return true;
   for (uint8_t c = 0; c < hw::NCH; c++) {
     const hw::ChannelMap &m = hw::CHANNEL[c];
+    if (!((okMask >> (m.board - 1)) & 1)) {
+      avgW[c] = 0;
+      continue;
+    }
     uint8_t addr = boards[m.board - 1].addr, in = m.input - 1;
     float p = 0;
     bool ok = in == 0 ? readFloat3(addr, REG_AVG_P0, p) : in == 1 ? readFloat3(addr, REG_AVG_P1, p)

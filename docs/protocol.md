@@ -191,6 +191,7 @@ Items are sent oldest first, at most **50 items per message**. After sending, th
 | `temp_high` / `temp_ok` | A temperature sensor went above `temp.max`: `i` (sensor, 0 = T1), `c` (°C), `max`, `action`; `temp_ok` = every sensor back 5 °C below the limit (`i`, `c`), or the limit was switched off (`disabled`) |
 | `voltage_out` / `voltage_ok` | Voltage left / returned to the operating range: `v`, `min`, `max`, `dir` (`low`/`high`), `action` |
 | `ac_lost` / `ac_restored` | V < 50 V or PZEM not responding for 3 reads / back to normal |
+| `board_fault` | rbAmp with several boards (they share one supply): `lost` = bit mask of the boards (bit 0 = board 1) that have no voltage result or measure < 80 % of the voltage of the others, for 5 s; `vb` = voltage of each board; `lost` 0 = all boards have voltage again. The meter sends no values for the channels of a lost board. State: `board_lost` (mask, only while not 0) |
 | `trip_reset` | Over-current latch cleared (`src`: server/local, `by`: username) |
 | `offline_relay_off` | Relay switched off because the server was unreachable longer than the limit |
 | `server_lost` / `server_back` | Device's own view of when it lost / regained the server (`ts` from the device clock). Lets the server see the real offline time even when the server itself was down. |

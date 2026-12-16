@@ -537,7 +537,7 @@ HANDLERS = {
 
 def _apply_state(device, state):
     keys = ("relay", "tripped", "tamper", "ups", "ac", "sess", "volt_out", "sensor_err", "mode", "sessions", "no_sensor", "aux",
-            "temp_high", "bat")
+            "temp_high", "bat", "board_lost")
     clean = {k: state[k] for k in keys if k in state}
     for key in ("sess", "sessions"):   # kWh values that are not credible are shown as 0 (see _kwh)
         blocks = clean.get(key)
@@ -548,7 +548,7 @@ def _apply_state(device, state):
                         blk[k] = 0.0
     merged = dict(device.last_state or {})
     if "relay" in state:  # a full state: flags that are only sent while true are cleared when missing
-        for k in ("volt_out", "sensor_err", "no_sensor", "aux", "temp_high"):
+        for k in ("volt_out", "sensor_err", "no_sensor", "aux", "temp_high", "board_lost"):
             merged.pop(k, None)
         if "mode" in state:  # multi-channel: shared sends "sess", independent "sessions"
             merged.pop("sess", None)
@@ -634,6 +634,7 @@ def _reconcile_incidents(device, state):
         checks.append(("trip", bool(state["tripped"])))
     if "relay" in state:  # full state message: sensor_err is only sent while there is one
         checks.append(("sensor", bool(state.get("sensor_err"))))
+        checks.append(("board", bool(state.get("board_lost"))))
     for check in checks:
         itype, active, ch = check[0], check[1], (check[2] if len(check) > 2 else None)
         open_inc = incidents.find_open(device.id, itype, ch)
@@ -731,6 +732,23 @@ def process_event(device, ev):
         incidents.close_incident(device.id, "temp", ev.ts, event=ev, estimated=est, detail={"c_back": d.get("c")})
     elif e == "voltage_ok":
         incidents.close_incident(device.id, "voltage", ev.ts, event=ev, estimated=est, detail={"v_back": d.get("v")})
+    elif e == "board_fault":  # rbAmp boards share one supply: a board without voltage (wire loose / cut)
+        try:
+            mask = int(d.get("lost") or 0) & 0xFF
+        except (TypeError, ValueError):
+            mask = 0
+        names = ", ".join(f"B{i + 1}" for i in range(8) if mask >> i & 1)
+        if mask:
+            inc = incidents.open_incident(device.id, "board", ev.ts, event=ev, estimated=est, detail={"boards": names})
+            if inc is None:  # already open: the set of boards changed
+                cur = incidents.find_open(device.id, "board")
+                if cur is not None:
+                    cur.detail = {**(cur.detail or {}), "boards": names}
+            notify.notify(device, "board_fault",
+                          f"Board {names} has no voltage (loose or cut voltage wire): no readings for its channels")
+        else:
+            incidents.close_incident(device.id, "board", ev.ts, event=ev, estimated=est)
+            notify.notify(device, "board_fault", "All boards have voltage again")
     elif e == "ac_lost":
         incidents.open_incident(device.id, "power", ev.ts, event=ev, estimated=est)
         merge_power_into_offline(device)

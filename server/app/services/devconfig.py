@@ -26,6 +26,7 @@ NOTIFY_GROUPS = [
         ("temp_high", "Temperature above", {"needs": "temp", "param": ("°C", -40, 125, 50)}),
         ("sensor_error", "Sensor error", {}),
         ("no_voltage", "No voltage", {}),
+        ("board_fault", "Board without voltage (loose / cut voltage wire)", {"mc": True}),
     ]),
     ("Device Status", [
         ("meter_status", "Change of device status", {}),
@@ -39,7 +40,7 @@ NOTIFY_GROUPS = [
 NOTIFY_TYPES = [(t, label) for _g, items in NOTIFY_GROUPS for t, label, _o in items]
 NOTIFY_OPTS = {t: o for _g, items in NOTIFY_GROUPS for t, _l, o in items}
 # Types that are on for every account until the account switches them off.
-NOTIFY_DEFAULT_ON = {"meter_status", "channel_status", "temp_high", "ups", "reboot_pending", "fw_schedule"}
+NOTIFY_DEFAULT_ON = {"board_fault", "meter_status", "channel_status", "temp_high", "ups", "reboot_pending", "fw_schedule"}
 NOTIFY_LABELS = dict(NOTIFY_TYPES)
 DISCONNECTED_DEFAULT_MIN = 5
 MIN_FW = (1, 2, 3)  # oldest meter firmware this server works with (both sketches)

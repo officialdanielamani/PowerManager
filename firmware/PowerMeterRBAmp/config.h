@@ -45,6 +45,8 @@
 // ---- power sensor boards: rbAmp BASIC
 // One I2C address per rbAmp module (board 1 = first). New modules: README, "Giving a module its own address".
 #define RBAMP_BOARDS { 0x50 }
+#define BOARD_FAULT_MS 5000        // a board without voltage (others have it) this long = wire loose / cut; same to clear
+#define BOARD_VOLT_MIN_RATIO 0.8f  // a board measuring less than this share of the voltage of the first valid board = fault
 #define SUPPLY_LOST_VOLTAGE 50.0f          // below this = AC lost
 
 // Clamp models (written to the module at start-up); CT-series modules with factory-paired clamps: SCT_KEEP

@@ -134,6 +134,7 @@ struct AppState {
   bool ac = true;
   bool sensorEverOk = false;
   bool voltOut = false;        // voltage outside the operating range (debounced)
+  uint8_t boardLost = 0;       // bit i = board i+1 sees no voltage / a different voltage than the others (wire loose or cut), debounced
   bool tempHigh = false;       // a temperature sensor is above cfg.temp_max (until TEMP_HYST below)
   uint8_t sensorErr = SENS_OK; // set after cfg.sensor_to_s without a valid reading
   uint8_t lastReadErr = SENS_OK;

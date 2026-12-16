@@ -573,6 +573,7 @@ void stateJson(JsonObject o) {
   if (g.disabled) o["disabled"] = true;
   if (battery::enabled() && !isnan(batPct_)) o["bat"] = (int)batPct_;
   if (g.voltOut) o["volt_out"] = true;
+  if (g.boardLost) o["board_lost"] = g.boardLost;
   if (g.tempHigh) o["temp_high"] = true;
   if (g.sensorErr) o["sensor_err"] = SENS_NAME[g.sensorErr % 3];
   if (!g.nch) o["no_sensor"] = true;
@@ -688,6 +689,7 @@ static void pushTelemetry() {
     if (!g.readOk) doc["se"] = SENS_NAME[(g.lastReadErr ? g.lastReadErr : (uint8_t)SENS_NO_REPLY) % 3];
     if (g.readOk && g.ac) {
       for (uint8_t i = 0; i < g.nch; i++) {
+        if (g.boardLost && ((g.boardLost >> (hw::CHANNEL[i].board - 1)) & 1)) continue;  // its board has no voltage: a gap, not zeros
         JsonObject c = ch.add<JsonObject>();
         c["i"] = i;
         if (g.hasVoltage) c["v"] = serialized(String(g.v, 1));
@@ -903,6 +905,41 @@ static void checkVoltage(bool ok, float v) {
   }
 }
 
+// Boards share one supply (the voltage input is wired from board to board). A board that has no result while the
+// others measure, or that measures far less voltage than the others, has a loose / cut voltage wire: its channels
+// get no values (no made-up zeros in the history), and the server is told (event "board_fault", state "board_lost").
+static void boardWatch(const rbamp::Sample &s) {  // caller holds the StateLock
+  static uint32_t since[8] = {0};
+  uint32_t now = millis();
+  uint8_t lost = g.boardLost;
+  for (uint8_t i = 0; i < hw::BOARDS && i < 8; i++) {
+    bool faulty = g.ac && s.v >= SUPPLY_LOST_VOLTAGE && (!((s.boards >> i) & 1) || s.vb[i] < s.v * BOARD_VOLT_MIN_RATIO);
+    bool isLost = (lost >> i) & 1;
+    if (faulty == isLost) {
+      since[i] = 0;
+      continue;
+    }
+    if (!since[i]) since[i] = now;
+    if (now - since[i] >= BOARD_FAULT_MS) {
+      lost ^= (uint8_t)(1u << i);
+      since[i] = 0;
+    }
+  }
+  if (lost == g.boardLost) return;
+  g.boardLost = lost;
+  struct Ctx {
+    uint8_t mask;
+    const rbamp::Sample *s;
+  } ctx = {lost, &s};
+  emitEvent("board_fault", [](JsonObject o, void *p) {
+    Ctx *x = (Ctx *)p;
+    o["lost"] = x->mask;  // bit i = board i+1; 0 = all boards have voltage again
+    JsonArray v = o["vb"].to<JsonArray>();
+    for (uint8_t i = 0; i < hw::BOARDS && i < 8; i++) v.add(serialized(String(((x->s->boards >> i) & 1) ? x->s->vb[i] : 0.0f, 1)));
+  }, &ctx);
+  bump();
+}
+
 // One read of the module: every 100 ms window with DRDY, every second without. Over-current is
 // checked on every read, so with DRDY a trip happens within ~200 ms.
 static void readSensor() {
@@ -943,6 +980,7 @@ static void readSensor() {
   }
   checkVoltage(ok, smp.v);
   if (!ok) return;
+  boardWatch(smp);
   if (g.cfg.drdy && !g.cfg.summary) addFrame(smp);  // DRDY data mode: every window is recorded
   if (g.ac) {  // session summary (min / max / average)
     float aT = 0, wT = 0;
