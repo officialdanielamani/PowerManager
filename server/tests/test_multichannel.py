@@ -359,7 +359,22 @@ def test_corrupted_kwh_counter_is_restored_from_the_server(app, admin, mc):
     assert "0" in d.last_state["ebad"] and Command.query.filter_by(device_fk=mc, c="add_energy").count() == 0
     tel(3, 0.02)                        # the meter started again at 0: give it back what it lost
     cmd = Command.query.filter_by(device_fk=mc, c="add_energy").one()
-    assert cmd.params == {"ch": 0, "e": 41.5, "used": 2.2}
-    assert "0" not in (d.last_state.get("ebad") or {})
+    rid = cmd.params.pop("rid")
+    assert rid and cmd.params == {"ch": 0, "e": 41.5, "used": 2.2}
+    assert "0" not in (d.last_state.get("ebad") or {}) and d.last_state["erest"]["0"]["cmd"] == cmd.id   # kept until confirmed
     tel(4, 41.6)                        # normal again: no second command
     assert Command.query.filter_by(device_fk=mc, c="add_energy").count() == 1
+    # sent, but the link dropped before the answer: sent again after a minute (same rid: the meter adds it once)
+    cmd.sent_at = now() - 120
+    db.session.commit()
+    conn.sent.clear()
+    tel(5, 41.7)
+    again = [m for m in conn.sent if m.get("c") == "add_energy"]
+    assert len(again) == 1 and again[0]["rid"] == rid and again[0]["ref"] == cmd.id
+    # confirmed: forgotten
+    from app.services import commands
+    commands.ack(d, cmd.id, True)
+    db.session.commit()
+    conn.sent.clear()
+    tel(6, 41.8)
+    assert not [m for m in conn.sent if m.get("t") == "cmd"] and "0" not in (d.last_state.get("erest") or {})

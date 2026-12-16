@@ -55,6 +55,8 @@ void saveFlags(uint16_t wantMask, uint16_t trippedMask);
 // Per-channel kWh counters (the rbAmp BASIC module does not keep energy).
 void loadEnergy(double e[MC_MAX_CH]);
 void saveEnergy(const double e[MC_MAX_CH]);
+uint32_t energyRid(uint8_t ch);            // id of the last "add_energy" the server asked for (so a resent command is not added twice)
+void saveEnergyRid(uint8_t ch, uint32_t rid);
 uint8_t loadChannels();          // channel count of the module seen last time (0 = never)
 void saveChannels(uint8_t n);
 bool loadDisabled();

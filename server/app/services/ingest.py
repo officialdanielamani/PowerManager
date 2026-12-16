@@ -293,7 +293,7 @@ def h_tel(conn, device, msg):
             for ch, ts0 in {(row["ch"], row["ts"] - row["ts"] % 3600) for row in rows}:  # once per channel-hour
                 _mark_dirty(device.id, ch, ts0)
         if raw_e:
-            energyguard.observe(device, raw_e)  # a corrupted counter: restore it from the last good one
+            energyguard.observe(device, raw_e, conn)  # a corrupted counter: restore it from the last good one
         temps = _store_temps(device, item, ts)
         if temps is not None and (latest_t is None or ts >= latest_t[1]):
             latest_t = (temps[0], ts, temps[1])

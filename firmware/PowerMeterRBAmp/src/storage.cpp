@@ -218,6 +218,8 @@ void loadEnergy(double e[MC_MAX_CH]) {
   if (pm.getBytesLength("energy") == sizeof(double) * MC_MAX_CH) pm.getBytes("energy", e, sizeof(double) * MC_MAX_CH);
 }
 void saveEnergy(const double e[MC_MAX_CH]) { pm.putBytes("energy", e, sizeof(double) * MC_MAX_CH); }
+uint32_t energyRid(uint8_t ch) { return pm.getUInt((String("er") + ch).c_str(), 0); }
+void saveEnergyRid(uint8_t ch, uint32_t rid) { pm.putUInt((String("er") + ch).c_str(), rid); }
 uint8_t loadChannels() { return pm.getUChar("nch", 0); }
 void saveChannels(uint8_t n) {
   if (pm.getUChar("nch", 0) != n) pm.putUChar("nch", n);

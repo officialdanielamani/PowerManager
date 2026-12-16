@@ -448,9 +448,10 @@ void bumpState() { bump(); }
 // The server restores what a corrupted counter lost (command "add_energy"): the channel counter gets addE kWh more and the
 // session of that channel its usage back (usedKwh < 0 = leave the session alone). Adding, not setting: the meter has counted
 // on since the reset, that stays.
-bool addEnergy(uint8_t ch, double addE, double usedKwh, const char *&err) {
+bool addEnergy(uint8_t ch, double addE, double usedKwh, uint32_t rid, const char *&err) {
   StateLock l;
   err = nullptr;
+  if (rid && rid == store::energyRid(ch)) return true;  // the same command again (its answer was lost): already done
   if (ch >= g.nch) err = "bad_ch";
   else if (!(addE >= 0 && addE < 1.0e7) || !(usedKwh < 1.0e7) || usedKwh > addE) err = "bad_value";
   if (err) return false;
@@ -463,6 +464,7 @@ bool addEnergy(uint8_t ch, double addE, double usedKwh, const char *&err) {
     store::saveSession(slotOf(ch), ss);
   }
   saveEnergy();
+  if (rid) store::saveEnergyRid(ch, rid);
   bump();
   return true;
 }

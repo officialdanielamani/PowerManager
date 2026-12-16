@@ -8,6 +8,8 @@ Only for meters that count energy themselves (rbAmp); the meter keeps what it ha
 """
 import logging
 
+from ..extensions import db
+from ..models import Command, now
 from . import commands
 
 log = logging.getLogger(__name__)
@@ -31,15 +33,16 @@ def _session_used(state, ch, independent):
     return None
 
 
-def observe(device, raw_e):
+def observe(device, raw_e, conn=None):
     """raw_e: {channel: counter as the meter sent it (not range checked)} of one telemetry item."""
     if not device.is_mc or device.type_info.get("sensor") != "RB-AMP":
         return
     st = dict(device.last_state or {})
     good = {k: dict(v) for k, v in (st.get("egood") or {}).items()}
     bad = {k: dict(v) for k, v in (st.get("ebad") or {}).items()}
+    rest = {k: dict(v) for k, v in (st.get("erest") or {}).items()}
     independent = device.mc_mode == "independent"
-    changed = False
+    changed = _follow_up(device, rest, conn)
     for ch, e in raw_e.items():
         key = str(ch)
         if e is None:
@@ -52,10 +55,12 @@ def observe(device, raw_e):
                 changed = True
                 if e < lost["e"] - 0.001:  # the meter started again below the last good counter: give it back
                     used = lost.get("used")
-                    params = {"ch": int(ch), "e": round(lost["e"], 4)}
+                    params = {"ch": int(ch), "e": round(lost["e"], 4), "rid": now() % 4_000_000_000 or 1}
                     if used is not None and independent:
                         params["used"] = round(min(used, lost["e"]), 4)
                     cmd, err = commands.issue(device, "add_energy", params, None)
+                    if cmd is not None:
+                        rest[key] = {"cmd": cmd.id, "tries": 1}   # kept until the meter confirms it
                     log.warning("%s: CH%d counter was corrupted (last good %.3f kWh), restoring it: %s",
                                 device.device_id, int(ch) + 1, lost["e"], err or "queued")
             gd = good.get(key)
@@ -69,5 +74,31 @@ def observe(device, raw_e):
             changed = True
             log.warning("%s: CH%d sent a corrupted kWh counter (%r); last good %.3f kWh", device.device_id, int(ch) + 1, e, good[key]["e"])
     if changed:
-        st["egood"], st["ebad"] = good, bad
+        st["egood"], st["ebad"], st["erest"] = good, bad, rest
         device.last_state = st
+
+
+RESEND_AFTER_S, MAX_TRIES = 60, 10
+
+
+def _follow_up(device, rest, conn):
+    """A restore command stays on the list until the meter confirms it; a command that was sent but not answered
+    (the link dropped) is sent again. The meter remembers the id (rid) of the last one it applied, so a repeat is not added twice."""
+    changed = False
+    for key in list(rest):
+        cmd = db.session.get(Command, rest[key]["cmd"])
+        if cmd is None or cmd.cancelled or cmd.acked_at is not None:
+            if cmd is not None and cmd.acked_at is not None and not cmd.ok:
+                log.warning("%s: CH%s kWh restore refused by the meter: %s", device.device_id, int(key) + 1, cmd.err)
+            del rest[key]
+            changed = True
+        elif conn is not None and cmd.sent_at is not None and now() - cmd.sent_at > RESEND_AFTER_S:
+            if rest[key]["tries"] >= MAX_TRIES:
+                log.warning("%s: CH%s kWh restore not confirmed after %d tries: giving up", device.device_id, int(key) + 1, MAX_TRIES)
+                del rest[key]
+            else:
+                conn.send(commands._message(cmd))
+                cmd.sent_at = now()
+                rest[key]["tries"] += 1
+            changed = True
+    return changed
