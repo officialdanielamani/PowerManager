@@ -73,6 +73,7 @@ def create_app(overrides=None):
         if not app.config["TESTING"]:
             from .services import ingest
             ingest.mark_all_offline_on_startup()
+            ingest.repair_bad_numbers()
 
     @app.before_request
     def require_setup():

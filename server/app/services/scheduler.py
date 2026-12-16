@@ -5,7 +5,7 @@ from apscheduler.schedulers.background import BackgroundScheduler
 
 from ..extensions import db
 from ..models import Device, Incident, now
-from . import devconfig, fwschedule, notify, notify_limits, rollup
+from . import devconfig, fwschedule, ingest, notify, notify_limits, rollup
 
 log = logging.getLogger(__name__)
 _scheduler = None
@@ -119,6 +119,7 @@ def start(app):
     sch.add_job(wrap(run_rollups), "interval", minutes=5, id="rollups")
     sch.add_job(wrap(rollup.retention), "cron", hour=3, minute=17, id="retention")
     sch.add_job(wrap(cleanup), "cron", hour=3, minute=41, id="cleanup")
+    sch.add_job(wrap(ingest.repair_bad_numbers), "interval", minutes=10, id="repair_numbers")   # impossible kWh values already stored
     sch.start()
     _scheduler = sch
     return sch

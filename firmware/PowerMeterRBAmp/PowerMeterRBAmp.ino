@@ -109,6 +109,19 @@ static void loadState() {
   store::loadFlags(want, trip);
   double e[MC_MAX_CH];
   store::loadEnergy(e);
+  // A counter that holds garbage (NaN, negative, above 10 GWh: a glitching read once added 1e30 kWh) starts again at 0, and a
+  // session that started before then continues from the counter it now sees.
+  double sum = 0;
+  for (uint8_t i = 0; i < MC_MAX_CH; i++) {
+    if (!(e[i] >= 0 && e[i] < 1.0e7)) e[i] = 0;
+    sum += e[i];
+  }
+  for (uint8_t i = 0; i < MC_MAX_CH; i++) {
+    double base = g.cfg.mode == MODE_INDEPENDENT ? e[i] : sum;
+    SessionState &s = g.sess[i];
+    if (!(s.e0 >= 0 && s.e0 <= base + 1e-6)) s.e0 = base;
+    if (!(s.tareKwh >= 0 && s.tareKwh < 1.0e7)) s.tareKwh = 0;
+  }
   for (uint8_t i = 0; i < MC_MAX_CH; i++) {
     g.ch[i].wantOn = want & (1u << i);
     g.ch[i].tripped = trip & (1u << i);

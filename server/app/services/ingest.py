@@ -1,5 +1,7 @@
 """Handle messages from a connected meter (docs/protocol.md §2)."""
+import copy
 import logging
+import math
 
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
@@ -32,6 +34,37 @@ def _f(value):
         return None if value is None else float(value)
     except (TypeError, ValueError):
         return None
+
+
+MAX_KWH = 10_000_000   # a kWh value above this (or negative, NaN, infinite) is garbage from a glitching sensor read
+
+
+def _kwh(value):
+    """A kWh number from the meter, or None when it is not credible (a corrupt counter must not reach sessions or the pages)."""
+    f = _f(value)
+    return f if f is not None and math.isfinite(f) and 0 <= f <= MAX_KWH else None
+
+
+def repair_bad_numbers():
+    """Sessions that already hold a garbage kWh value (1e30 ...) are set to 0. Safe to run at every start."""
+    n = Session.query.filter((Session.kwh_used > MAX_KWH) | (Session.kwh_used < 0)).update({"kwh_used": 0.0}, synchronize_session=False)
+    for d in Device.query.all():   # the last state shown on the pages (Info page, dashboard)
+        st = copy.deepcopy(d.last_state or {})   # edit a copy: an in-place change of a JSON column is not noticed
+        blocks = [st.get("sess")] + list(st.get("sessions") or [])
+        fixed = False
+        for blk in blocks:
+            if isinstance(blk, dict):
+                for k in ("kwh", "kwh_t"):
+                    if k in blk and _kwh(blk[k]) is None:
+                        blk[k] = 0.0
+                        fixed = True
+        if fixed:
+            d.last_state = st
+            n += 1
+    if n:
+        db.session.commit()
+        log.warning("repaired %d sessions / states with an impossible kWh value", n)
+    return n
 
 
 def resolve_ts(conn, item):
@@ -388,14 +421,14 @@ def _session_progress(device, items):
         st = dict(device.last_state or {})
         known = {s.get("ch"): dict(s) for s in st.get("sessions") or [] if isinstance(s, dict)}
         for p in latest_ss:
-            if not isinstance(p, dict) or not isinstance(p.get("sid"), int) or _f(p.get("kwh")) is None:
+            if not isinstance(p, dict) or not isinstance(p.get("sid"), int) or _kwh(p.get("kwh")) is None:
                 continue
             cur = known.get(p.get("ch"))
             if cur is None or cur.get("sid") != p["sid"]:
                 continue  # a session we have no state for yet: the next state message brings it
-            cur["kwh"] = _f(p["kwh"])
+            cur["kwh"] = _kwh(p["kwh"])
             if p.get("kwh_t") is not None:  # the meter's own tared value (its limit), docs/protocol.md §13.5
-                cur["kwh_t"] = _f(p["kwh_t"])
+                cur["kwh_t"] = _kwh(p["kwh_t"])
             s = Session.query.filter_by(device_fk=device.id, gen=device.pair_gen, sid=p["sid"]).first()
             if s is not None and s.ended_at is None:
                 s.kwh_used = cur["kwh"]
@@ -408,14 +441,14 @@ def _session_progress(device, items):
             latest = item["s"]
     if latest is None:
         return
-    kwh = _f(latest.get("kwh"))
+    kwh = _kwh(latest.get("kwh"))
     st = dict(device.last_state or {})
     sess = dict(st.get("sess") or {})
     if kwh is None or sess.get("sid") not in (None, latest["sid"]):
         return  # older session than the one we know: ignore
     sess["sid"], sess["kwh"] = latest["sid"], kwh
     if latest.get("kwh_t") is not None:
-        sess["kwh_t"] = _f(latest.get("kwh_t"))
+        sess["kwh_t"] = _kwh(latest.get("kwh_t"))
     st["sess"] = sess
     device.last_state = st
     s = Session.query.filter_by(device_fk=device.id, gen=device.pair_gen, sid=latest["sid"]).first()
@@ -506,6 +539,13 @@ def _apply_state(device, state):
     keys = ("relay", "tripped", "tamper", "ups", "ac", "sess", "volt_out", "sensor_err", "mode", "sessions", "no_sensor", "aux",
             "temp_high", "bat")
     clean = {k: state[k] for k in keys if k in state}
+    for key in ("sess", "sessions"):   # kWh values that are not credible are shown as 0 (see _kwh)
+        blocks = clean.get(key)
+        for blk in ([blocks] if isinstance(blocks, dict) else blocks if isinstance(blocks, list) else []):
+            if isinstance(blk, dict):
+                for k in ("kwh", "kwh_t"):
+                    if k in blk and _kwh(blk[k]) is None:
+                        blk[k] = 0.0
     merged = dict(device.last_state or {})
     if "relay" in state:  # a full state: flags that are only sent while true are cleared when missing
         for k in ("volt_out", "sensor_err", "no_sensor", "aux", "temp_high"):
@@ -524,7 +564,7 @@ def _apply_state(device, state):
                 continue  # ended: its numbers come from session_end (a slot may now count differently)
             if sess.get("start"):
                 s.started_at = s.started_at or int(sess["start"])
-            s.kwh_used = _f(sess.get("kwh")) or 0.0
+            s.kwh_used = _kwh(sess.get("kwh")) or 0.0
             s.kwh_max = _r4(_f(sess.get("max"))) or 0.0
             if s.ended_at is None:  # the meter's current session: older open ones of this slot are over
                 close_older_sessions(device, s, s.started_at)
@@ -746,7 +786,7 @@ def process_event(device, ev):
                 s.ended_at = ev.ts
                 s.end_reason = str(d.get("reason", ""))[:16] or None
             if d.get("kwh") is not None:  # always the raw kWh
-                s.kwh_used = _f(d.get("kwh")) or 0.0
+                s.kwh_used = _kwh(d.get("kwh")) or 0.0
             if isinstance(d.get("sum"), dict):  # min / max / avg of the session
                 s.stats = _session_stats(d["sum"])
         reason = str(d.get("reason", ""))

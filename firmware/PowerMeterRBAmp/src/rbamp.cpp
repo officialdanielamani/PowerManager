@@ -43,7 +43,9 @@ static char variants[24] = "?";
 static float f32(const uint8_t *p) {
   float f;
   memcpy(&f, p, 4);  // little-endian on both sides
-  return isfinite(f) ? f : 0.0f;
+  // A glitched I2C read can still decode as a finite float (1e30). Nothing the module measures comes near 10 million
+  // (volts, amps, watts, Hz, PF): such a value is treated as 0 and never reaches the energy counter.
+  return (isfinite(f) && fabsf(f) < 1.0e7f) ? f : 0.0f;
 }
 
 static bool readFloat(uint8_t addr, uint8_t reg, float &out) {

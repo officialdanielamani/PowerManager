@@ -313,3 +313,30 @@ def test_events_summary_and_core_data_flag(app, admin):
         assert not errors and devconfig.to_device(cfg, 2)["cfg"]["summary"] is True
     lines = admin.get(f"/meters/{pk}/incidents/summary.csv?ids={iid}").get_data(as_text=True).strip().splitlines()
     assert lines[0].startswith("type,started_utc") and "Power trip" in lines[1] and "0:01:00" in lines[1]
+
+
+def test_garbage_kwh_never_reaches_sessions_or_pages(app, device):
+    """A glitching sensor read once put 5.7e30 kWh into a session: such values (and NaN / negative) count as 0, old rows are repaired."""
+    from app.models import Session
+    conn = FakeConn()
+    ingest.handle(conn, device, {"t": "evt", "seq": 1, "ts": now() - 10, "tv": 1, "e": "session_start", "sid": 9, "max": 2})
+    ingest.handle(conn, device, {"t": "state", "sess": {"sid": 9, "kwh": 5.675236172579944e30, "kwh_t": 1e31, "max": 2, "status": "active"},
+                                 "relay": [{"i": 0, "on": True, "block": None}]})
+    assert Session.query.filter_by(sid=9).one().kwh_used == 0.0
+    assert device.last_state["sess"]["kwh"] == 0.0 and device.last_state["sess"]["kwh_t"] == 0.0
+    ingest.handle(conn, device, {"t": "evt", "seq": 2, "ts": now() - 5, "tv": 1, "e": "session_end", "sid": 9, "reason": "stopped",
+                                 "kwh": 5.675236172579944e30})
+    assert Session.query.filter_by(sid=9).one().kwh_used == 0.0
+    # a credible value still goes through
+    ingest.handle(conn, device, {"t": "state", "sess": {"sid": 10, "kwh": 1.25, "max": 2, "status": "active"},
+                                 "relay": [{"i": 0, "on": True, "block": None}]})
+    assert Session.query.filter_by(sid=10).one().kwh_used == 1.25
+    # rows that already hold garbage are repaired at start
+    s = Session.query.filter_by(sid=10).one()
+    s.kwh_used = 1.4e32
+    db.session.commit()
+    device.last_state = dict(device.last_state, sess={"sid": 10, "kwh": 1e30, "max": 2})   # garbage already on the pages
+    db.session.commit()
+    assert ingest.repair_bad_numbers() == 2 and Session.query.filter_by(sid=10).one().kwh_used == 0.0
+    assert device.last_state["sess"]["kwh"] == 0.0
+    assert ingest.repair_bad_numbers() == 0
