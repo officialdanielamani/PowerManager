@@ -178,7 +178,7 @@ static void saveFlags() { store::saveFlags(wantMask(), tripMask()); }
 static void saveEnergy() {
   double e[MC_MAX_CH];
   for (int i = 0; i < MC_MAX_CH; i++) e[i] = g.ch[i].e;
-  store::saveEnergy(e);
+  store::saveEnergy(e);  // (storage keeps a second copy; a value that is not plausible is never written over a good one)
 }
 
 uint32_t nextReset(uint8_t slot) {
@@ -1027,6 +1027,8 @@ static void readSensor() {
 
 // Energy: close a module period every ENERGY_PERIOD_MS; ~60 ms later read each channel's average
 // power over it and add avg W x dt (master clock) to the channel's kWh counter.
+static double lastGoodE_[MC_MAX_CH];  // the last counter values that were plausible
+static bool lastGoodInit_ = false;
 static const float MAX_PLAUSIBLE_W = 1.0e6f;  // 1 MW on one channel: no clamp of this meter reaches it
 static void energyTick() {
   static uint32_t lastStartMs = 0, finishAt = 0, pendingDt = 0, lastSaveMs = 0;
@@ -1053,9 +1055,13 @@ static void energyTick() {
         float w = avg[i] > o.zeroW ? avg[i] - o.zeroW : 0;  // the zero is subtracted from the energy too
         if (!(w < MAX_PLAUSIBLE_W)) w = 0;                    // garbage from a glitching read (also NaN) never becomes kWh
         g.ch[i].e += (double)w * pendingDt / 3.6e9;           // W x ms -> kWh
+        if (!lastGoodInit_) lastGoodE_[i] = g.ch[i].e - (double)w * pendingDt / 3.6e9;
+        if (!(g.ch[i].e >= 0 && g.ch[i].e < 1.0e7)) g.ch[i].e = lastGoodE_[i];  // a counter never jumps to garbage: the session kWh stays right
+        else lastGoodE_[i] = g.ch[i].e;
         SessionState &ss = g.sess[slotOf(i)];
         if (ss.sid && !ss.ended && o.tareW > 0) ss.tareKwh += sc::tareEnergyKwh(w, o, pendingDt);  // the tare's share
       }
+      lastGoodInit_ = true;
     }
   }
   if (now - lastSaveMs >= ENERGY_SAVE_MS) {
