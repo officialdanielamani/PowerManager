@@ -222,7 +222,7 @@ var PM = (function () {
       el.innerHTML = r.length ? '<span class="badge text-bg-danger" title="Negative power with real current: the current clamp may be fitted the wrong way round (its kWh is not counted)">' +
         '<i class="bi bi-arrow-left-right me-1"></i>' + (r[0] ? esc(r.join(', ')) + ' ' : '') + 'clamp reversed?</span>' : '';
     });
-    set(root, 'ongoing', function (el) { el.innerHTML = m.ongoing.map(function (t) { return INCIDENT[t] || ''; }).join(' '); });
+    set(root, 'ongoing', function (el) { el.innerHTML = m.ongoing.map(function (t) { return (t === 'board' ? '<span class="badge text-bg-warning" title="No voltage on this board (voltage wire loose or cut); the other boards are fine"><i class="bi bi-lightning"></i> No power:' + esc(m.board_names || '') + '</span>' : (INCIDENT[t] || '')); }).join(' '); });
     set(root, 'last_seen', function (el) { el.textContent = m.last_seen; });
     set(root, 'via-badge', function (el) { el.innerHTML = m.via ? '<i class="bi bi-diagram-3"></i> via ' + esc(m.via) : ''; });
     set(root, 'via', function (el) { el.textContent = m.via ? 'Mesh via ' + m.via : (m.online ? 'Wi-Fi' : '–'); });

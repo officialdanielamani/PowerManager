@@ -26,7 +26,9 @@ def meter_summary(d, show_price=None, user=None):
         chans = [c for c in chans if c.get("i", 0) in allowed]
     w_total = sum((c.get("w") or 0) for c in chans) if chans else None
     relays = st.get("relay") or []
-    ongoing = [i.type for i in Incident.query.filter_by(device_fk=d.id, ended_at=None).all()]
+    open_inc = Incident.query.filter_by(device_fk=d.id, ended_at=None).all()
+    ongoing = [i.type for i in open_inc]
+    board_names = next(((i.detail or {}).get("boards") for i in open_inc if i.type == "board"), None)
     if d.disabled_at:
         status = "disabled"
     elif st.get("tripped"):
@@ -119,6 +121,7 @@ def meter_summary(d, show_price=None, user=None):
         "cost": settings.money(cost, currency) if cost is not None else None,
         "synced": d.synced,
         "ongoing": [i for i in ongoing if i != "offline"],
+        "board_names": (board_names or "").replace(", ", ","),
         "session_desc": devconfig.describe_session(d.cfg or {}),
         "next_at_local": (settings.fmt_ts((d.cfg or {}).get("next", {}).get("at"), with_seconds=False)
                           if (d.cfg or {}).get("next") and not (d.is_mc and d.mc_mode == "independent") else None),
