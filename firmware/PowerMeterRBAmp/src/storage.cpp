@@ -202,6 +202,17 @@ void loadNextDone(uint32_t d[MC_MAX_CH + 1]) {
     for (int i = 0; i <= MC_MAX_CH; i++) d[i] = 0;
 }
 void saveNextDone(const uint32_t d[MC_MAX_CH + 1]) { pm.putBytes("nxd", d, sizeof(uint32_t) * (MC_MAX_CH + 1)); }
+// A changed reset schedule must not end the running session at once: its next reset is counted from this time on (see control.cpp nextReset).
+uint32_t loadSchedAnchor(uint8_t i) {
+  char key[6];
+  snprintf(key, sizeof(key), "sa%u", i);
+  return pm.getUInt(key, 0);
+}
+void saveSchedAnchor(uint8_t i, uint32_t t) {
+  char key[6];
+  snprintf(key, sizeof(key), "sa%u", i);
+  pm.putUInt(key, t);
+}
 uint32_t loadSidCounter() { return pm.getUInt("sidc", 0); }
 void saveSidCounter(uint32_t n) { pm.putUInt("sidc", n); }
 void loadFlags(uint16_t &wantMask, uint16_t &trippedMask) {

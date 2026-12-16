@@ -183,6 +183,18 @@ static void saveEnergy() {
   store::saveEnergy(e);
 }
 
+// The reset schedule of a slot was changed at this time (0 = never): the next reset is counted from then on, so a new time that
+// already passed today does not end the running session at once.
+static uint32_t schedAnchor_[MC_MAX_CH + 1];
+static bool schedAnchorLoaded_ = false;
+static uint32_t schedAnchor(uint8_t slot) {
+  if (!schedAnchorLoaded_) {
+    for (uint8_t i = 0; i < MC_MAX_CH; i++) schedAnchor_[i] = store::loadSchedAnchor(i);
+    schedAnchorLoaded_ = true;
+  }
+  return slot < MC_MAX_CH ? schedAnchor_[slot] : 0;
+}
+
 uint32_t nextReset(uint8_t slot) {
   StateLock l;
   const SessConfig &c = slotSessCfg(slot);
@@ -195,10 +207,12 @@ uint32_t nextReset(uint8_t slot) {
   }
   if (c.mode == SESS_WEEKLY && timekeep::valid()) {
     uint32_t start = s.start ? s.start : timekeep::now() - (millis() - s.startMs) / 1000;
+    if (schedAnchor(slot) > start) start = schedAnchor(slot);
     return weeklyNext(start, c.wk, c.nwk);
   }
   if (c.mode == SESS_DAILY && timekeep::valid()) {
     uint32_t start = s.start ? s.start : timekeep::now() - (millis() - s.startMs) / 1000;
+    if (schedAnchor(slot) > start) start = schedAnchor(slot);
     uint32_t day = start - start % 86400;
     uint32_t t = day + c.daily_utc_min * 60;
     if (t <= start) t += 86400;
@@ -500,6 +514,9 @@ void applyConfig(const MeterConfig &c) {
   StateLock l;
   bool wasDisabled[MC_MAX_CH];
   for (uint8_t i = 0; i < MC_MAX_CH; i++) wasDisabled[i] = g.cfg.ch[i].disabled;
+  SessConfig oldSess[MC_MAX_CH];
+  const bool sameMode = c.mode == g.cfg.mode;
+  for (uint8_t i = 0; i < sessSlots() && i < MC_MAX_CH; i++) oldSess[i] = slotSessCfg(i);
   if (c.mode != g.cfg.mode) {
     // Shared <-> Independent: the running session(s) end; press Renew to start in the new mode.
     stopAll(STOP_MODE);
@@ -518,6 +535,19 @@ void applyConfig(const MeterConfig &c) {
   }
   dropDoneNext(g.cfg);
   store::saveConfig(g.cfg);
+  // A changed daily / weekly reset time: the running session goes on, the new time counts from now (not from the session start).
+  if (sameMode && timekeep::valid()) {
+    for (uint8_t i = 0; i < sessSlots() && i < MC_MAX_CH; i++) {
+      const SessConfig &n = slotSessCfg(i);
+      const SessConfig &o = oldSess[i];
+      bool changed = n.mode != o.mode || n.daily_utc_min != o.daily_utc_min || n.nwk != o.nwk || memcmp(n.wk, o.wk, sizeof(n.wk)) != 0;
+      if (changed && g.sess[i].sid) {
+        schedAnchor(i);  // load first
+        schedAnchor_[i] = timekeep::now();
+        store::saveSchedAnchor(i, schedAnchor_[i]);
+      }
+    }
+  }
   // A channel that has just been disabled: its session ends (independent mode; in shared mode the one session goes on for the
   // other channels), its relay goes off and does not come back by itself when the channel is enabled again.
   for (uint8_t i = 0; i < g.nch && i < MC_MAX_CH; i++) {

@@ -44,6 +44,8 @@ uint32_t loadNextDone();
 void saveNextDone(uint32_t at);
 void loadSession(SessionState &s);
 void saveSession(const SessionState &s);
+uint32_t loadSchedAnchor(uint8_t i);
+void saveSchedAnchor(uint8_t i, uint32_t t);
 
 void loadFlags(bool &wantOn, bool &tripped);
 void saveFlags(bool wantOn, bool tripped);

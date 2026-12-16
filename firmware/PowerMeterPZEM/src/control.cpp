@@ -149,6 +149,18 @@ double sessionKwhLimit() {
   return g.cfg.tare_limits ? sessionKwhTared() : sessionKwh();
 }
 
+// The reset schedule was changed at this time (0 = never): the next reset is counted from then on, so a new time that
+// already passed today does not end the running session at once.
+static uint32_t schedAnchor_ = 0;
+static bool schedAnchorLoaded_ = false;
+static uint32_t schedAnchor() {
+  if (!schedAnchorLoaded_) {
+    schedAnchor_ = store::loadSchedAnchor(0);
+    schedAnchorLoaded_ = true;
+  }
+  return schedAnchor_;
+}
+
 uint32_t nextReset() {
   StateLock l;
   const MeterConfig &c = g.cfg;
@@ -160,10 +172,12 @@ uint32_t nextReset() {
   }
   if (c.sess_mode == SESS_WEEKLY && timekeep::valid()) {
     uint32_t start = g.sess.start ? g.sess.start : timekeep::now() - (millis() - g.sess.startMs) / 1000;
+    if (schedAnchor() > start) start = schedAnchor();
     return weeklyNext(start, c.wk, c.nwk);
   }
   if (c.sess_mode == SESS_DAILY && timekeep::valid()) {
     uint32_t start = g.sess.start ? g.sess.start : timekeep::now() - (millis() - g.sess.startMs) / 1000;
+    if (schedAnchor() > start) start = schedAnchor();
     uint32_t day = start - start % 86400;
     uint32_t t = day + c.daily_utc_min * 60;
     if (t <= start) t += 86400;
@@ -372,7 +386,14 @@ static void loadDone() {
 void applyConfig(const MeterConfig &c) {
   auxrelay::commit();  // AUX names + automation (staged by net parseConfig)
   StateLock l;
+  const MeterConfig old = g.cfg;
   g.cfg = c;
+  if (timekeep::valid() && g.sess.sid &&
+      (c.sess_mode != old.sess_mode || c.daily_utc_min != old.daily_utc_min || c.nwk != old.nwk || memcmp(c.wk, old.wk, sizeof(c.wk)) != 0)) {
+    schedAnchor();
+    schedAnchor_ = timekeep::now();
+    store::saveSchedAnchor(0, schedAnchor_);
+  }
   loadDone();
   if (g.cfg.next.at && g.cfg.next.at <= nextDone_) g.cfg.next = NextCfg();  // already carried out: a stale copy
   store::saveConfig(g.cfg);

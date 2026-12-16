@@ -45,6 +45,8 @@ void loadSession(uint8_t i, SessionState &s);
 void saveSession(uint8_t i, const SessionState &s);
 void loadNextDone(uint32_t d[MC_MAX_CH + 1]);
 void saveNextDone(const uint32_t d[MC_MAX_CH + 1]);
+uint32_t loadSchedAnchor(uint8_t i);
+void saveSchedAnchor(uint8_t i, uint32_t t);
 uint32_t loadSidCounter();
 void saveSidCounter(uint32_t n);
 

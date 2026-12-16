@@ -7,6 +7,8 @@ Server and firmware share the version number (1.2.4); the server needs firmware 
 Meters on 1.2.3 still work (`MIN_FW` stays 1.2.3). The release collects the fixes made after 1.2.3 (see the entries under 1.2.3 below for the details):
 AUX relay event "mirror another relay", device model vocabulary, container hardening and security fixes, kWh overflow protection (server scrub and repair, rbAmp plausibility checks) and rbAmp median-of-three reads. Flash the rbAmp meter to get the read protection.
 
+Both firmwares: changing a daily/weekly session reset time no longer ends the running session at once when the new time has already passed today; the session goes on and the new time counts from the change (tomorrow at the earliest). Raising a kWh limit already continued a held session.
+
 Server UI (server only, no flashing needed):
 - Relay ON/OFF buttons are now one toggle per channel/AUX. It stays at the new position only when the meter confirms; without a confirmation within 12 s it goes back and a notice shows. The ON/OFF text is the last confirmed state.
 - AUX "Auto" button: outline while overridden, solid in auto mode.

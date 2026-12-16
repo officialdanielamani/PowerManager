@@ -185,6 +185,9 @@ void loadSession(SessionState &s) {
   s.tareKwh = pm.getDouble("s_tare", 0);
   s.startMs = millis();
 }
+// A changed reset schedule must not end the running session at once: its next reset is counted from this time on (see control.cpp nextReset).
+uint32_t loadSchedAnchor(uint8_t) { return pm.getUInt("sa0", 0); }
+void saveSchedAnchor(uint8_t, uint32_t t) { pm.putUInt("sa0", t); }
 void saveSession(const SessionState &s) {
   pm.putUInt("s_sid", s.sid);
   pm.putUInt("s_start", s.start);
