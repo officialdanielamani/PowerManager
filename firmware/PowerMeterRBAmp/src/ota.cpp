@@ -147,6 +147,7 @@ static bool hexEq(const uint8_t *d, const char *hex) {
 }
 
 static void task(void *) {
+  vTaskDelay(pdMS_TO_TICKS(1500));  // the command is acknowledged and the server connection closed (net.cpp) before the download starts
   String host;
   uint16_t port = 0;
   bool tls = false, insecure = false;

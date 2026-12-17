@@ -1249,6 +1249,10 @@ static void serverLoop() {
     setNet(NET_CONNECTING);
     return;
   }
+  if (ota::busy()) {  // a firmware update has the memory and the network to itself: no second TLS connection meanwhile
+    if (wsStarted) stopWs();
+    return;
+  }
   if (!wsStarted) {
     sys::crumb(sys::CR_NET, "server: ws start");
     store::loadServer(srv);
