@@ -241,6 +241,18 @@ void saveDisabled(bool d) {
   if (pm.getBool("disabled", false) != d) pm.putBool("disabled", d);
 }
 
+uint32_t currentSeq() { return sSeq; }
+
+void raiseSeq(uint32_t atLeast) {
+  xSemaphoreTake(sSeqLock, portMAX_DELAY);
+  if (sSeq < atLeast) {
+    sSeq = atLeast;
+    sSeqReserved = sSeq + SEQ_BLOCK;
+    pm.putUInt("seqres", sSeqReserved);
+  }
+  xSemaphoreGive(sSeqLock);
+}
+
 uint32_t nextSeq() {
   xSemaphoreTake(sSeqLock, portMAX_DELAY);
   sSeq++;

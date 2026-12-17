@@ -110,7 +110,7 @@
   });
   function row(k, v) { return '<div class="d-flex justify-content-between border-bottom py-1"><span class="text-body-secondary">' + k + '</span><span class="text-end">' + v + '</span></div>'; }
   function shaCell(sha, isMeter) {   // first characters, the whole value on hover; the meter's is compared with this file
-    if (!sha) return '<span class="text-body-secondary">not reported (firmware 1.2.7 + restart)</span>';
+    if (!sha) return '<span class="text-body-secondary">not reported (firmware 1.2.8 + restart)</span>';
     var badge = !isMeter ? '' : (sha === FW.sha || sha === FW.image_sha ? ' <span class="badge text-bg-success">same as this file</span>' : ' <span class="badge text-bg-warning">differs from this file</span>');
     return '<code title="' + PM.esc(sha) + '">' + PM.esc(sha.slice(0, 16)) + '…</code>' + badge;
   }

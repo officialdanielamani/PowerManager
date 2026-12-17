@@ -1,6 +1,10 @@
 # Changelog
 
-Server and firmware share the version number (1.2.7); the server needs firmware 1.2.3 or newer.
+Server and firmware share the version number (1.2.8); the server needs firmware 1.2.3 or newer.
+
+## 1.2.8 (server and firmware)
+
+- **Fix: a meter that stopped sending data ("Waiting to send N", "sent 0 batches", Latest data frozen).** The meter keeps the highest number the server acknowledged. When that number is ahead of the numbers of the new items (the counter fell behind it), the new items were taken as already sent: they stayed in the queue, were never sent, and the queue showed N waiting forever while sensors, sessions and commands kept working. Now the meter never gives out a number at or below the acknowledged one (checked at every start), drops items that are already acknowledged instead of waiting on them, and Get meter info shows "acknowledged up to" and "next number after". Both firmwares. **A meter in this state needs one update to 1.2.8** (over the air works); the items stuck in its queue are dropped, new readings flow again.
 
 ## 1.2.7 (server and firmware)
 

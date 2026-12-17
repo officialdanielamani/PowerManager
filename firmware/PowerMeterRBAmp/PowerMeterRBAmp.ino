@@ -242,6 +242,7 @@ void setup() {
   loadState();
   step("offline buffer (LittleFS)");
   outbox::begin();
+  store::raiseSeq(outbox::ackedSeq());  // a number the server acknowledged is never used again (else new items would be taken as sent)
   step(HAS_DS3231 ? "clock (DS3231)" : "clock");
   timekeep::begin();
   step("LED");

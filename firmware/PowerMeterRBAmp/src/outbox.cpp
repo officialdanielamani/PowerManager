@@ -203,6 +203,28 @@ void nextBatch(std::vector<Item> &out, uint16_t max) {
 }
 
 uint16_t count() { return pending + ram.size(); }
+uint32_t ackedSeq() { return acked; }
+
+// Items at or below the acknowledged number are done (a stored "ack" can be ahead of the items after a reset of the counter):
+// they stay in RAM and in "Waiting to send" but are never sent, which stops the whole queue.
+bool dropAcked() {
+  if (!ok) return false;
+  bool any = false;
+  xSemaphoreTake(lock, portMAX_DELAY);
+  while (!ram.empty() && ram.front().it.seq <= acked) {
+    popRam();
+    any = true;
+  }
+  uint16_t un = 0;
+  pending = 0;
+  for (uint32_t n = firstSeg; n && n <= lastSeg; n++) {
+    if (!LittleFS.exists(segPath(n))) continue;
+    segLastSeq(n, nullptr, &un);
+    pending += un;
+  }
+  xSemaphoreGive(lock);
+  return any;
+}
 
 void ackUpTo(uint32_t seq) {
   if (!ok || seq <= acked) return;

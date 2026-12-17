@@ -641,7 +641,10 @@ static void flushOutbox() {
   if (awaitingAck && millis() - sentAtMs < ACK_TIMEOUT_MS) return;
   std::vector<outbox::Item> items;
   outbox::nextBatch(items, leafMode ? MESH_BATCH_MAX : mqttMode ? min<int>(OUTBOX_BATCH_MAX, 25) : OUTBOX_BATCH_MAX);
-  if (items.empty()) return;
+  if (items.empty()) {
+    if (outbox::dropAcked()) Serial.println("[net] queue held items below the acknowledged number: dropped");
+    return;
+  }
   if (items[0].kind == outbox::EVT) {
     txt(items[0].json);
   } else {
@@ -816,6 +819,8 @@ static void sendInfo() {
     tx["items"] = txd.lastLen;
     tx["ack_seq"] = txd.ackSeq;
     tx["await"] = awaitingAck;
+    tx["acked"] = outbox::ackedSeq();
+    tx["seq"] = store::currentSeq();
     tx["sent_ago"] = txd.batches ? (millis() - txd.sentMs) / 1000 : -1;
     tx["ack_ago"] = txd.acks ? (millis() - txd.ackMs) / 1000 : -1;
     std::vector<outbox::Item> head;

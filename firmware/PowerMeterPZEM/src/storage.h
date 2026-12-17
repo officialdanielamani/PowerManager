@@ -53,6 +53,8 @@ bool loadDisabled();
 void saveDisabled(bool disabled);
 
 uint32_t nextSeq();  // strictly increasing, survives reboot
+uint32_t currentSeq();         // the last number given out
+void raiseSeq(uint32_t atLeast);  // never give out a number the server already acknowledged
 
 // Mesh
 String linkKey();                 // HMAC key for mesh messages (from the server)
