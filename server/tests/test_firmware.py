@@ -449,3 +449,20 @@ def test_update_works_without_the_meters_events(app, admin, online):
         job2, err2 = fws.start(Firmware.query.one(), d, None)
         assert err2 is None and job2.id != job.id
         assert db.session.get(OtaJob, job.id).state == "failed" and db.session.get(OtaJob, job.id).why == "replaced"
+
+
+def test_hello_without_download_fails_the_job(app, admin, online):
+    upload(admin)
+    pk = ota_meter(app)
+    with app.app_context():
+        fid = Firmware.query.one().id
+    assert admin.post(f"/firmware/{fid}/ota", json={"meter": pk, "confirm": True}).status_code == 200
+    with app.app_context():
+        d = db.session.get(Device, pk)
+        job = OtaJob.query.one()
+        job.created_at = now() - 120
+        db.session.commit()
+        ingest.handle(FakeConn(), d, {"t": "hello", "fw": "1.2.0", "fw_type": "rbamp-mc", "hw": "esp32s3-n16r8", "proto": 1,
+                                      "ota": {"state": "ok", "ver": "1.2.0"}, "caps": {"channels": 1, "ota": {"slot": 3000000, "layout": LAYOUT}}})
+        db.session.refresh(job)
+        assert job.state == "failed" and "restarted" in job.why

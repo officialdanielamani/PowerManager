@@ -315,6 +315,11 @@ def on_hello(device, msg):
         device.ota = state
         job = (OtaJob.query.filter_by(device_fk=device.id).filter(OtaJob.state.in_(ACTIVE))
                .order_by(OtaJob.id.desc()).first())
+        if job and job.state == "pending" and job.hits == 0 and now() - job.created_at > 60 and device.fw != job.ver_to:
+            # the meter said hello again and never asked for the file: it restarted (or crashed) on the command
+            job.state, job.why, job.updated_at = "failed", "restarted before the download (see Get meter info: Last reset)", now()
+            notify.notify(device, "reboot_pending", f"Firmware update to {job.ver_to} failed: the meter restarted without downloading it")
+            job = None
         if job and job.state in ("rebooting", "downloading", "verifying"):
             if o.get("state") == "rolled_back":
                 job.state, job.why, job.updated_at = "rolled_back", str(o.get("why") or "")[:60], now()
