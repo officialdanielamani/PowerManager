@@ -91,8 +91,9 @@ static void otaEvent(const char *name, const char *state, int pct, const char *w
 static void otaPrepare() { control::prepareRestart(true); }  // sessions end ("restart"), kWh + state saved, relays off
 static void otaRestart() { sys::reboot(200); }
 static bool otaWifi() { return WiFi.status() == WL_CONNECTED; }
+static void otaFreeMem() { outbox::freeRam(); }  // readings kept in RAM go to flash: the TLS download needs the memory
 static void otaInit() {
-  ota::Hooks h = {otaPrepare, otaRestart, otaEvent, net::serverParams, otaWifi};
+  ota::Hooks h = {otaPrepare, otaRestart, otaEvent, net::serverParams, otaWifi, otaFreeMem};
   ota::begin(h);
 }
 

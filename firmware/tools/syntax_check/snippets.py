@@ -53,6 +53,7 @@ namespace i2cbus { bool probe(uint8_t) { return true; } bool present(uint8_t) { 
 namespace control { void emitEvent(const char *, void (*)(JsonObject, void *) = nullptr, void * = nullptr) {}
                     void prepareRestart(bool = false) {} void bumpState() {} }
 namespace sys { void reboot(uint32_t) {} }
+namespace outbox { void freeRam() {} }
 ''' + glue)
 
 # PZEM sketch: the sensor_check command branch of its net.cpp (it has no hardware-profile code)

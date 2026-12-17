@@ -76,7 +76,7 @@ struct String {
 inline String operator+(const char *a, const String &b) { return String(std::string(a) + b.s); }
 struct SerialT { template <class... A> void printf(const char *f, A... a) { ::printf(f, a...); } void println(const char *s) { puts(s); } void print(const char *s) { fputs(s, stdout); } };
 extern SerialT Serial;
-struct EspT { uint64_t getEfuseMac() { return 0; } void restart() {} uint32_t getFreeHeap() { return 0; } uint32_t getMinFreeHeap() { return 0; } uint32_t getFlashChipSize() { return 0; } };
+struct EspT { uint64_t getEfuseMac() { return 0; } void restart() {} uint32_t getFreeHeap() { return 0; } uint32_t getMinFreeHeap() { return 0; } uint32_t getMaxAllocHeap() { return 0; } uint32_t getFlashChipSize() { return 0; } };
 extern EspT ESP;
 // Serial / Wire are only declared here: each check that needs them defines SerialT Serial / WireT Wire itself,
 // the others never reference them (syntax check only, nothing is linked).

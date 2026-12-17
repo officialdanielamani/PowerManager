@@ -23,6 +23,12 @@
 #ifndef OTA_STALL_MS
 #define OTA_STALL_MS 600000UL    // the update fails after this long without a single new byte (the Wi-Fi has to come back in time)
 #endif
+#ifndef OTA_TLS_FREE
+#define OTA_TLS_FREE 52000UL     // a TLS connection needs about this much free heap (2 x 16 KB buffers + handshake) ...
+#endif
+#ifndef OTA_TLS_BLOCK
+#define OTA_TLS_BLOCK 18000UL    // ... and a free block of this size (one 16 KB buffer)
+#endif
 #define OTA_MAX_BOOTS 3          // unconfirmed boots of a new firmware (crash loops count) before the rollback
 
 namespace ota {
@@ -32,7 +38,7 @@ namespace ota {
 static const char TAG[] = "PMFW" "TAG|" FW_TYPE "|" FW_VERSION "|" HW_NAME "|";
 const char *tag() { return TAG; }
 
-static Hooks H = {nullptr, nullptr, nullptr, nullptr, nullptr};
+static Hooks H = {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
 enum Phase : uint8_t { IDLE = 0, DOWNLOADING, VERIFYING, REBOOTING, FAILED };
 static volatile Phase phase_ = IDLE;
 static volatile uint8_t pct_ = 0;
@@ -152,6 +158,19 @@ static bool hexEq(const uint8_t *d, const char *hex) {
   return true;
 }
 
+// A TLS connection is not tried while the heap is too small for it (it would fail after a long handshake and fragment the heap
+// more): the meter waits up to `ms` for the memory of the closed server connection to come back.
+static bool memLow(bool tls) {
+  return tls && (ESP.getFreeHeap() < OTA_TLS_FREE || ESP.getMaxAllocHeap() < OTA_TLS_BLOCK);
+}
+static void waitMem(bool tls, uint32_t ms) {
+  uint32_t t0 = millis();
+  while (memLow(tls) && millis() - t0 < ms) {
+    Serial.printf("[ota] waiting for memory: free %u B, largest block %u B\n", (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
+    vTaskDelay(pdMS_TO_TICKS(2000));
+  }
+}
+
 static void task(void *) {
   vTaskDelay(pdMS_TO_TICKS(1500));  // the command is acknowledged and the server connection closed (net.cpp) before the download starts
   String host;
@@ -169,6 +188,8 @@ static void task(void *) {
     if (insecure) secure.setInsecure();
     else secure.setCACert(ROOT_CA_PEM);
   }
+  if (H.freeMem) H.freeMem();
+  waitMem(tls, 60000);  // the server connection is closed by now; its buffers come back
   WiFiClient *cl = tls ? (WiFiClient *)&secure : &plain;
   HTTPClient http;
   http.setReuse(true);  // one connection for the pieces (no new TLS handshake for each)
@@ -202,6 +223,7 @@ static void task(void *) {
       vTaskDelay(pdMS_TO_TICKS(1000));
       continue;
     }
+    waitMem(tls, 10000);
     uint32_t from = got;
     uint32_t to = min((uint32_t)size_ - 1, from + (uint32_t)OTA_CHUNK_BYTES - 1);
     bool ok = false;
@@ -250,7 +272,8 @@ static void task(void *) {
         snprintf(netWhy, sizeof(netWhy), "http_%d", code);
         fail = netWhy;
       } else {
-        snprintf(netWhy, sizeof(netWhy), code < 0 ? "net_%d" : "http_%d", code < 0 ? -code : code);
+        if (code < 0 && memLow(tls)) strlcpy(netWhy, "low_mem", sizeof(netWhy));  // the connection failed for want of heap
+        else snprintf(netWhy, sizeof(netWhy), code < 0 ? "net_%d" : "http_%d", code < 0 ? -code : code);
       }
       http.end();
     } else {
@@ -265,7 +288,8 @@ static void task(void *) {
     if (got > from) tries = 0;  // it moved: the break is not counted
     if (tries < 8) tries++;
     uint32_t wait = 1000UL << min<uint8_t>(tries, 4);  // 2, 4, 8, 16, 16 ... s
-    Serial.printf("[ota] break at %u/%u (%s), next try in %u s\n", (unsigned)got, (unsigned)size_, netWhy, (unsigned)(wait / 1000));
+    Serial.printf("[ota] break at %u/%u (%s), free heap %u B, next try in %u s\n", (unsigned)got, (unsigned)size_, netWhy,
+                  (unsigned)ESP.getFreeHeap(), (unsigned)(wait / 1000));
     vTaskDelay(pdMS_TO_TICKS(wait));
   }
   http.end();

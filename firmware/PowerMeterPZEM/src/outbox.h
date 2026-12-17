@@ -20,6 +20,7 @@ struct Item {
 };
 
 bool begin();
+void freeRam();                  // move everything kept in RAM to flash (memory for a firmware update)
 void push(Kind kind, uint32_t seq, const String &json);
 // Oldest unacknowledged items, in order: either one event, or up to `max` telemetry items.
 void nextBatch(std::vector<Item> &out, uint16_t max);

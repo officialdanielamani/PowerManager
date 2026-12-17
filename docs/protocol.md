@@ -666,7 +666,7 @@ ver} (downloading every 10 %), `ota_failed` {why: size, sha256, wrong_type, time
 {ver} after the confirmation. A failed download changes nothing (sessions and relays run as before; they end only after the image is
 installed). The download is made for a weak connection: the meter fetches the image in pieces of 16 KB (`Range: bytes=a-b`, answer
 206 with `Content-Range`; one connection is reused), and after a break it resumes at the byte where it stopped (the SHA-256 and flash
-write go on) with growing waits of 2-16 s; the Wi-Fi may drop meanwhile. It fails (`net_<code>` / `timeout` / `no_wifi`) only after 10
+write go on) with growing waits of 2-16 s; the Wi-Fi may drop meanwhile. Before the download the readings kept in RAM are moved to flash and a TLS connection waits for enough free heap (about 52 KB, an 18 KB block); a failure for want of memory is `low_mem`. It fails (`net_<code>` / `low_mem` / `timeout` / `no_wifi`) only after 10
 minutes without a new byte. The server shows the progress from the requested range. The token is valid 10 minutes after its last
 request and for 2000 requests; a request without `Range` (older firmware) gets the whole file. The hardware profile command is refused (`busy`) while an update runs.
 

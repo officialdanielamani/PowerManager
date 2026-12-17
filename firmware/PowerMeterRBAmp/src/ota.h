@@ -16,6 +16,7 @@ struct Hooks {
   void (*event)(const char *name, const char *state, int pct, const char *why, const char *ver);  // ota_* events
   bool (*server)(String &host, uint16_t &port, bool &tls, bool &insecure);  // false: no server (mesh leaf, not paired)
   bool (*wifiUp)();
+  void (*freeMem)();                                    // give back memory before the download (readings kept in RAM go to flash)
 };
 
 // First thing in setup(): handles a pending update (counts unconfirmed boots, rolls back when needed).
