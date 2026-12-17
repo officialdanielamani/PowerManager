@@ -1,6 +1,10 @@
 # Changelog
 
-Server and firmware share the version number (1.2.6); the server needs firmware 1.2.3 or newer.
+Server and firmware share the version number (1.2.7); the server needs firmware 1.2.3 or newer.
+
+## 1.2.7 (server and firmware)
+
+- Get meter info shows "Sending": how many batches the meter sent and got acknowledged, the sequence numbers of the last batch and the last acknowledgement, and the oldest item still waiting (event or readings, its size). It shows a stuck queue from the meter's side. Both firmwares; the server also keeps the firmware SHA-256 and update state of the info.
 
 ## 1.2.6 (server and firmware)
 

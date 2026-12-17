@@ -604,6 +604,11 @@ static void doPair(PairRequest r) {
 // Readings are buffered and sent in a batch every report_s (control asks with takeSendRequest).
 // Once a round starts it continues, batch after batch, until the buffer is empty.
 static bool sendRound = true;  // true at start-up / reconnect: send any backlog right away
+// What the meter sent and got acknowledged (Get meter info -> "tx"): shows a stuck queue from the meter's side.
+static struct {
+  uint32_t batches = 0, acks = 0, lastLen = 0, first = 0, last = 0, ackSeq = 0, sentMs = 0, ackMs = 0;
+} txd;
+
 static void flushOutbox() {
   if (control::takeSendRequest()) sendRound = true;
   if (!outbox::count()) {
@@ -635,6 +640,11 @@ static void flushOutbox() {
     txt(msg);
   }
   sentMaxSeq = items.back().seq;
+  txd.batches++;
+  txd.first = items.front().seq;
+  txd.last = items.back().seq;
+  txd.lastLen = items.size();
+  txd.sentMs = millis();
   awaitingAck = true;
   sentAtMs = millis();
 }
@@ -786,6 +796,25 @@ static void sendInfo() {
   doc["core"] = ESP.getSdkVersion();
   fillCfgH(doc["cfgh"].to<JsonObject>());
   doc["fw_sha"] = ota::runningSha();
+  {
+    JsonObject tx = doc["tx"].to<JsonObject>();  // the meter's side of the queue
+    tx["batches"] = txd.batches;
+    tx["acks"] = txd.acks;
+    tx["first"] = txd.first;
+    tx["last"] = txd.last;
+    tx["items"] = txd.lastLen;
+    tx["ack_seq"] = txd.ackSeq;
+    tx["await"] = awaitingAck;
+    tx["sent_ago"] = txd.batches ? (millis() - txd.sentMs) / 1000 : -1;
+    tx["ack_ago"] = txd.acks ? (millis() - txd.ackMs) / 1000 : -1;
+    std::vector<outbox::Item> head;
+    outbox::nextBatch(head, 1);
+    if (!head.empty()) {
+      tx["head_seq"] = head[0].seq;
+      tx["head_kind"] = head[0].kind == outbox::EVT ? "evt" : "tel";
+      tx["head_len"] = head[0].json.length();
+    }
+  }
   ota::webJson(doc["ota"].to<JsonObject>());  // phase / failure reason of a firmware update, readable while the event queue is stuck
   doc["uptime"] = millis() / 1000;
   doc["boot"] = store::bootCount();
@@ -950,6 +979,9 @@ static void handleMessage(const char *payload, size_t len) {
     uint32_t last = m["last_seq"] | 0;
     bool progress = awaitingAck && last >= sentMaxSeq;
     outbox::ackUpTo(last);
+    txd.acks++;
+    txd.ackSeq = last;
+    txd.ackMs = millis();
     if (last >= sentMaxSeq) awaitingAck = false;
     if (progress) led::flash(led::FLASH_ACK);
     StateLock l;
