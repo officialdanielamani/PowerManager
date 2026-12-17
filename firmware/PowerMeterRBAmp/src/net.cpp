@@ -13,6 +13,7 @@
 #include "battery.h"
 #include "ups.h"
 #include "certs.h"
+#include <nvs_flash.h>
 #include "ota.h"
 #include "control.h"
 #include "led.h"
@@ -810,6 +811,15 @@ static void sendInfo() {
   doc["core"] = ESP.getSdkVersion();
   fillCfgH(doc["cfgh"].to<JsonObject>());
   doc["fw_sha"] = ota::runningSha();
+  {
+    nvs_stats_t st;  // a full settings store (NVS) makes writes fail silently: counters and settings are then not saved
+    if (nvs_get_stats(nullptr, &st) == ESP_OK) {
+      JsonObject n = doc["nvs"].to<JsonObject>();
+      n["used"] = (uint32_t)st.used_entries;
+      n["free"] = (uint32_t)st.free_entries;
+      n["total"] = (uint32_t)st.total_entries;
+    }
+  }
   {
     JsonObject tx = doc["tx"].to<JsonObject>();  // the meter's side of the queue
     tx["batches"] = txd.batches;
