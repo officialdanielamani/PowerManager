@@ -1,5 +1,7 @@
 #include "auxrelay.h"
 
+#include <new>
+
 #include <Preferences.h>
 
 #include "app_state.h"
@@ -89,11 +91,17 @@ static void saveWant() {
   prefs.end();
 }
 
+// Back to defaults in place: `x = Blob()` builds a 6.4 KB temporary on the stack (it overflowed the 8 KB start-up stack).
+static void resetBlob(Blob &b) {
+  b.~Blob();
+  new (&b) Blob();
+}
+
 void begin() {
   prefs.begin("aux", true);
   if (prefs.getBytesLength("cfg") == sizeof(Blob)) {
     prefs.getBytes("cfg", &active, sizeof(active));
-    if (active.version != 5) active = Blob();  // other layout: defaults, the server re-sends the config
+    if (active.version != 5) resetBlob(active);  // other layout: defaults, the server re-sends the config
   }
   uint16_t want = prefs.getUShort("want", 0);
   prefs.end();
@@ -164,7 +172,7 @@ static bool mirrorLoop(const Blob &b) {
 
 bool parse(JsonArrayConst list, JsonArrayConst chans, int tzMin, const char *&err) {
   static Blob b;  // too big for the stack
-  b = Blob();
+  resetBlob(b);
   if (tzMin < -840 || tzMin > 840) {
     err = "tz_min";
     return false;

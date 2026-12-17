@@ -219,6 +219,11 @@ static void serialCommand(const String &cmd) {
   Serial.println("Commands: info | hw | i2c scan | relay test | rbamp addr <old> <new>");
 }
 
+// The Arduino main task (setup + loop) has only 8 KB of stack: start-up (settings, queue, sensor scan) came too close to it.
+#if defined(SET_LOOP_TASK_STACK_SIZE)
+SET_LOOP_TASK_STACK_SIZE(16 * 1024);
+#endif
+
 void setup() {
   Serial.begin(115200);
   // With "USB CDC On Boot", the PC needs a moment to reopen the port after a reset.
