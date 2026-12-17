@@ -1,6 +1,10 @@
 # Changelog
 
-Server and firmware share the version number (1.2.4); the server needs firmware 1.2.3 or newer.
+Server and firmware share the version number (1.2.6); the server needs firmware 1.2.3 or newer.
+
+## 1.2.6 (server and firmware)
+
+The firmware-update work below (stuck meters, SHA-256, update closes the server connection, retries) ships as 1.2.6, so a new build can be told from the 1.2.5 builds by its version.
 
 ## 1.2.5 (server and firmware)
 
