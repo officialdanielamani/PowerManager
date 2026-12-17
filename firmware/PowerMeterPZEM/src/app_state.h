@@ -49,6 +49,7 @@ struct MeterConfig {
   uint16_t wk[7] = {0};
   uint32_t dur_min = 1440;
   bool auto_renew = false;
+  bool keep = false;  // a firmware update restart does not end the running session (it continues with its kWh and time)
   NextCfg next;       // Schedule Next Session
   float kwh_max = 0;  // channel 0; 0 = unlimited
   // What happens when kwh_max is reached:

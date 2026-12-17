@@ -260,6 +260,9 @@ static void task(void *) {
   phase_ = REBOOTING;
   pct_ = 100;
   newState_ = true;
+  // Only now, with the new firmware installed, sessions end (or continue, per channel) and relays go off. A failed download
+  // leaves everything running as before.
+  if (H.prepare) H.prepare();
   vTaskDelay(pdMS_TO_TICKS(4000));  // the event goes out first
   if (H.restart) H.restart();
   ESP.restart();
@@ -308,7 +311,6 @@ bool onCommand(JsonObjectConst m, const char *&err) {
   why_[0] = 0;
   lastPct_ = 255;
   lastPhase_ = IDLE;
-  if (H.prepare) H.prepare();  // sessions end, relays off: from here on the meter does no switching
   phase_ = DOWNLOADING;
   newState_ = true;
   if (xTaskCreate(task, "ota", 12288, nullptr, 1, nullptr) != pdPASS) {

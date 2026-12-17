@@ -63,7 +63,7 @@ void begin() {
   pm.begin("pm", false);
 
   sDeviceId = ident.getString("devid", "");
-  if (sDeviceId.length() != 8) {
+  if (sDeviceId.length() != 9) {
     uint64_t mac = ESP.getEfuseMac();
     uint8_t h[32];
     sha256((const uint8_t *)&mac, sizeof(mac), h);
@@ -159,13 +159,13 @@ bool loadConfig(MeterConfig &c) {
   CfgBlob b;
   if (pm.getBytesLength("cfg") != sizeof(b)) return false;
   pm.getBytes("cfg", &b, sizeof(b));
-  if (b.version != 8) return false;  // other layout: use defaults, the server re-sends the config
+  if (b.version != 9) return false;  // other layout: use defaults, the server re-sends the config
   c = b.c;
   return true;
 }
 void saveConfig(const MeterConfig &c) {
   CfgBlob b;
-  b.version = 8;
+  b.version = 9;
   b.c = c;
   pm.putBytes("cfg", &b, sizeof(b));
 }

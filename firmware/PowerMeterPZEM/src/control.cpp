@@ -278,10 +278,11 @@ void endSession() {
 
 // Planned restart (firmware update, docs/protocol.md §14): the session ends (event session_end, reason "restart"), relays off.
 void prepareRestart(bool ota) {
-  (void)ota;
   {
     StateLock l;
-    stopSession(STOP_OTA);
+    // With "Continue the session after a firmware update restart" the running session goes on after the restart (kWh and time)
+    if (ota && g.cfg.keep && g.sess.sid && g.sess.status != SESS_ENDED && g.sess.status != SESS_EXPIRED) store::saveSession(g.sess);
+    else stopSession(STOP_OTA);
   }
   relays::write(0);
 }

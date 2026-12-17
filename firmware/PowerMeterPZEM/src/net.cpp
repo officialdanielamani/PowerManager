@@ -329,6 +329,7 @@ static bool parseConfig(JsonObject c, MeterConfig &out, String &err) {
   if (dur < 1 || dur > 525600) { err = "sess.dur_min"; return false; }
   m.dur_min = dur;
   m.auto_renew = s["auto"] | false;
+  m.keep = s["keep"] | false;
   for (JsonVariant v : s["wk"].as<JsonArray>()) {  // weekly: UTC minutes of the week
     int w = v | -1;
     if (w < 0 || w > 10079 || m.nwk >= 7) { err = "sess.wk"; return false; }
