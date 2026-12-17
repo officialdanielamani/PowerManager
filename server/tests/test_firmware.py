@@ -513,3 +513,19 @@ def test_hello_without_download_sends_the_command_again(app, admin, online):
         db.session.commit()
         job2, err = fws.start(Firmware.query.one(), d, None)
         assert err is None and job2.id != job.id
+
+
+def test_image_sha_is_the_appended_digest(app, admin):
+    import os
+    upload(admin)
+    with app.app_context():
+        fw = Firmware.query.one()
+        path = fws.file_path(fw, fw.files["app"])
+        raw = open(path, "rb").read()
+        assert fws.image_sha(fw) == raw[-32:].hex()
+        assert fws.same_build(fw, fw.sha256)
+        patched = bytearray(raw)
+        patched[0], patched[23] = 0xE9, 1
+        open(path, "wb").write(bytes(patched))
+        assert fws.image_sha(fw) == bytes(patched[-32:]).hex()
+        assert fws.same_build(fw, bytes(patched[-32:]).hex()) and not fws.same_build(fw, "00" * 32)

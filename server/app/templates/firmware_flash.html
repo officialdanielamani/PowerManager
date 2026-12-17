@@ -88,7 +88,7 @@
 {% block scripts %}
 <script>
 (function () {
-  var FW = {{ {'id': fw.id, 'title': fw.title, 'version': fw.version, 'type': fw.fw_type, 'hw': fw.hw, 'size': fw.size, 'layout': fw.layout, 'chip': fw.chip, 'sha': fw.sha256}|tojson }};
+  var FW = {{ {'id': fw.id, 'title': fw.title, 'version': fw.version, 'type': fw.fw_type, 'hw': fw.hw, 'size': fw.size, 'layout': fw.layout, 'chip': fw.chip, 'sha': fw.sha256, 'image_sha': image_sha}|tojson }};
   var $ = function (id) { return document.getElementById(id); };
   var base = "{{ url_for('fw.flash_page', fid=fw.id) }}".replace(/\/flash$/, '');
   function fmtSize(n) { return n >= 1048576 ? (n / 1048576).toFixed(2) + ' MB' : (n / 1024).toFixed(1) + ' KB'; }
@@ -111,7 +111,7 @@
   function row(k, v) { return '<div class="d-flex justify-content-between border-bottom py-1"><span class="text-body-secondary">' + k + '</span><span class="text-end">' + v + '</span></div>'; }
   function shaCell(sha, isMeter) {   // first characters, the whole value on hover; the meter's is compared with this file
     if (!sha) return '<span class="text-body-secondary">not reported (firmware 1.2.5 + restart)</span>';
-    var badge = !isMeter ? '' : (sha === FW.sha ? ' <span class="badge text-bg-success">same as this file</span>' : ' <span class="badge text-bg-warning">differs from this file</span>');
+    var badge = !isMeter ? '' : (sha === FW.sha || sha === FW.image_sha ? ' <span class="badge text-bg-success">same as this file</span>' : ' <span class="badge text-bg-warning">differs from this file</span>');
     return '<code title="' + PM.esc(sha) + '">' + PM.esc(sha.slice(0, 16)) + '…</code>' + badge;
   }
   function render(v) {
@@ -119,7 +119,7 @@
     $('cmp').classList.remove('d-none');
     $('fwBox').innerHTML = row('Type', '<code>' + PM.esc(FW.type) + '</code>') + row('Version', PM.esc(FW.version)) + row('Hardware', PM.esc(FW.hw)) +
       row('Size', fmtSize(FW.size)) + row('Partition layout', '<code>' + PM.esc(FW.layout || '?') + '</code>') +
-      row('SHA-256', shaCell(FW.sha, false));
+      row('SHA-256 (image)', shaCell(FW.image_sha || FW.sha, false));
     $('mOn').className = 'badge ' + (m.online ? 'text-bg-success' : 'text-bg-secondary'); $('mOn').textContent = m.online ? 'Online' : 'Offline';
     $('mBox').innerHTML = row('Meter', PM.esc(m.name) + ' <code>' + PM.esc(m.device_id) + '</code>') + row('Type', '<code>' + PM.esc(m.fw_type || '?') + '</code>') +
       row('Version', PM.esc(m.fw || '?')) + row('Hardware', PM.esc(m.hw || '?')) + row('Free update space', m.slot ? fmtSize(m.slot) : '?') +

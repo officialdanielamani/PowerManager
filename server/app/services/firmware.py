@@ -177,6 +177,30 @@ def remove_files(fid):
     shutil.rmtree(folder(fid), ignore_errors=True)
 
 
+def image_sha(fw):
+    """SHA-256 of the app image as the meter reports it (esp_partition_get_sha256: the digest appended to the image, flag at header byte 23).
+    It is NOT the SHA-256 of the .bin file, so the two must not be compared with each other."""
+    try:
+        path = file_path(fw, (fw.files or {}).get("app"))
+        if path is None:
+            return None
+        with open(path, "rb") as fh:
+            head = fh.read(24)
+            if len(head) < 24 or head[0] != 0xE9 or head[23] != 1:
+                return None
+            fh.seek(-32, os.SEEK_END)
+            return fh.read(32).hex()
+    except OSError:
+        return None
+
+
+def same_build(fw, sha):
+    """Does the SHA-256 reported by a meter belong to this firmware file?"""
+    if not sha or fw is None:
+        return False
+    return sha in (image_sha(fw), fw.sha256)
+
+
 def file_path(fw, name):
     """Absolute path of a kept file of this firmware (only names that belong to it)."""
     allowed = {p["name"] for p in (fw.files or {}).get("parts", [])} | {(fw.files or {}).get("app")}
@@ -338,13 +362,13 @@ def on_hello(device, msg):
                 notify.notify(device, "reboot_pending",
                               f"Firmware update to {job.ver_to} rolled back ({o.get('why') or 'unknown'}): the meter runs {device.fw} again")
             elif job.state in ("verifying", "rebooting") and device.fw == job.ver_to and job.ver_from == job.ver_to \
-                    and not (o.get("sha") and job.firmware_fk and getattr(db.session.get(Firmware, job.firmware_fk), "sha256", None) == o["sha"]):
+                    and not (o.get("sha") and job.firmware_fk and same_build(db.session.get(Firmware, job.firmware_fk), o["sha"])):
                 # same version number before and after: only the SHA-256 can tell whether the new file is running
                 job.state, job.updated_at = "failed", now()
                 job.why = ("still the old build (SHA-256 differs)" if o.get("sha") else "same version, the meter reports no SHA-256: cannot confirm")
                 notify.notify(device, "reboot_pending", f"Firmware update to {job.ver_to}: {job.why}")
             elif job.state in ("verifying", "rebooting") and o.get("state") != "rolled_back" and device.fw == job.ver_to \
-                    and not (o.get("sha") and job.firmware_fk and getattr(db.session.get(Firmware, job.firmware_fk), "sha256", o["sha"]) != o["sha"]):
+                    and not (o.get("sha") and job.firmware_fk and not same_build(db.session.get(Firmware, job.firmware_fk), o["sha"])):
                 job.state, job.pct, job.why, job.updated_at = "ok", 100, None, now()   # back with the new firmware (its ota_ok event may be stuck in its queue)
                 notify.notify(device, "reboot_pending", f"Meter updated to firmware {job.ver_to}")
             elif o.get("state") == "trial" and device.fw == job.ver_to:

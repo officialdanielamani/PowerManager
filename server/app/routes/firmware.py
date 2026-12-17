@@ -128,7 +128,7 @@ def flash_page(fid):
     fw = _fw(fid)
     meters = sorted(_meters(), key=lambda d: (d.name or "").lower())
     pre = request.args.get("meter", type=int)
-    return render_template("firmware_flash.html", fw=fw, pre=pre,
+    return render_template("firmware_flash.html", fw=fw, pre=pre, image_sha=fw_svc.image_sha(fw),
                            meters=[{"id": d.id, "name": d.name, "device_id": d.device_id, "fw": d.fw, "online": hub.is_online(d.id)}
                                    for d in meters])
 
