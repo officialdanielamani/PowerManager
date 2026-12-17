@@ -194,7 +194,7 @@ def meter_view(device):
         sessions = [device.last_state["session"]]
     running = any(s.get("status") in (None, "active", 0, "running") and s.get("sid") for s in sessions)
     return {"id": device.id, "name": device.name, "device_id": device.device_id, "online": hub.is_online(device.id),
-            "fw": device.fw, "fw_type": device.fw_type, "hw": (device.ota or {}).get("hw", ""),
+            "fw": device.fw, "fw_type": device.fw_type, "hw": (device.ota or {}).get("hw", ""), "sha": (device.ota or {}).get("sha", ""),
             "slot": caps_ota.get("slot"), "layout": caps_ota.get("layout"), "ota": bool(caps_ota),
             "ota_state": (device.ota or {}).get("state", ""), "sessions_running": running,
             "channels": (device.caps or {}).get("channels", 1)}
@@ -293,7 +293,7 @@ def on_hello(device, msg):
         device.fw_type = str(msg.get("fw_type") or "")[:24]
     o = msg.get("ota")
     if isinstance(o, dict):
-        state = {k: o[k] for k in ("state", "ver", "why", "tried") if k in o}
+        state = {k: o[k] for k in ("state", "ver", "why", "tried", "sha") if k in o}
         if msg.get("hw"):
             state["hw"] = str(msg["hw"])[:32]
         device.ota = state

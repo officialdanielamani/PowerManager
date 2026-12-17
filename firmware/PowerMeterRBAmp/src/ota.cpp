@@ -109,9 +109,26 @@ void capsJson(JsonObject o) {
   o["tag"] = tag();
 }
 
+// SHA-256 of the firmware image this meter is running now (the same value as the SHA-256 of the .bin file that was installed,
+// so the Firmware page can tell whether the meter runs the file in front of you). Worked out once (about 0.2 s), then kept.
+const char *runningSha() {
+  static char sha[65] = "";
+  if (!sha[0]) {
+    uint8_t h[32];
+    const esp_partition_t *p = esp_ota_get_running_partition();
+    if (p && esp_partition_get_sha256(p, h) == ESP_OK) {
+      for (int i = 0; i < 32; i++) snprintf(sha + 2 * i, 3, "%02x", h[i]);
+    } else {
+      strcpy(sha, "?");
+    }
+  }
+  return sha;
+}
+
 void stateJson(JsonObject o) {
   o["state"] = trial_ ? "trial" : rbWhy_[0] ? "rolled_back" : "ok";
   o["ver"] = FW_VERSION;
+  o["sha"] = runningSha();
   if (rbWhy_[0]) {
     o["why"] = rbWhy_;
     o["tried"] = tried_;

@@ -640,10 +640,18 @@ static void flushOutbox() {
   if (items[0].kind == outbox::EVT) {
     txt(items[0].json);
   } else {
+    // A batch of readings of many channels can be tens of KB: one message is kept to about 8 KB (heap, TLS buffers, proxies)
     String msg = "{\"t\":\"tel\",\"items\":[";
+    msg.reserve(8700);
+    size_t used = 0;
     for (size_t i = 0; i < items.size(); i++) {
+      if (i && msg.length() + items[i].json.length() > 8192) {
+        items.resize(i);
+        break;
+      }
       if (i) msg += ',';
       msg += items[i].json;
+      used++;
     }
     msg += "]}";
     txt(msg);
@@ -788,6 +796,7 @@ static void sendInfo() {
   doc["flash"] = ESP.getFlashChipSize();
   doc["core"] = ESP.getSdkVersion();
   fillCfgH(doc["cfgh"].to<JsonObject>());
+  doc["fw_sha"] = ota::runningSha();
   doc["uptime"] = millis() / 1000;
   doc["boot"] = store::bootCount();
   doc["outbox"] = outbox::count();

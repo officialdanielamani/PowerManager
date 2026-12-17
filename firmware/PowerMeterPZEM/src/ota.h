@@ -22,6 +22,7 @@ struct Hooks {
 void begin(const Hooks &hooks);
 const char *tag();                 // "PMFWTAG|<type>|<version>|<hw>|" (also keeps the tag in the image)
 void capsJson(JsonObject o);       // hello.caps.ota: {slot, layout, tag}
+const char *runningSha();  // SHA-256 (hex) of the running firmware image
 void stateJson(JsonObject o);      // hello.ota: {state: ok | trial | rolled_back, ver, tried?, why?}
 bool onCommand(JsonObjectConst m, const char *&err);  // "ota": starts the update (the download runs in its own task)
 bool busy();                       // an update is running (config / profile changes are refused meanwhile)
