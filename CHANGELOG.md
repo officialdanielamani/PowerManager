@@ -4,6 +4,8 @@ Server and firmware share the version number (1.2.8); the server needs firmware 
 
 ## 1.2.8 (server and firmware)
 
+- **Backlog is sent faster**: with 30 or more readings waiting, the meter does not wait for the next "send every" time; it starts sending at once (checked every 5 s) and goes on batch after batch until the queue is empty. Less memory used, data arrives sooner. (`OUTBOX_FAST_ITEMS`, `OUTBOX_FAST_EVERY_MS` in config.h, optional.)
+
 - **Firmware crash loop at start-up fixed** ("Stack canary watchpoint triggered (loopTask)"): the AUX relay start-up built a 6.4 KB temporary on the 8 KB start-up stack; now reset in place, and the start-up stack is 16 KB. Both firmwares were built here (arduino-cli, esp32 core 3.3.5) and no function uses more than 1 KB of stack any more.
 
 - **Fix: a meter that stopped sending data ("Waiting to send N", "sent 0 batches", Latest data frozen).** The meter keeps the highest number the server acknowledged. When that number is ahead of the numbers of the new items (the counter fell behind it), the new items were taken as already sent: they stayed in the queue, were never sent, and the queue showed N waiting forever while sensors, sessions and commands kept working. Now the meter never gives out a number at or below the acknowledged one (checked at every start), drops items that are already acknowledged instead of waiting on them, and Get meter info shows "acknowledged up to" and "next number after". Both firmwares. **A meter in this state needs one update to 1.2.8** (over the air works); the items stuck in its queue are dropped, new readings flow again.

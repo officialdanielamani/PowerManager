@@ -610,11 +610,25 @@ static struct {
   uint32_t batches = 0, acks = 0, lastLen = 0, first = 0, last = 0, ackSeq = 0, sentMs = 0, ackMs = 0;
 } txd;
 
+#ifndef OUTBOX_FAST_ITEMS
+#define OUTBOX_FAST_ITEMS 30
+#endif
+#ifndef OUTBOX_FAST_EVERY_MS
+#define OUTBOX_FAST_EVERY_MS 5000
+#endif
+static uint32_t fastKickMs = 0;
+
 static void flushOutbox() {
   if (control::takeSendRequest()) sendRound = true;
   if (!outbox::count()) {
     sendRound = false;
     return;
+  }
+  // A backlog does not wait for the next report_s: from OUTBOX_FAST_ITEMS items waiting a round starts at once (at most every
+  // OUTBOX_FAST_EVERY_MS), so memory is freed and the server gets the data sooner.
+  if (!sendRound && outbox::count() >= OUTBOX_FAST_ITEMS && millis() - fastKickMs >= OUTBOX_FAST_EVERY_MS) {
+    fastKickMs = millis();
+    sendRound = true;
   }
   if (!sendRound) return;
   if (awaitingAck && millis() - sentAtMs < ACK_TIMEOUT_MS) return;
