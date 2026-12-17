@@ -466,3 +466,23 @@ def test_hello_without_download_fails_the_job(app, admin, online):
                                       "ota": {"state": "ok", "ver": "1.2.0"}, "caps": {"channels": 1, "ota": {"slot": 3000000, "layout": LAYOUT}}})
         db.session.refresh(job)
         assert job.state == "failed" and "restarted" in job.why
+
+
+def test_same_version_needs_the_sha_to_count_as_done(app, admin, online):
+    upload(admin)
+    pk = ota_meter(app)
+    with app.app_context():
+        fid = Firmware.query.one().id
+        d = db.session.get(Device, pk)
+        d.fw = Firmware.query.one().version
+        db.session.commit()
+    assert admin.post(f"/firmware/{fid}/ota", json={"meter": pk, "confirm": True}).status_code == 200
+    r = app.test_client().get(online[-1]["path"]); assert r.data; r.close()
+    with app.app_context():
+        d = db.session.get(Device, pk)
+        job = OtaJob.query.one()
+        assert job.state == "verifying"
+        ingest.handle(FakeConn(), d, {"t": "hello", "fw": d.fw, "fw_type": "rbamp-mc", "hw": "esp32s3-n16r8", "proto": 1,
+                                      "ota": {"state": "ok", "ver": d.fw}, "caps": {"channels": 1, "ota": {"slot": 3000000, "layout": LAYOUT}}})
+        db.session.refresh(job)
+        assert job.state == "failed" and "cannot confirm" in job.why

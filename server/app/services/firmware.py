@@ -325,6 +325,12 @@ def on_hello(device, msg):
                 job.state, job.why, job.updated_at = "rolled_back", str(o.get("why") or "")[:60], now()
                 notify.notify(device, "reboot_pending",
                               f"Firmware update to {job.ver_to} rolled back ({o.get('why') or 'unknown'}): the meter runs {device.fw} again")
+            elif job.state in ("verifying", "rebooting") and device.fw == job.ver_to and job.ver_from == job.ver_to \
+                    and not (o.get("sha") and job.firmware_fk and getattr(db.session.get(Firmware, job.firmware_fk), "sha256", None) == o["sha"]):
+                # same version number before and after: only the SHA-256 can tell whether the new file is running
+                job.state, job.updated_at = "failed", now()
+                job.why = ("still the old build (SHA-256 differs)" if o.get("sha") else "same version, the meter reports no SHA-256: cannot confirm")
+                notify.notify(device, "reboot_pending", f"Firmware update to {job.ver_to}: {job.why}")
             elif job.state in ("verifying", "rebooting") and o.get("state") != "rolled_back" and device.fw == job.ver_to \
                     and not (o.get("sha") and job.firmware_fk and getattr(db.session.get(Firmware, job.firmware_fk), "sha256", o["sha"]) != o["sha"]):
                 job.state, job.pct, job.why, job.updated_at = "ok", 100, None, now()   # back with the new firmware (its ota_ok event may be stuck in its queue)
