@@ -421,6 +421,18 @@ var PM = (function () {
         if (!l.dataset.all) l.dataset.all = l.textContent;
         l.textContent = n ? (b.dataset.action === 'renew' ? 'Renew selected' : 'End selected') + ' (' + n + ')' : l.dataset.all;
       });
+      allConfirm();
+    }
+    // Renew all / End all on a meter with several channels: the confirmation says how many channels it hits
+    function allConfirm() {
+      var nch = lastLive && lastLive.mode === 'independent' && lastLive.channels ? lastLive.channels.length : 0;
+      if (nch < 2 || selectedChannels().length) return;
+      document.querySelectorAll('#meterHead [data-action="renew"],#meterHead [data-action="end"]').forEach(function (b) {
+        if (!b.querySelector('.pm-lbl')) return;   // the single-channel buttons keep their text
+        b.dataset.confirm = b.dataset.action === 'renew'
+          ? 'Renew ALL ' + nch + ' channels?\n\nEvery running session ends and a new session starts on each of the ' + nch + ' channels.'
+          : 'End ALL ' + nch + ' sessions?\n\nThe relays of all ' + nch + ' channels switch off and stay off until renewed.';
+      });
     }
     function onSelect(e) {
       var t = e.target.closest('.pm-chsel');
@@ -434,7 +446,11 @@ var PM = (function () {
       if (!b || !sel.length) return;
       e.stopPropagation(); e.preventDefault();
       var act = b.dataset.action, names = sel.map(function (i) { return 'CH' + (i + 1); }).join(', ');
-      if (!confirm((act === 'renew' ? 'Start a new session on ' : 'End the session of ') + names + (act === 'renew' ? '?' : ' now? Their relays stay off until renewed.'))) return;
+      var many = sel.length > 1;
+      var text = act === 'renew'
+        ? (many ? 'Renew ' + sel.length + ' channels (' + names + ')?\n\nTheir running sessions end and a new session starts on each.' : 'Start a new session on ' + names + '?')
+        : (many ? 'End the sessions of ' + sel.length + ' channels (' + names + ')?\n\nTheir relays switch off and stay off until renewed.' : 'End the session of ' + names + ' now? Its relay stays off until renewed.');
+      if (!confirm(text)) return;
       b.disabled = true;
       sel.reduce(function (p, i) { return p.then(function () { return post(opt.action, {action: act, ch: i}).then(function (r) { if (!r.ok) toast('CH' + (i + 1) + ': ' + (r.message || r.error), 'danger'); }); }); }, Promise.resolve())
         .then(function () { toast((act === 'renew' ? 'Renewed: ' : 'Ended: ') + names, 'success'); setTimeout(refreshLive, 1200); })
@@ -506,7 +522,7 @@ var PM = (function () {
     });
     applyTareView();
     var origOnLive = onLive;
-    onLive = function (m, local) { lastLive = m; if (m.server_time) clockOffset = m.server_time - Date.now() / 1000; origOnLive(view(m, tared), local); tick(); };
+    onLive = function (m, local) { lastLive = m; allConfirm(); if (m.server_time) clockOffset = m.server_time - Date.now() / 1000; origOnLive(view(m, tared), local); tick(); };
     setInterval(tick, 1000);
 
     onLive(opt.initial);

@@ -4,6 +4,8 @@ Server and firmware share the version number (1.2.8); the server needs firmware 
 
 ## 1.2.8 (server and firmware)
 
+- **Clearer confirmations for Renew / End on several channels**: *Renew all* / *End all* say how many channels they hit, and *Renew selected* / *End selected* with more than one channel list the channels and what happens (sessions end, relays stay off until renewed).
+
 - **Raw (pre-zero) data and a zero typed in by hand, admin only**: for a channel that has a zero, the meter sends the reading as the sensor gave it (`ra`, `rw`) next to the corrected one; the server keeps it for 30 days (new table `RawMeasurement`, created automatically) and an admin ticks **Include raw (before zero)** next to *Export CSV* in Historical data (also used by the per-session CSV links) and gets extra columns with the raw A and W of every channel beside the normal ones (blank where no zero was set). The separate download `/calibration/raw.csv` stays for admins. Admins can also enter a zero (A and W) by hand there (*Set zero by hand*); it is sent to the meter like a measured zero. Managers cannot do either. rbAmp meters (the PZEM firmware has no zero).
 
 - **A failed firmware update changes nothing**: sessions end (or continue, per channel) and the relays go off only after the new firmware is downloaded and checked, right before the restart. Before, they ended when the update *started*, so a failed download (e.g. `net_1`) left the sessions ended and the loads off. "Continue after update" now also works on the PZEM meter.
