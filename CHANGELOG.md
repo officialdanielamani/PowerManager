@@ -1,6 +1,18 @@
 # Changelog
 
-Server and firmware share the version number (1.2.9); the server needs firmware 1.2.3 or newer.
+Server and firmware share the version number (1.2.10); the server needs firmware 1.2.3 or newer.
+
+## 1.2.10 (server and firmware)
+
+Audit of the firmware update path (the only way to reach a remote meter) and of the memory use:
+- **A send batch no longer copies up to 50 readings (about 50 KB of the internal heap for 12 channels) before cutting the message to 8 KB**: the batch stops at the 8 KB budget. This transient was the likely cause of the low heap (lowest 14 KB) seen on the 12-channel meter. The RAM queue of readings is 32 KB (was 64 KB).
+- **Update download: the connection is always closed again** (a reused TLS connection stayed open after a failed update and kept about 40 KB of heap); the download task starts only after the server link is closed (its buffers are free then); the time to confirm a new firmware is 10 minutes (was 2): a weak link needs time to reach the server, and a rollback to the old firmware cost another update.
+- **Update: the rollback note is written and checked before the new image becomes the boot slot**, a note whose image never became the boot slot is dropped, and a full settings memory fails the update (`nvs`) instead of installing without a rollback guard.
+- **Server: events of an earlier update attempt no longer end the next attempt** (a meter on a weak link delivers its events late, behind its backlog: the "failed" of attempt 1 turned attempt 2 into "failed" and its download got 404).
+- Server: gunicorn keeps connections 15 s (a firmware download reuses one connection: no new TLS handshake per piece).
+- Start-up stack of the main task 12 KB (was 16 KB, which costs internal heap); `stack_check.sh` also measures the deepest call chain of `setup()` / `loop()`.
+- Tests: the offline buffer and the update state machine (trial boot, confirm, rollback, crash loop) run on the PC (`host_tests.sh`).
+- Docs: how power, voltage and energy are measured per board (multichannel.md).
 
 ## 1.2.9 (server and firmware)
 

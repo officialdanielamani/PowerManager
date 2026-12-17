@@ -625,7 +625,7 @@ meter that has a tare on any channel.
 Calibration changes the values that sessions, kWh limits and costs are based on, so it is built after zero / tare have been proven
 on a real meter.
 
-## 14. Firmware update over the air (OTA) and USB flash — firmware / server 1.2.3, reworked in 1.2.8 / 1.2.9 (pieces, resume, low memory, keep session)
+## 14. Firmware update over the air (OTA) and USB flash — firmware / server 1.2.3, reworked in 1.2.8 - 1.2.10 (pieces, resume, low memory, keep session)
 
 Status: **implemented** (server + both sketches); tested with the PC tests and the simulated meter, **not yet on real hardware**. The first OTA-capable firmware has to be
 flashed over USB once; after that, updates go from the server. Transport for now: **HTTP(S) only** (the meter downloads the file).

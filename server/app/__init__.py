@@ -10,7 +10,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 from .config import Config
 from .extensions import csrf, db, limiter, login_manager, sock
 
-__version__ = "1.2.9"
+__version__ = "1.2.10"
 log = logging.getLogger("powermanager")
 
 
