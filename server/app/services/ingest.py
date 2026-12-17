@@ -604,6 +604,10 @@ def h_cmd_ack(conn, device, msg):
         calib.on_ack(device, cmd, msg.get("ok"), msg.get("err"))
     elif cmd is not None and cmd.c == "ota":
         firmware_svc.on_cmd_ack(device, cmd)
+        if msg.get("ok") and getattr(conn, "direct", True):
+            # Close the meter's connection right after it accepted the update: a meter with an older firmware keeps it open while it
+            # downloads (two TLS sessions at once, little free memory: it restarted instead). Without it the download has the memory.
+            conn.close(1000)
 
 
 HANDLERS = {

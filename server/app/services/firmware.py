@@ -320,7 +320,7 @@ def on_hello(device, msg):
         device.ota = state
         job = (OtaJob.query.filter_by(device_fk=device.id).filter(OtaJob.state.in_(ACTIVE))
                .order_by(OtaJob.id.desc()).first())
-        if job and job.state == "pending" and job.hits == 0 and device.fw != job.ver_to:
+        if job and job.state == "pending" and job.hits == 0 and device.fw != job.ver_to and now() - job.created_at > 20:  # (a reconnect inside the first seconds is the meter closing its connection for the download)
             # The meter says hello again and never asked for the file: it restarted on the command. Straight after a restart it has the
             # most free memory, so the command is sent again (3 more tries), then the job fails.
             tries = Command.query.filter(Command.device_fk == device.id, Command.c == "ota", Command.created_at >= job.created_at - 5).count()

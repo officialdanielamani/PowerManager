@@ -498,6 +498,7 @@ def test_hello_without_download_sends_the_command_again(app, admin, online):
     n = len(online)
     with app.app_context():
         d = db.session.get(Device, pk)
+        j = OtaJob.query.one(); j.created_at = now() - 30; db.session.commit()
         hello = {"t": "hello", "fw": "1.2.3", "fw_type": "rbamp-mc", "hw": "esp32s3-n16r8", "proto": 1,
                  "ota": {"state": "ok", "ver": "1.2.3"}, "caps": {"channels": 1, "ota": {"slot": 3000000, "layout": LAYOUT}}}
         ingest.handle(FakeConn(), d, hello)
