@@ -75,6 +75,7 @@ static void rollback(const char *why) {
   String prev = p.getString("prev", "");
   String tv = p.getString("try", "");
   p.remove("try");
+  p.remove("tagv");
   p.remove("boots");
   p.putString("rb", why);
   p.putString("rbver", tv);
@@ -91,6 +92,15 @@ void begin(const Hooks &hooks) {
   Preferences p;
   p.begin("ota", false);
   String tv = p.getString("try", "");
+  if (tv.length()) {
+    String tg = p.getString("tagv", "");
+    if (tg.length() && tg != FW_VERSION) {  // the note of an update whose image never became the boot slot (power cut): not a trial
+      p.remove("try");
+      p.remove("tagv");
+      p.remove("boots");
+      tv = "";
+    }
+  }
   if (tv.length()) {
     uint8_t boots = p.getUChar("boots", 0) + 1;
     p.putUChar("boots", boots);
@@ -308,7 +318,39 @@ static void task(void *) {
     newState_ = true;
     if (!hexEq(digest, sha_)) fail = "sha256";
     else if (!scan.found() || strcmp(scan.type, FW_TYPE)) fail = "wrong_type";
-    else if (!Update.end(true)) fail = "flash_end";
+    else {
+      // The rollback note (slot we came from, version on trial) is written and read back BEFORE the image becomes the boot slot: a power
+      // cut in between would otherwise start the new firmware without its rollback guard, and a full settings memory (NVS) would
+      // lose the note without anyone noticing.
+      const esp_partition_t *run = esp_ota_get_running_partition();
+      String prev = run ? run->label : "";
+      Preferences p;
+      bool noted = p.begin("ota", false);
+      if (noted) {
+        p.putString("prev", prev);
+        p.putString("try", ver_);
+        p.putString("tagv", scan.ver);  // the version inside the image: a note whose image never became the boot slot is told by it
+        p.putUChar("boots", 0);
+        p.remove("rb");
+        p.remove("rbver");
+        noted = p.getString("prev", "x") == prev && p.getString("try", "") == String(ver_);
+        if (!noted) {
+          p.remove("try");
+          p.remove("tagv");
+        }
+        p.end();
+      }
+      if (!noted) {
+        fail = "nvs";
+      } else if (!Update.end(true)) {
+        fail = "flash_end";
+        Preferences q;
+        q.begin("ota", false);
+        q.remove("try");  // nothing was installed: no trial
+        q.remove("tagv");
+        q.end();
+      }
+    }
   }
   if (fail) {
     Update.abort();
@@ -317,15 +359,6 @@ static void task(void *) {
     vTaskDelete(nullptr);
     return;
   }
-  const esp_partition_t *run = esp_ota_get_running_partition();
-  Preferences p;
-  p.begin("ota", false);
-  p.putString("prev", run ? run->label : "");
-  p.putString("try", ver_);
-  p.putUChar("boots", 0);
-  p.remove("rb");
-  p.remove("rbver");
-  p.end();
   Serial.printf("[ota] installed %s, restarting\n", ver_);
   phase_ = REBOOTING;
   pct_ = 100;
@@ -416,6 +449,7 @@ void confirm() {
   Preferences p;
   p.begin("ota", false);
   p.remove("try");
+  p.remove("tagv");
   p.remove("boots");
   p.end();
   trial_ = false;

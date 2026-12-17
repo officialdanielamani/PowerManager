@@ -391,7 +391,7 @@ def on_event(device, ev):
     # The events of a meter on a weak link come late, in order, behind its backlog: a "failed" of an earlier attempt can arrive while
     # the next update is already running (or done) and would kill it. An event that happened before this job was created, or that
     # names another version, belongs to an earlier attempt: it is only history.
-    if (d.get("ver") and d["ver"] != job.ver_to) or (not ev.time_estimated and ev.ts and ev.ts < job.created_at - 30):
+    if (ev.type != "ota_ok" and d.get("ver") and d["ver"] != job.ver_to) or (not ev.time_estimated and ev.ts and ev.ts < job.created_at - 30):
         return
     job.updated_at = now()
     if ev.type == "ota_progress":
