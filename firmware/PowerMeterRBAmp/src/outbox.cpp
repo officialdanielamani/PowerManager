@@ -187,28 +187,37 @@ void push(Kind kind, uint32_t seq, const String &json) {
   xSemaphoreGive(lock);
 }
 
-void nextBatch(std::vector<Item> &out, uint16_t max) {
+void nextBatch(std::vector<Item> &out, uint16_t max, size_t maxBytes) {
   out.clear();
   if (!ok) return;
+  size_t bytes = 0;  // JSON collected so far: a batch is copied into RAM, so it stops at the byte budget (at least one item)
+  bool stop = false;  // the byte budget is used up: nothing after this point may be added (the order must stay)
+  auto full = [&](size_t add) { return out.size() >= max || (maxBytes && !out.empty() && bytes + add > maxBytes); };
   xSemaphoreTake(lock, portMAX_DELAY);
-  for (uint32_t n = firstSeg; n && n <= lastSeg && out.size() < max; n++) {
+  for (uint32_t n = firstSeg; n && n <= lastSeg && !full(0) && !stop; n++) {
     File f = LittleFS.open(segPath(n), "r");
-    while (f && f.available() && out.size() < max) {
+    while (f && f.available() && !full(0)) {
       Item it;
       if (!parseLine(f.readStringUntil('\n'), it) || it.seq <= acked) continue;
+      if (it.kind != EVT && full(it.json.length())) {  // the next one goes into the next batch
+        stop = true;
+        break;
+      }
       if (it.kind == EVT) {  // events are sent on their own
         if (out.empty()) out.push_back(it);
         f.close();
         xSemaphoreGive(lock);
         return;
       }
+      bytes += it.json.length();
       out.push_back(it);
     }
     if (f) f.close();
   }
-  for (auto &r : ram) {  // then the newer items still in RAM
-    if (out.size() >= max) break;
+  for (auto &r : ram) {  // then the newer items still in RAM (not after a stop: the order stays)
+    if (stop || full(r.it.json.length())) break;
     if (r.it.seq <= acked) continue;
+    bytes += r.it.json.length();
     out.push_back(r.it);
   }
   xSemaphoreGive(lock);

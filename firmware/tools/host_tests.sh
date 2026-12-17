@@ -9,6 +9,7 @@
 #   7. OTA firmware tag scanner + partition layout hash (src/otatag.h)
 #   8. weekly session reset times (src/weekly.h)
 #   9. rbAmp median of three reads (src/median3.h)
+#  11. offline buffer (src/outbox.cpp): order, 8 KB batches, acknowledged number, low-memory mode
 #  10. MQTT link: the firmware's mqttlink.cpp against a real broker and the server's bridge
 # Needs g++, OpenSSL headers (libssl-dev) and `pip install -r server/requirements-dev.txt`.
 #   firmware/tools/host_tests.sh [path to ArduinoJson/src]
@@ -28,6 +29,7 @@ bash firmware/tools/hwprofile_test/run.sh "$AJ"
 bash firmware/tools/syntax_check/run.sh "$AJ"
 bash firmware/tools/sensorcheck_test/run.sh
 bash firmware/tools/ota_test/run.sh
+bash firmware/tools/outbox_test/run.sh
 g++ -std=c++17 -Ifirmware/PowerMeterRBAmp/src firmware/tools/weekly_test.cpp -o /tmp/weekly_test && /tmp/weekly_test
 g++ -std=c++17 -Ifirmware/PowerMeterRBAmp/src firmware/tools/median3_test.cpp -o /tmp/median3_test && /tmp/median3_test
 TAIL=1 bash firmware/tools/i2c_test/run.sh

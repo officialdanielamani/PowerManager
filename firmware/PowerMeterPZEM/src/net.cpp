@@ -634,7 +634,7 @@ static void flushOutbox() {
   if (!sendRound) return;
   if (awaitingAck && millis() - sentAtMs < ACK_TIMEOUT_MS) return;
   std::vector<outbox::Item> items;
-  outbox::nextBatch(items, leafMode ? MESH_BATCH_MAX : mqttMode ? min<int>(OUTBOX_BATCH_MAX, 25) : OUTBOX_BATCH_MAX);
+  outbox::nextBatch(items, leafMode ? MESH_BATCH_MAX : mqttMode ? min<int>(OUTBOX_BATCH_MAX, 25) : OUTBOX_BATCH_MAX, 8192);  // one message is about 8 KB: do not copy more
   if (items.empty()) {
     if (outbox::dropAcked()) Serial.println("[net] queue held items below the acknowledged number: dropped");
     return;

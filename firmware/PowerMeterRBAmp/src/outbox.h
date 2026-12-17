@@ -24,7 +24,7 @@ void setLowMem(bool on);         // true while a firmware update runs: new readi
 void freeRam();                  // move everything kept in RAM to flash (memory for a firmware update)
 void push(Kind kind, uint32_t seq, const String &json);
 // Oldest unacknowledged items, in order: either one event, or up to `max` telemetry items.
-void nextBatch(std::vector<Item> &out, uint16_t max);
+void nextBatch(std::vector<Item> &out, uint16_t max, size_t maxBytes = 0);  // maxBytes: stop collecting at this much JSON (0 = no limit)
 uint16_t count();
 uint32_t ackedSeq();             // highest acknowledged seq
 bool dropAcked();                // forget items that are already acknowledged; true if any was dropped

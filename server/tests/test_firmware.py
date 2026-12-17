@@ -534,3 +534,28 @@ def test_image_sha_is_the_appended_digest(app, admin):
         open(path, "wb").write(bytes(patched))
         assert fws.image_sha(fw) == bytes(patched[-32:]).hex()
         assert fws.same_build(fw, bytes(patched[-32:]).hex()) and not fws.same_build(fw, "00" * 32)
+
+
+def test_ota_stale_events_of_an_earlier_attempt_are_ignored(app, admin, online):
+    """A meter on a weak link delivers its events late (behind its backlog): the 'failed' of attempt 1 must not kill attempt 2."""
+    upload(admin)
+    pk = ota_meter(app)
+    with app.app_context():
+        fid = Firmware.query.one().id
+    assert admin.post(f"/firmware/{fid}/ota", json={"meter": pk, "confirm": True}).status_code == 200
+    with app.app_context():
+        d = db.session.get(Device, pk)
+        job = OtaJob.query.one()
+        old = job.created_at - 300           # happened five minutes before this job was created
+
+        def evt(seq, ts, **kw):
+            ingest.handle(FakeConn(), d, dict({"t": "evt", "seq": seq, "ts": ts, "tv": 1, "e": "ota_failed", "state": "failed",
+                                               "why": "timeout", "ver": "1.3.0"}, **kw))
+            db.session.commit()
+            db.session.refresh(job)
+        evt(1, old)
+        assert job.state == "pending" and job.why is None            # earlier attempt: history only
+        evt(2, now(), ver="1.2.0")
+        assert job.state == "pending"                                # names another version
+        evt(3, now())
+        assert job.state == "failed" and job.why == "timeout"        # this attempt

@@ -132,7 +132,7 @@
 // ---- outbox (offline buffer on LittleFS; oldest data is dropped when full)
 #define OUTBOX_SEGMENT_ITEMS 50   // items per file
 #define OUTBOX_SEGMENTS 100       // max files: newest ~5000 items are kept
-#define OUTBOX_RAM_ITEMS 200       // kept in RAM until acknowledged
-#define OUTBOX_RAM_BYTES 64000   // ...at most this many bytes
+#define OUTBOX_RAM_ITEMS 100       // kept in RAM until acknowledged
+#define OUTBOX_RAM_BYTES 32000   // ...at most this many bytes (internal heap: the TLS link needs ~50 KB free)
 #define OUTBOX_RAM_MAX_AGE_MS 120000 // ...or this long
 #define OUTBOX_BATCH_MAX 50       // items per message

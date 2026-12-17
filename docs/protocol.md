@@ -752,7 +752,7 @@ The USB way (14.8) needs HTTPS (reverse proxy) or `localhost`: to be tested behi
 | Power loss during the download | The running slot is untouched, nothing is stored in NVS yet: the meter simply boots the old firmware; the download starts over (no resume across a restart). |
 | Power loss right after the install, before the restart | The new image is the boot slot; the meter boots it (the `try` note is written a moment later, so in a very small window the new firmware starts without the rollback guard). |
 | New firmware crashes at boot | After 3 unconfirmed boots it switches back to the old slot and reports `rolled_back` (`boots`). (Loop-task stack overflows are checked by `firmware/tools/stack_check.sh` in CI.) |
-| New firmware runs but cannot reach the server within 120 s (internet or Wi-Fi down just then) | Rolls back to the old firmware (`rolled_back`, `no_server`) even if the new one is good: update again when the link is stable. On a remote meter keep the backup hotspot in mind. |
+| New firmware runs but cannot reach the server within 10 minutes (`OTA_CONFIRM_MS`) (internet or Wi-Fi down just then) | Rolls back to the old firmware (`rolled_back`, `no_server`) even if the new one is good: update again when the link is stable. On a remote meter keep the backup hotspot in mind. |
 | Session running at the install | Ends (`restart`) unless `keep` is set for its channel / the shared session. |
 | Readings during the update | Recorded; no gap in the data, only late (the server shows them after reconnecting; a backlog ≥ 30 items is sent in fast rounds, §2.4). |
 | Hardware profile / second OTA during an update | Refused: `busy`. |
