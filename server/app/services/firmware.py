@@ -28,6 +28,11 @@ TOKEN_MAX_HITS = 3
 REPLACE_AFTER_S = 90   # a pending / downloading job that has not moved for this long may be replaced by a new update
 STALE_S = 15 * 60       # a job that has not moved for this long is shown as lost
 ACTIVE = ("pending", "downloading", "verifying", "rebooting")
+
+
+def _replace_after(job):
+    """Seconds without any sign of life after which a new update may replace this job (the meter's events can be stuck)."""
+    return REPLACE_AFTER_S if job.state in ("pending", "downloading") else 2 * REPLACE_AFTER_S
 _F = rb"[\x21-\x7b\x7d-\x7e]{1,39}"   # printable, no '|'
 TAG_RE = re.compile(rb"PMFWTAG\|(" + _F + rb")\|(" + _F + rb")\|(" + _F + rb")\|")
 FLASH_LINE = re.compile(r"^(0x[0-9a-fA-F]+)\s+(\S+)\s*$")
@@ -219,7 +224,7 @@ def verdict(fw, device, scheduling=False):
     if not m["fw_type"] and m["ota"]:
         blocked.append("The meter did not report its firmware type.")
     job = active_job(device)
-    if job and job.state in ("pending", "downloading") and now() - job.updated_at > REPLACE_AFTER_S:
+    if job and now() - job.updated_at > _replace_after(job):
         warnings.append("An earlier update of this meter has not moved for a while (the meter did not report); it is replaced by this one.")
     elif job:
         blocked.append("A firmware update of this meter is already running.")
@@ -253,7 +258,7 @@ def start(fw, device, user):
     v = verdict(fw, device)
     if v["blocked"]:
         return None, v["blocked"][0]
-    for old in OtaJob.query.filter_by(device_fk=device.id).filter(OtaJob.state.in_(("pending", "downloading"))).all():
+    for old in OtaJob.query.filter_by(device_fk=device.id).filter(OtaJob.state.in_(ACTIVE)).all():
         old.state, old.why, old.updated_at = "failed", "replaced", now()   # (verdict() let it pass: it had not moved)
     job = OtaJob(device_fk=device.id, firmware_fk=fw.id, token=secrets.token_urlsafe(24), state="pending",
                  ver_from=device.fw or "", ver_to=fw.version, fw_title=fw.title,
@@ -315,11 +320,18 @@ def on_hello(device, msg):
         device.ota = state
         job = (OtaJob.query.filter_by(device_fk=device.id).filter(OtaJob.state.in_(ACTIVE))
                .order_by(OtaJob.id.desc()).first())
-        if job and job.state == "pending" and job.hits == 0 and now() - job.created_at > 60 and device.fw != job.ver_to:
-            # the meter said hello again and never asked for the file: it restarted (or crashed) on the command
-            job.state, job.why, job.updated_at = "failed", "restarted before the download (see Get meter info: Last reset)", now()
-            notify.notify(device, "reboot_pending", f"Firmware update to {job.ver_to} failed: the meter restarted without downloading it")
-            job = None
+        if job and job.state == "pending" and job.hits == 0 and device.fw != job.ver_to:
+            # The meter says hello again and never asked for the file: it restarted on the command. Straight after a restart it has the
+            # most free memory, so the command is sent again (3 more tries), then the job fails.
+            tries = Command.query.filter(Command.device_fk == device.id, Command.c == "ota", Command.created_at >= job.created_at - 5).count()
+            last = (Command.query.filter(Command.device_fk == device.id, Command.c == "ota").order_by(Command.id.desc()).first())
+            if tries < 4 and last is not None and job.expires_at > now() + 30:
+                commands.issue(device, "ota", dict(last.params or {}), None)
+                job.updated_at = now()
+            elif now() - job.created_at > 60:
+                job.state, job.why, job.updated_at = "failed", "restarted before the download (see Get meter info: Last reset)", now()
+                notify.notify(device, "reboot_pending", f"Firmware update to {job.ver_to} failed: the meter restarted without downloading it")
+                job = None
         if job and job.state in ("rebooting", "downloading", "verifying"):
             if o.get("state") == "rolled_back":
                 job.state, job.why, job.updated_at = "rolled_back", str(o.get("why") or "")[:60], now()

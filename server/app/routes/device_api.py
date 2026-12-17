@@ -141,6 +141,44 @@ def _auth_device():
     return device, None
 
 
+_bad_logged = {}
+_NONFINITE = re.compile(r"(?<![\w\"])-?(?:nan|inf(?:inity)?)(?![\w\"])", re.I)
+
+
+def _repair_frame(data, device_id):
+    """A frame that is not valid JSON (a cut-off message, or nan/inf written as text). It used to be dropped without a word, so a
+    meter that kept sending the same broken batch looked connected but stored nothing. Now: log it (once a minute), read what can
+    be read (non-finite numbers become null; a cut-off telemetry message keeps its complete items) and answer as usual."""
+    text = data.decode("utf-8", "replace") if isinstance(data, (bytes, bytearray)) else str(data)
+    msg = None
+    try:
+        msg = json.loads(_NONFINITE.sub("null", text))
+        how = "non-finite numbers read as null"
+    except ValueError:
+        how = None
+    if msg is None and text.startswith('{"t":"tel"') and '"items":[' in text:
+        head, _, rest = text.partition('"items":[')
+        items, pos, dec = [], 0, json.JSONDecoder()
+        while True:
+            rest_s = rest[pos:].lstrip(" ,")
+            pos = len(rest) - len(rest_s)
+            try:
+                it, end = dec.raw_decode(rest_s)
+            except ValueError:
+                break
+            if not isinstance(it, dict):
+                break
+            items.append(it)
+            pos += end
+        if items:
+            msg, how = {"t": "tel", "items": items}, f"cut-off message: kept {len(items)} complete item(s)"
+    if time.monotonic() - _bad_logged.get(device_id, -999) > 60:
+        _bad_logged[device_id] = time.monotonic()
+        log.warning("%s: a message of %d bytes is not valid JSON (%s); start %r end %r", device_id, len(text),
+                    how or "dropped", text[:60], text[-60:])
+    return msg if isinstance(msg, dict) else None
+
+
 @sock.route(WS_PATH, bp=bp)
 def device_ws(ws):
     device, close_code = _auth_device()
@@ -182,7 +220,9 @@ def device_ws(ws):
             try:
                 msg = json.loads(data)
             except (TypeError, ValueError):
-                continue
+                msg = _repair_frame(data, device_id)
+                if msg is None:
+                    continue
             if not isinstance(msg, dict):
                 continue
             try:

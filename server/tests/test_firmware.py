@@ -461,6 +461,7 @@ def test_hello_without_download_fails_the_job(app, admin, online):
         d = db.session.get(Device, pk)
         job = OtaJob.query.one()
         job.created_at = now() - 120
+        job.expires_at = now() + 10                                       # no time left for another try
         db.session.commit()
         ingest.handle(FakeConn(), d, {"t": "hello", "fw": "1.2.0", "fw_type": "rbamp-mc", "hw": "esp32s3-n16r8", "proto": 1,
                                       "ota": {"state": "ok", "ver": "1.2.0"}, "caps": {"channels": 1, "ota": {"slot": 3000000, "layout": LAYOUT}}})
@@ -486,3 +487,28 @@ def test_same_version_needs_the_sha_to_count_as_done(app, admin, online):
                                       "ota": {"state": "ok", "ver": d.fw}, "caps": {"channels": 1, "ota": {"slot": 3000000, "layout": LAYOUT}}})
         db.session.refresh(job)
         assert job.state == "failed" and "cannot confirm" in job.why
+
+
+def test_hello_without_download_sends_the_command_again(app, admin, online):
+    upload(admin)
+    pk = ota_meter(app)
+    with app.app_context():
+        fid = Firmware.query.one().id
+    assert admin.post(f"/firmware/{fid}/ota", json={"meter": pk, "confirm": True}).status_code == 200
+    n = len(online)
+    with app.app_context():
+        d = db.session.get(Device, pk)
+        hello = {"t": "hello", "fw": "1.2.3", "fw_type": "rbamp-mc", "hw": "esp32s3-n16r8", "proto": 1,
+                 "ota": {"state": "ok", "ver": "1.2.3"}, "caps": {"channels": 1, "ota": {"slot": 3000000, "layout": LAYOUT}}}
+        ingest.handle(FakeConn(), d, hello)
+        job = OtaJob.query.one()
+        assert job.state == "pending"
+    assert len(online) == n + 1 and online[-1]["c"] == "ota"
+    # an update may replace a job that is stuck in "verifying" too
+    with app.app_context():
+        d = db.session.get(Device, pk)
+        job = OtaJob.query.one()
+        job.state, job.updated_at = "verifying", now() - 400
+        db.session.commit()
+        job2, err = fws.start(Firmware.query.one(), d, None)
+        assert err is None and job2.id != job.id

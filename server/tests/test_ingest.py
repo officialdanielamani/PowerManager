@@ -376,3 +376,14 @@ def test_bad_telemetry_item_does_not_block_the_queue(app, device, monkeypatch):
     acks = [m for m in conn.sent if m["t"] == "ack"]
     assert acks and acks[-1]["last_seq"] == 3
     assert Measurement.query.filter_by(device_fk=device.id).count() == 2
+
+
+def test_broken_frames_are_read_as_far_as_possible():
+    from app.routes.device_api import _repair_frame
+    ok = '{"seq":5,"ts":1,"x":[1,2]}'
+    cut = '{"t":"tel","items":[' + ok + ',{"seq":6,"ts":2,"x":[1,' 
+    m = _repair_frame(cut, "T1")
+    assert m["t"] == "tel" and [i["seq"] for i in m["items"]] == [5]
+    m = _repair_frame('{"t":"tel","items":[{"seq":7,"v":nan,"w":-inf}]}', "T1")
+    assert m["items"][0]["v"] is None and m["items"][0]["w"] is None
+    assert _repair_frame("garbage", "T1") is None
