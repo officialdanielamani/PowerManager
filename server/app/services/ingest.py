@@ -331,6 +331,21 @@ def _tel_item(conn, device, item, seq):
 
 
 def h_tel(conn, device, msg):
+    """Stores the items. An item that fails is skipped (and acknowledged): else the meter sends the same batch again and again."""
+    skip, cur = set(), [None]
+    for _ in range(6):
+        try:
+            return _h_tel(conn, device, msg, skip, cur)
+        except Exception:
+            if cur[0] is None or cur[0] in skip:
+                raise
+            log.exception("%s: telemetry item seq %s could not be stored, skipped", device.device_id, cur[0])
+            skip.add(cur[0])
+            db.session.rollback()
+    raise RuntimeError("too many failing telemetry items")
+
+
+def _h_tel(conn, device, msg, skip, cur):
     items = msg.get("items") or []
     newest, latest_t = None, None
     for item in items[:200]:
@@ -340,13 +355,12 @@ def h_tel(conn, device, msg):
             seq = int(item["seq"])
         except (TypeError, ValueError):
             continue
-        try:
-            with db.session.begin_nested():  # one bad item must not block the ones behind it (the meter would send the batch forever)
-                ts, est, rows, temps = _tel_item(conn, device, item, seq)
-        except Exception:
-            log.exception("%s: telemetry item seq %s could not be stored, skipped", device.device_id, seq)
+        if seq in skip:
             _bump_seq(device, seq)
             continue
+        cur[0] = seq
+        ts, est, rows, temps = _tel_item(conn, device, item, seq)
+        cur[0] = None
         if temps is not None and (latest_t is None or ts >= latest_t[1]):
             latest_t = (temps[0], ts, temps[1])
         _bump_seq(device, seq)
@@ -528,10 +542,15 @@ def h_evt(conn, device, msg):
         db.session.add(ev)
         db.session.flush()
         try:
-            with db.session.begin_nested():  # the event stays stored, a failing side effect must not block the meter's queue
-                process_event(device, ev)
-        except Exception:
+            process_event(device, ev)
+        except Exception:  # the event stays stored; a failing side effect must not block the meter's queue
             log.exception("%s: event %s (seq %s) could not be processed, skipped", device.device_id, ev.type, seq)
+            db.session.rollback()
+            device = db.session.get(Device, device.id)
+            ev = Event(device_fk=device.id, gen=device.pair_gen, seq=seq, ts=ts, type=str(msg.get("e", "unknown"))[:32],
+                       ch=ch if isinstance(ch, int) else None, data=data, time_estimated=est)
+            db.session.add(ev)
+            db.session.flush()
     _bump_seq(device, seq)
     conn.send({"t": "ack", "last_seq": device.last_seq, "time": now()})
 
