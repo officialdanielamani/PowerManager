@@ -1,11 +1,12 @@
 """Meter-facing endpoints: pairing (HTTPS) and runtime WebSocket (docs/protocol.md)."""
 import json
+import os
 import logging
 import re
 import secrets
 import time
 
-from flask import Blueprint, abort, jsonify, request, send_file
+from flask import Blueprint, Response, abort, current_app, jsonify, request
 from simple_websocket import ConnectionClosed
 
 from ..extensions import db, limiter, sock
@@ -235,4 +236,19 @@ def ota_download(token):
     path = fw_svc.file_path(fw, fw.files["app"])
     if path is None:
         abort(404)
-    return send_file(path, mimetype="application/octet-stream", as_attachment=False, max_age=0)
+    job_id, app = job.id, current_app._get_current_object()
+
+    def body():  # streamed here (not send_file) to know when the whole file has gone out
+        with open(path, "rb") as fh:
+            while True:
+                chunk = fh.read(16384)
+                if not chunk:
+                    break
+                yield chunk
+        with app.app_context():  # also when the meter's own events do not arrive: the job follows the download itself
+            fw_svc.download_done(job_id)
+            db.session.remove()
+    resp = Response(body(), mimetype="application/octet-stream")
+    resp.headers["Content-Length"] = str(os.path.getsize(path))
+    resp.headers["Cache-Control"] = "no-store"
+    return resp

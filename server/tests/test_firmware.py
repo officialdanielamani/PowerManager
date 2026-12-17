@@ -418,3 +418,34 @@ def test_schedule_missed_and_deleted_firmware(app, admin, monkeypatch):
     admin.post("/firmware/delete", data={"ids": [fid]})
     with app.app_context():
         assert db.session.get(FirmwareSchedule, sid2).state == "cancelled"
+
+
+def test_update_works_without_the_meters_events(app, admin, online):
+    """The meter's events can be stuck in its queue: the job follows the download and the new hello, and a job that does not move can be replaced."""
+    upload(admin)
+    pk = ota_meter(app)
+    with app.app_context():
+        fid = Firmware.query.one().id
+    assert admin.post(f"/firmware/{fid}/ota", json={"meter": pk, "confirm": True}).status_code == 200
+    cmd = online[-1]
+    r = app.test_client().get(cmd["path"])
+    assert r.status_code == 200 and len(r.data) == cmd["size"]
+    r.close()
+    with app.app_context():
+        d = db.session.get(Device, pk)
+        job = OtaJob.query.one()
+        assert job.state == "verifying" and job.pct == 100               # the whole file went out
+        ingest.handle(FakeConn(), d, {"t": "hello", "fw": "1.3.0", "fw_type": "rbamp-mc", "hw": "esp32s3-n16r8", "proto": 1,
+                                      "ota": {"state": "trial", "ver": "1.3.0"}, "caps": {"channels": 1, "ota": {"slot": 3000000, "layout": LAYOUT}}})
+        db.session.refresh(job)
+        assert job.state == "ok"
+    # a job that never moved is replaced by the next update
+    with app.app_context():
+        d = db.session.get(Device, pk)
+        job, err = fws.start(Firmware.query.one(), d, None)
+        assert err is None
+        job.updated_at = now() - 200
+        db.session.commit()
+        job2, err2 = fws.start(Firmware.query.one(), d, None)
+        assert err2 is None and job2.id != job.id
+        assert db.session.get(OtaJob, job.id).state == "failed" and db.session.get(OtaJob, job.id).why == "replaced"

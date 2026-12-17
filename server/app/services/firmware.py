@@ -25,6 +25,7 @@ MAX_ZIP = 64 * 1024 * 1024
 MAX_MEMBERS = 300
 TOKEN_TTL_S = 600
 TOKEN_MAX_HITS = 3
+REPLACE_AFTER_S = 90   # a pending / downloading job that has not moved for this long may be replaced by a new update
 STALE_S = 15 * 60       # a job that has not moved for this long is shown as lost
 ACTIVE = ("pending", "downloading", "verifying", "rebooting")
 _F = rb"[\x21-\x7b\x7d-\x7e]{1,39}"   # printable, no '|'
@@ -218,7 +219,9 @@ def verdict(fw, device, scheduling=False):
     if not m["fw_type"] and m["ota"]:
         blocked.append("The meter did not report its firmware type.")
     job = active_job(device)
-    if job:
+    if job and job.state in ("pending", "downloading") and now() - job.updated_at > REPLACE_AFTER_S:
+        warnings.append("An earlier update of this meter has not moved for a while (the meter did not report); it is replaced by this one.")
+    elif job:
         blocked.append("A firmware update of this meter is already running.")
     a, b = _ver_tuple(m["fw"]), _ver_tuple(fw.version)
     if a and b and b < a:
@@ -250,6 +253,8 @@ def start(fw, device, user):
     v = verdict(fw, device)
     if v["blocked"]:
         return None, v["blocked"][0]
+    for old in OtaJob.query.filter_by(device_fk=device.id).filter(OtaJob.state.in_(("pending", "downloading"))).all():
+        old.state, old.why, old.updated_at = "failed", "replaced", now()   # (verdict() let it pass: it had not moved)
     job = OtaJob(device_fk=device.id, firmware_fk=fw.id, token=secrets.token_urlsafe(24), state="pending",
                  ver_from=device.fw or "", ver_to=fw.version, fw_title=fw.title,
                  expires_at=now() + TOKEN_TTL_S, created_by=user.id if user else None)
@@ -274,15 +279,25 @@ def job_view(job):
 def download(token):
     """The file of a job for the meter (one-time token: a few tries within the time limit). Returns (job, fw) or (None, None)."""
     job = OtaJob.query.filter_by(token=token).first()
-    if job is None or job.state not in ("pending", "downloading") or job.expires_at < now() or job.hits >= TOKEN_MAX_HITS:
+    if job is None or job.state not in ("pending", "downloading", "verifying") or job.expires_at < now() or job.hits >= TOKEN_MAX_HITS:
         return None, None
     fw = db.session.get(Firmware, job.firmware_fk) if job.firmware_fk else None
     if fw is None:
         return None, None
     job.hits += 1
     job.updated_at = now()
+    if job.state == "pending":
+        job.state, job.pct = "downloading", 0   # seen on the server itself: the meter's own events may be stuck in its queue
     db.session.commit()
     return job, fw
+
+
+def download_done(job_id):
+    """The whole file went out: the meter now checks it and restarts."""
+    job = db.session.get(OtaJob, job_id)
+    if job is not None and job.state in ("pending", "downloading"):
+        job.state, job.pct, job.updated_at = "verifying", 100, now()
+        db.session.commit()
 
 
 # ---------------------------------------------------------------- meter -> server
@@ -304,6 +319,10 @@ def on_hello(device, msg):
                 job.state, job.why, job.updated_at = "rolled_back", str(o.get("why") or "")[:60], now()
                 notify.notify(device, "reboot_pending",
                               f"Firmware update to {job.ver_to} rolled back ({o.get('why') or 'unknown'}): the meter runs {device.fw} again")
+            elif job.state in ("verifying", "rebooting") and o.get("state") != "rolled_back" and device.fw == job.ver_to \
+                    and not (o.get("sha") and job.firmware_fk and getattr(db.session.get(Firmware, job.firmware_fk), "sha256", o["sha"]) != o["sha"]):
+                job.state, job.pct, job.why, job.updated_at = "ok", 100, None, now()   # back with the new firmware (its ota_ok event may be stuck in its queue)
+                notify.notify(device, "reboot_pending", f"Meter updated to firmware {job.ver_to}")
             elif o.get("state") == "trial" and device.fw == job.ver_to:
                 job.state, job.pct, job.updated_at = "rebooting", 100, now()   # back with the new firmware, waiting for confirm
 
