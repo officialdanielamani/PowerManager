@@ -3,6 +3,8 @@
 struct HTTPClient {
   void setTimeout(uint16_t) {}
   void setConnectTimeout(uint16_t) {}
+  void setReuse(bool) {}
+  void addHeader(const String &, const String &) {}
   bool begin(WiFiClient &, const String &) { return true; }
   int GET() { return 200; }
   int getSize() { return 0; }

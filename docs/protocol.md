@@ -663,8 +663,12 @@ builds the address from the server it is paired with (scheme, host, port; so a r
 slot while it computes the SHA-256 and scans the stream for the firmware tag. It checks size, SHA-256 and that the tag type equals
 its own `FW_TYPE`, then switches the boot slot and restarts. Events: `ota_progress` {state: downloading | verifying | rebooting, pct,
 ver} (downloading every 10 %), `ota_failed` {why: size, sha256, wrong_type, timeout, flash_write, http_<code>, net_<code> ...}, `ota_ok`
-{ver} after the confirmation. A failed download changes nothing (the sessions stay ended). The token is valid about 10 minutes and for
-3 downloads. The hardware profile command is refused (`busy`) while an update runs.
+{ver} after the confirmation. A failed download changes nothing (sessions and relays run as before; they end only after the image is
+installed). The download is made for a weak connection: the meter fetches the image in pieces of 16 KB (`Range: bytes=a-b`, answer
+206 with `Content-Range`; one connection is reused), and after a break it resumes at the byte where it stopped (the SHA-256 and flash
+write go on) with growing waits of 2-16 s; the Wi-Fi may drop meanwhile. It fails (`net_<code>` / `timeout` / `no_wifi`) only after 10
+minutes without a new byte. The server shows the progress from the requested range. The token is valid 10 minutes after its last
+request and for 2000 requests; a request without `Range` (older firmware) gets the whole file. The hardware profile command is refused (`busy`) while an update runs.
 
 Rollback is done by the app (the prebuilt Arduino bootloader has no rollback support): before the restart the meter stores in NVS
 (namespace `ota`) `prev` (slot it came from) and `try` (the new version); every boot of a `try` firmware counts (`boots`). The new

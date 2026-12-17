@@ -24,7 +24,7 @@ from . import commands, hub, notify
 MAX_ZIP = 64 * 1024 * 1024
 MAX_MEMBERS = 300
 TOKEN_TTL_S = 600
-TOKEN_MAX_HITS = 3
+TOKEN_MAX_HITS = 2000   # one request per chunk (and per retry) of a meter on a weak connection
 REPLACE_AFTER_S = 90   # a pending / downloading job that has not moved for this long may be replaced by a new update
 STALE_S = 15 * 60       # a job that has not moved for this long is shown as lost
 ACTIVE = ("pending", "downloading", "verifying", "rebooting")
@@ -306,8 +306,10 @@ def job_view(job):
             "idle": max(0, now() - job.updated_at)}
 
 
-def download(token):
-    """The file of a job for the meter (one-time token: a few tries within the time limit). Returns (job, fw) or (None, None)."""
+def download(token, start=0):
+    """The file of a job for the meter (the token lives TOKEN_TTL_S after the last request: a meter on a weak connection fetches the
+    file in small ranges and resumes after a break). `start` = first byte asked for: shown as the progress, as the meter's own
+    events may be stuck while it updates. Returns (job, fw) or (None, None)."""
     job = OtaJob.query.filter_by(token=token).first()
     if job is None or job.state not in ("pending", "downloading", "verifying") or job.expires_at < now() or job.hits >= TOKEN_MAX_HITS:
         return None, None
@@ -316,8 +318,10 @@ def download(token):
         return None, None
     job.hits += 1
     job.updated_at = now()
-    if job.state == "pending":
-        job.state, job.pct = "downloading", 0   # seen on the server itself: the meter's own events may be stuck in its queue
+    job.expires_at = now() + TOKEN_TTL_S
+    if job.state in ("pending", "downloading"):
+        job.state = "downloading"               # seen on the server itself: the meter's own events may be stuck in its queue
+        job.pct = max(0, min(99, int(start * 100 // max(1, fw.size))))
     db.session.commit()
     return job, fw
 

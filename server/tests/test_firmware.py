@@ -201,9 +201,14 @@ def test_ota_flow(app, admin, online):
     # the meter downloads the file with the one-time token (no login)
     dl = app.test_client().get(cmd["path"])
     assert dl.status_code == 200 and dl.data[:1] == b"\xe9" and len(dl.data) == cmd["size"]
-    for _ in range(2):
-        assert app.test_client().get(cmd["path"]).status_code == 200
-    assert app.test_client().get(cmd["path"]).status_code == 404           # at most 3 downloads
+    # a meter on a weak connection fetches it in ranges and resumes
+    c = app.test_client()
+    r1 = c.get(cmd["path"], headers={"Range": "bytes=0-99"})
+    assert r1.status_code == 206 and len(r1.data) == 100 and r1.headers["Content-Range"] == f"bytes 0-99/{cmd['size']}"
+    r2 = c.get(cmd["path"], headers={"Range": "bytes=100-"})
+    assert r2.status_code == 206 and r1.data + r2.data == dl.data
+    assert c.get(cmd["path"], headers={"Range": f"bytes={cmd['size']}-"}).status_code == 416
+    assert c.get(cmd["path"], headers={"Range": "bytes=abc"}).status_code == 416
     assert app.test_client().get("/api/v1/ota/nope").status_code == 404
     # events of the meter
     with app.app_context():

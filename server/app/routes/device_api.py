@@ -267,28 +267,52 @@ def device_ws(ws):
 
 
 @bp.get("/api/v1/ota/<token>")
-@limiter.limit("30 per minute")
+@limiter.limit("600 per minute")
 def ota_download(token):
-    """The firmware image for a meter: the one-time token of the update job is the only credential (docs/protocol.md §14.3)."""
-    job, fw = fw_svc.download(token)
+    """The firmware image for a meter: the one-time token of the update job is the only credential (docs/protocol.md §14.3).
+    Supports `Range: bytes=a-b` (206): a meter on a weak connection fetches it in small pieces and resumes after a break."""
+    rng = (request.headers.get("Range") or "").strip()
+    start, end = 0, None
+    if rng:
+        m = re.fullmatch(r"bytes=(\d+)-(\d*)", rng)
+        if not m:
+            abort(416)
+        start, end = int(m.group(1)), (int(m.group(2)) if m.group(2) else None)
+    job, fw = fw_svc.download(token, start)
     if job is None:
         abort(404)
     path = fw_svc.file_path(fw, fw.files["app"])
     if path is None:
         abort(404)
+    total = os.path.getsize(path)
+    if end is None or end >= total:
+        end = total - 1
+    if start >= total or end < start:
+        resp = Response(status=416)
+        resp.headers["Content-Range"] = f"bytes */{total}"
+        return resp
+    length = end - start + 1
     job_id, app = job.id, current_app._get_current_object()
+    last = end == total - 1
 
     def body():  # streamed here (not send_file) to know when the whole file has gone out
+        left = length
         with open(path, "rb") as fh:
-            while True:
-                chunk = fh.read(16384)
+            fh.seek(start)
+            while left > 0:
+                chunk = fh.read(min(16384, left))
                 if not chunk:
                     break
+                left -= len(chunk)
                 yield chunk
-        with app.app_context():  # also when the meter's own events do not arrive: the job follows the download itself
-            fw_svc.download_done(job_id)
-            db.session.remove()
-    resp = Response(body(), mimetype="application/octet-stream")
-    resp.headers["Content-Length"] = str(os.path.getsize(path))
+        if last and left == 0:
+            with app.app_context():  # also when the meter's own events do not arrive: the job follows the download itself
+                fw_svc.download_done(job_id)
+                db.session.remove()
+    resp = Response(body(), status=206 if rng else 200, mimetype="application/octet-stream")
+    resp.headers["Content-Length"] = str(length)
+    resp.headers["Accept-Ranges"] = "bytes"
+    if rng:
+        resp.headers["Content-Range"] = f"bytes {start}-{end}/{total}"
     resp.headers["Cache-Control"] = "no-store"
     return resp

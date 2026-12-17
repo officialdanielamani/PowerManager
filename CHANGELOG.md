@@ -4,6 +4,9 @@ Server and firmware share the version number (1.2.8); the server needs firmware 
 
 ## 1.2.8 (server and firmware)
 
+- Firmware update for a weak connection: the meter downloads in 16 KB pieces (HTTP Range, one reused connection) and resumes at the
+  same byte after a break or a Wi-Fi drop (waits 2-16 s between tries, gives up only after 10 minutes without progress). The server
+  supports Range and shows the progress itself.
 - **Clearer confirmations for Renew / End on several channels**: *Renew all* / *End all* say how many channels they hit, and *Renew selected* / *End selected* with more than one channel list the channels and what happens (sessions end, relays stay off until renewed).
 
 - **Raw (pre-zero) data and a zero typed in by hand, admin only**: for a channel that has a zero, the meter sends the reading as the sensor gave it (`ra`, `rw`) next to the corrected one; the server keeps it for 30 days (new table `RawMeasurement`, created automatically) and an admin ticks **Include raw (before zero)** next to *Export CSV* in Historical data (also used by the per-session CSV links) and gets extra columns with the raw A and W of every channel beside the normal ones (blank where no zero was set). The separate download `/calibration/raw.csv` stays for admins. Admins can also enter a zero (A and W) by hand there (*Set zero by hand*); it is sent to the meter like a measured zero. Managers cannot do either. rbAmp meters (the PZEM firmware has no zero).
