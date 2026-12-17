@@ -150,6 +150,7 @@ def default_cfg(n_channels=1):
         "daily_at": "00:00",
         "week": {},
         "auto": False,
+        "keep": False,
         "ch": [{"kwh_max": 0.0, "kwh_action": DEFAULT_KWH_ACTION, "amp_max": 0.0} for _ in range(n_channels)],
         "volt_min": 0.0,           # 0 = no lower limit
         "volt_max": 0.0,           # 0 = no upper limit
@@ -192,7 +193,7 @@ def hw_label(sig):
 
 def _mc_channel_default():
     return {"name": "", "amp_max": 0.0, "kwh_max": 0.0, "kwh_action": DEFAULT_KWH_ACTION,
-            "sess_mode": "none", "dur_min": 1440, "daily_at": "00:00", "week": {}, "auto": False, "disabled": False}
+            "sess_mode": "none", "dur_min": 1440, "daily_at": "00:00", "week": {}, "auto": False, "keep": False, "disabled": False}
 
 
 def default_for(device):
@@ -291,6 +292,7 @@ def _parse_sess(form, sfx, errors, label):
         out["daily_at"] = "00:00"
     out["week"] = parse_week(form, sfx, errors, label, out["sess_mode"] == "weekly")
     out["auto"] = form.get("auto" + sfx) == "on"
+    out["keep"] = form.get("keep" + sfx) == "on"
     return out
 
 
@@ -361,6 +363,7 @@ def parse_form(form, device):
         errors.append("Daily reset time must be HH:MM")
     cfg["week"] = parse_week(form, "", errors, "", cfg["sess_mode"] == "weekly")
     cfg["auto"] = form.get("auto") == "on"
+    cfg["keep"] = form.get("keep") == "on"
 
     rating = amp_rating(device)
     for i, ch in enumerate([] if device.is_mc else cfg["ch"]):
@@ -405,7 +408,7 @@ def _sess_doc(c):
     wk = week_utc_minutes(c.get("week")) if sess_mode == "weekly" else []
     if sess_mode == "weekly" and not wk:
         sess_mode = "none"
-    sess = {"mode": sess_mode, "auto": bool(c.get("auto"))}
+    sess = {"mode": sess_mode, "auto": bool(c.get("auto")), "keep": bool(c.get("keep"))}
     if sess_mode == "weekly":
         sess["wk"] = wk
     if sess_mode == "daily":

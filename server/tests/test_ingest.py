@@ -113,7 +113,7 @@ def test_daily_reset_converted_to_utc(app):
         cfg = devconfig.default_cfg(1)
         cfg.update(sess_mode="daily", daily_at="01:00", auto=True)
         doc = devconfig.to_device(cfg, 2)
-    assert doc["cfg"]["sess"] == {"mode": "daily", "auto": True, "daily_utc_min": 17 * 60}
+    assert doc["cfg"]["sess"] == {"mode": "daily", "auto": True, "keep": False, "daily_utc_min": 17 * 60}
 
 
 def test_rollups_and_history(app, device):

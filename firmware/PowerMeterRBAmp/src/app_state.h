@@ -39,6 +39,7 @@ struct SessConfig {
   uint16_t wk[7] = {0};
   uint32_t dur_min = 1440;
   bool auto_renew = false;
+  bool keep = false;       // a firmware update restart does not end the running session (it continues with its kWh and time)
 };
 
 // Schedule Next Session (docs/protocol.md §3 `next`): new limits and session details that replace the current ones at `at` (epoch).

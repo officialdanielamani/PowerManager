@@ -107,6 +107,7 @@
       </div>
       <div class="mb-2" data-mode="weekly">{{ week_picker('', cfg.get('week')) }}</div>
       <div class="form-check"><input class="form-check-input" type="checkbox" name="auto" id="auto" {{ chk('auto', cfg.auto) }}><label class="form-check-label" for="auto">Auto renew session</label></div>
+      <div class="form-check"><input class="form-check-input" type="checkbox" name="keep" id="keep" {{ chk('keep', cfg.keep) }}><label class="form-check-label" for="keep">Continue the session after a firmware update restart</label></div>
     {% endcall %}
 
     {% call section('offline', groups.offline) %}

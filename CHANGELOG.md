@@ -4,6 +4,9 @@ Server and firmware share the version number (1.2.8); the server needs firmware 
 
 ## 1.2.8 (server and firmware)
 
+- **Continue the session after a firmware update restart** (Configure → each channel, and the shared session): with it on, the running session is not ended by the update restart; it continues after the meter is back with its kWh used so far and its time (the clock keeps counting while the meter restarts; energy used during the restart itself is not measured). Off (default): as before, the session ends and, with Auto renew, a new one starts. rbAmp meters only. The settings store layout changed (the server sends the config again after the update).
+- `firmware/tools/stack_check.sh` (also in CI): fails when a function needs a big stack frame, to catch a boot crash like the stack overflow fixed above before it reaches a meter.
+
 - **Backlog is sent faster**: with 30 or more readings waiting, the meter does not wait for the next "send every" time; it starts sending at once (checked every 5 s) and goes on batch after batch until the queue is empty. Less memory used, data arrives sooner. (`OUTBOX_FAST_ITEMS`, `OUTBOX_FAST_EVERY_MS` in config.h, optional.)
 
 - **Firmware crash loop at start-up fixed** ("Stack canary watchpoint triggered (loopTask)"): the AUX relay start-up built a 6.4 KB temporary on the 8 KB start-up stack; now reset in place, and the start-up stack is 16 KB. Both firmwares were built here (arduino-cli, esp32 core 3.3.5) and no function uses more than 1 KB of stack any more.

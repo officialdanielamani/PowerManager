@@ -111,6 +111,9 @@ jobs:
         run: firmware/tools/setup_arduino.sh
       - name: Compile
         run: firmware/tools/build.sh ${{ matrix.sketch }} ${{ matrix.variant }}
+      - name: Stack frames (boot crash guard)
+        if: matrix.variant == 'default'
+        run: firmware/tools/stack_check.sh ${{ matrix.sketch }}
       - uses: actions/upload-artifact@v4
         if: matrix.variant == 'default'
         with:

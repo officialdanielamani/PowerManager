@@ -329,6 +329,7 @@ static bool parseSess(JsonObject s, SessConfig &out, String &err, const char *fi
   if (out.mode == SESS_WEEKLY && !out.nwk) { err = field; return false; }
   out.dur_min = dur;
   out.auto_renew = s["auto"] | false;
+  out.keep = s["keep"] | false;
   return true;
 }
 

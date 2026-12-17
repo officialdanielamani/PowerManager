@@ -267,6 +267,9 @@
       <div class="form-check mb-2"><input class="form-check-input" type="checkbox" name="auto" id="auto" {{ chk('auto', cfg.auto) }}>
         <label class="form-check-label" for="auto">Auto renew session</label>
         <div class="form-text">Off: when the session ends the relay stays OFF until [Renew Now].</div></div>
+      <div class="form-check mb-2"><input class="form-check-input" type="checkbox" name="keep" id="keep" {{ chk('keep', cfg.keep) }}>
+        <label class="form-check-label" for="keep">Continue the session after a firmware update restart</label>
+        <div class="form-text">Off: a firmware update restart ends the session (a new one starts at once with Auto renew). On: the running session goes on with its kWh and time.</div></div>
       {% if d.is_mc %}{{ next_panel('m', none, cfg.get('next'), cfg, none, false, '', '', 'kwh_max', 'kwh_action') }}
       {% else %}{{ next_panel('m', none, cfg.get('next'), cfg, none, true, '', 'amp_max_0', 'kwh_max_0', 'kwh_action_0') }}{% endif %}
       </div>
@@ -363,6 +366,7 @@
           <span data-chsess="{{ i }}" data-for="daily"><input class="form-control form-control-sm" type="time" name="daily_at_{{ i }}" value="{{ val('daily_at_' ~ i, c.get('daily_at', '00:00')) }}"></span>
           <span data-chsess="{{ i }}" data-for="weekly">{{ week_picker('_' ~ i, c.get('week')) }}</span>
           <div class="form-check mb-0"><input class="form-check-input" type="checkbox" name="auto_{{ i }}" id="auto_{{ i }}" {{ chk('auto_' ~ i, c.get('auto')) }}><label class="form-check-label small" for="auto_{{ i }}">Auto renew</label></div>
+          <div class="form-check mb-0"><input class="form-check-input" type="checkbox" name="keep_{{ i }}" id="keep_{{ i }}" {{ chk('keep_' ~ i, c.get('keep')) }}><label class="form-check-label small" for="keep_{{ i }}" title="After a firmware update restart the running session goes on with its kWh and time (otherwise it ends)">Continue after update</label></div>
         </div>
         {{ next_panel(i, i, c.get('next'), c, rt, true, '_' ~ i, 'amp_max_' ~ i, 'kwh_max_' ~ i, 'kwh_action_' ~ i) }}
         {{ rsched_block(i, c.get('rsched')) }}

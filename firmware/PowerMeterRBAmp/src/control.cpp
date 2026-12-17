@@ -364,7 +364,16 @@ bool anySessionRunning() {
 void prepareRestart(bool ota) {
   {
     StateLock l;
-    stopAll(ota ? STOP_OTA : STOP_HW);  // every running session ends (event session_end, reason hw_change / restart)
+    // every running session ends (event session_end, reason hw_change / restart), except after a firmware update the sessions
+    // whose channel has "Continue the session after a firmware update restart": they go on with their kWh and time.
+    for (uint8_t i = 0; i < sessSlots(); i++) {
+      const SessionState &s = g.sess[i];
+      if (ota && slotSessCfg(i).keep && s.sid && s.status != SESS_ENDED && s.status != SESS_EXPIRED) {
+        store::saveSession(i, g.sess[i]);
+        continue;
+      }
+      stopSlot(i, ota ? STOP_OTA : STOP_HW);
+    }
     saveEnergy();
     saveFlags();
   }
