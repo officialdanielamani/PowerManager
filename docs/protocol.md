@@ -171,7 +171,7 @@ Commands for an offline device are **queued** on the server and sent on reconnec
 
 **Ordering rule:** telemetry items and events share **one ordered queue** on the device (the offline buffer). Nothing bypasses it, not even a live event, so `seq` arrives in increasing order and an `ack` with `last_seq` safely confirms everything up to it.
 
-Items are sent oldest first, at most **50 items per message**. After sending, the device waits for the `ack` (resends after 5 s without one). It deletes items from its buffer only after an `ack` with `last_seq ≥ seq`.
+Items are sent oldest first, at most **50 items per message and about 8 KB** (a 12-channel reading is about 1 KB, so a message holds about 8 of them; over MQTT at most 25 items; the meter copies no more than that into RAM per message). After sending, the device waits for the `ack` (resends after 5 s without one). It deletes items from its buffer only after an `ack` with `last_seq ≥ seq`.
 
 **Acknowledged number, stuck queue, recovery (1.2.8).** The meter keeps the highest acknowledged number (`acked`, in NVS) and sends only items with `seq > acked`.
 - *Edge case (bug of 1.2.7 and older):* if `acked` is **ahead** of the numbers of new items (the meter's own counter restarted lower, e.g. after a lost NVS block, a restore, or a wrong `last_seq`), every new item looks "already acknowledged" and is skipped: the meter says "Waiting to send N, sent 0 batches", the server shows no new data and *Get data now* does nothing. From 1.2.8 the meter raises its own `seq` counter to `acked` at boot and drops queued items that are already acknowledged (`outbox::dropAcked()`), so the queue can no longer get stuck behind the acknowledged number.

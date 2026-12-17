@@ -25,10 +25,27 @@ The server treats it as an AC meter with `caps.mc = true` and `caps.channels = N
 
 All I²C devices share one bus at **50 kHz** (rbAmp recommendation for ESP32 hosts), guarded by one mutex.
 
-**Energy:** the rbAmp BASIC does not keep energy. The meter closes a measurement period every second
-(`CMD_LATCH_PERIOD`), reads each channel's average power over that period and adds `avg_W × dt` to its
-own per-channel kWh counter (`e`), which is saved in NVS (every 5 min and on every session change).
-The first period after start-up or after a module restart is discarded (rbAmp primer rule).
+**Power, voltage and energy: what is measured where (rbAmp meters)**
+
+| Value | Where it comes from |
+|---|---|
+| Current `a`, power `w`, power factor `pf` of a channel | The rbAmp module (board) that the channel's clamp is wired to measures them itself: RMS current of that input, **real power** from the voltage of **that board** and that current, PF. The meter only reads them (one sample per `read_s`; inputs 1-3 from one burst read, inputs 4-6 through the channel window). So **power is per board and per channel**, never a calculation across boards. |
+| Voltage `v`, frequency `hz` of a channel (telemetry, 1.2.5) | The **own board's** voltage and frequency. A board without a valid result (no voltage on its wire, or module error) gives `a`, `w`, `pf` = 0 for its channels, and a `board_fault` event when it has no voltage, or measures below 80 % (`BOARD_VOLT_MIN_RATIO`) of the first valid board's voltage, for 5 s (`BOARD_FAULT_MS`). |
+| Voltage / frequency of the **meter** (`state`, "No AC", `volt` limits, session min / max / avg V, `ac_lost`) | The **voltage board** (the first module that reports a voltage input in its capability register); if it has no result, the first board that has one. The boards are on one supply, so this is the supply voltage. |
+| Total power of the meter / of a shared session | The **sum of the channels' `w`** (server: *Total*, dashboard, session summary `sum.w`; negative channels reduce the sum unless *Positive watt only* is on). |
+| Zero / tare | Subtracted per channel after the read (`ChConfig.zeroA` / `zeroW`); with a zero, raw values are also sent (`ra`, `rw`, admin only on the server). |
+
+**Energy:** the rbAmp BASIC does not keep energy. The meter closes a measurement period every `ENERGY_PERIOD_MS` (1 s,
+`CMD_LATCH_PERIOD` to every board), reads 60 ms later each channel's **average real power over that period** (the module's own
+period-average register, not the sampled `w`) and adds `max(avg_W − zeroW, 0) × dt` (master clock, ms) to the channel's kWh counter
+(`e`), which is saved in NVS (every 5 min and on every session change). Consequences:
+- **Negative power never counts:** a clamp on the wrong way round (W < 0, PF −1.00) shows a negative `w` in the readings but adds **0 kWh**; the server warns after 60 s at ≤ −30 W (`reversed clamp`). *Positive watt only* (server setting) also records the displayed `w` as 0.
+- Energy follows the 1-second averages, the shown `w` is one sample, so a fluctuating load shows small differences between the two; the kWh is the accurate one.
+- The first period after start-up or after a module restart is discarded (rbAmp primer rule), as is a period of a board whose period is not valid (`periodFinish` per board: one board does not stop the others), and a period longer than 10 s (the meter was stalled: that energy is not counted, never made up).
+- A glitching read (non-finite or ≥ 10 million) is treated as 0 and never reaches the counter; a counter that jumps to garbage is restored from the last good value; the server's *energy guard* restores a counter that was reset.
+- **Shared mode:** the session kWh is the total of all channel counters since the session start; limits act on the total. **Independent mode:** per channel.
+
+**PZEM meters (single channel):** the PZEM module measures V, A, W, PF, Hz itself; the energy is the PZEM's own energy register (`e`, total kWh); the session kWh = register now − register at the session start.
 
 ## Modes (server configuration)
 
