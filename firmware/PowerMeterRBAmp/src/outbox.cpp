@@ -154,6 +154,9 @@ static void spill(size_t n) {
 }
 
 // All readings kept in RAM go to flash (a firmware update needs the memory: TLS buffers are about 40 KB).
+static bool lowMem = false;
+void setLowMem(bool on) { lowMem = on; }
+
 void freeRam() {
   if (!ok) return;
   xSemaphoreTake(lock, portMAX_DELAY);
@@ -180,6 +183,7 @@ void push(Kind kind, uint32_t seq, const String &json) {
     }
     spill(old);  // not acknowledged in time: keep them safe on flash
   }
+  if (lowMem) spill(ram.size());  // firmware update running: nothing stays in RAM
   xSemaphoreGive(lock);
 }
 

@@ -1219,6 +1219,7 @@ static void serverLoop() {
     setNet(NET_CONNECTING);
     return;
   }
+  outbox::setLowMem(ota::busy());  // readings and events keep coming meanwhile (sessions and guards run on): they go to flash
   if (ota::busy()) {  // a firmware update has the memory and the network to itself: no second TLS connection meanwhile
     if (wsStarted) stopWs();
     return;

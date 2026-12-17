@@ -20,6 +20,7 @@ struct Item {
 };
 
 bool begin();
+void setLowMem(bool on);         // true while a firmware update runs: new readings go to flash at once, not RAM
 void freeRam();                  // move everything kept in RAM to flash (memory for a firmware update)
 void push(Kind kind, uint32_t seq, const String &json);
 // Oldest unacknowledged items, in order: either one event, or up to `max` telemetry items.
