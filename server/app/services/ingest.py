@@ -290,51 +290,63 @@ def _ms(item):
     return ms if 0 <= ms <= 999 else None
 
 
+def _tel_item(conn, device, item, seq):
+    """Store one telemetry item. -> (ts, est, rows, temps)"""
+    ts, est = resolve_ts(conn, item)
+    rows, raw_e = [], {}
+    if isinstance(item.get("fr"), list):  # DRDY data mode: one reading per measurement window
+        rows, ts = _frame_rows(device, item, seq, ts, est)
+    for ch in [] if rows else (item.get("ch") or []):
+        if not isinstance(ch, dict):
+            continue
+        try:
+            idx = int(ch.get("i", 0))
+        except (TypeError, ValueError):
+            continue
+        row = {"device_fk": device.id, "gen": device.pair_gen, "ch": idx, "seq": seq, "ts": ts, "time_estimated": est,
+               "ms": _ms(item)}
+        raw_e[idx] = _f(ch.get("e"))
+        for f in FIELDS:
+            val = _f(ch.get(f))
+            lo, hi = LIMITS[f]
+            row[f] = val if val is not None and lo <= val <= hi else None
+        rate = repair.rating(device, idx) if device.is_mc else None
+        if rate is not None and row["a"] is not None and row["a"] > rate * repair.RATING_MARGIN:
+            row["a"] = row["w"] = row["pf"] = None  # far above the clamp's rating: a glitching read, only this reading's values go
+        rows.append(row)
+    if rows:
+        _check_reversed(device, rows)  # before "positive watt only" hides the sign
+    if rows and device.positive_only:  # "Positive watt only": negative power is recorded as 0
+        for row in rows:
+            if row["w"] is not None and row["w"] < 0:
+                row["w"] = 0.0
+    if rows:
+        db.session.execute(sqlite_insert(Measurement).values(rows).on_conflict_do_nothing())
+        for ch, ts0 in {(row["ch"], row["ts"] - row["ts"] % 3600) for row in rows}:  # once per channel-hour
+            _mark_dirty(device.id, ch, ts0)
+    if raw_e:
+        energyguard.observe(device, raw_e, conn)  # a corrupted counter: restore it from the last good one
+    temps = _store_temps(device, item, ts)
+    return ts, est, rows, temps
+
+
 def h_tel(conn, device, msg):
     items = msg.get("items") or []
     newest, latest_t = None, None
     for item in items[:200]:
         if not isinstance(item, dict) or "seq" not in item:
             continue
-        ts, est = resolve_ts(conn, item)
         try:
             seq = int(item["seq"])
         except (TypeError, ValueError):
             continue
-        rows, raw_e = [], {}
-        if isinstance(item.get("fr"), list):  # DRDY data mode: one reading per measurement window
-            rows, ts = _frame_rows(device, item, seq, ts, est)
-        for ch in [] if rows else (item.get("ch") or []):
-            if not isinstance(ch, dict):
-                continue
-            try:
-                idx = int(ch.get("i", 0))
-            except (TypeError, ValueError):
-                continue
-            row = {"device_fk": device.id, "gen": device.pair_gen, "ch": idx, "seq": seq, "ts": ts, "time_estimated": est,
-                   "ms": _ms(item)}
-            raw_e[idx] = _f(ch.get("e"))
-            for f in FIELDS:
-                val = _f(ch.get(f))
-                lo, hi = LIMITS[f]
-                row[f] = val if val is not None and lo <= val <= hi else None
-            rate = repair.rating(device, idx) if device.is_mc else None
-            if rate is not None and row["a"] is not None and row["a"] > rate * repair.RATING_MARGIN:
-                row["a"] = row["w"] = row["pf"] = None  # far above the clamp's rating: a glitching read, only this reading's values go
-            rows.append(row)
-        if rows:
-            _check_reversed(device, rows)  # before "positive watt only" hides the sign
-        if rows and device.positive_only:  # "Positive watt only": negative power is recorded as 0
-            for row in rows:
-                if row["w"] is not None and row["w"] < 0:
-                    row["w"] = 0.0
-        if rows:
-            db.session.execute(sqlite_insert(Measurement).values(rows).on_conflict_do_nothing())
-            for ch, ts0 in {(row["ch"], row["ts"] - row["ts"] % 3600) for row in rows}:  # once per channel-hour
-                _mark_dirty(device.id, ch, ts0)
-        if raw_e:
-            energyguard.observe(device, raw_e, conn)  # a corrupted counter: restore it from the last good one
-        temps = _store_temps(device, item, ts)
+        try:
+            with db.session.begin_nested():  # one bad item must not block the ones behind it (the meter would send the batch forever)
+                ts, est, rows, temps = _tel_item(conn, device, item, seq)
+        except Exception:
+            log.exception("%s: telemetry item seq %s could not be stored, skipped", device.device_id, seq)
+            _bump_seq(device, seq)
+            continue
         if temps is not None and (latest_t is None or ts >= latest_t[1]):
             latest_t = (temps[0], ts, temps[1])
         _bump_seq(device, seq)
@@ -515,7 +527,11 @@ def h_evt(conn, device, msg):
                    ch=ch if isinstance(ch, int) else None, data=data, time_estimated=est)
         db.session.add(ev)
         db.session.flush()
-        process_event(device, ev)
+        try:
+            with db.session.begin_nested():  # the event stays stored, a failing side effect must not block the meter's queue
+                process_event(device, ev)
+        except Exception:
+            log.exception("%s: event %s (seq %s) could not be processed, skipped", device.device_id, ev.type, seq)
     _bump_seq(device, seq)
     conn.send({"t": "ack", "last_seq": device.last_seq, "time": now()})
 

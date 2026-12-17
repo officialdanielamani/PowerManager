@@ -359,3 +359,20 @@ def test_garbage_kwh_never_reaches_sessions_or_pages(app, device):
     assert ingest.repair_bad_numbers() == 2 and Session.query.filter_by(sid=10).one().kwh_used == 0.0
     assert device.last_state["sess"]["kwh"] == 0.0
     assert ingest.repair_bad_numbers() == 0
+
+
+def test_bad_telemetry_item_does_not_block_the_queue(app, device, monkeypatch):
+    conn = FakeConn()
+    ingest.on_connect(device, conn)
+    real = ingest._store_temps
+    def boom(dev, item, ts):
+        if item.get("seq") == 2:
+            raise RuntimeError("poison")
+        return real(dev, item, ts)
+    monkeypatch.setattr(ingest, "_store_temps", boom)
+    t = now()
+    items = [{"seq": s, "ts": t + s, "tv": 1, "ch": [{"i": 0, "v": 230, "a": 1, "w": 200, "pf": 0.9, "hz": 50, "e": 1.0 + s}]} for s in (1, 2, 3)]
+    ingest.handle(conn, device, {"t": "tel", "items": items})
+    acks = [m for m in conn.sent if m["t"] == "ack"]
+    assert acks and acks[-1]["last_seq"] == 3
+    assert Measurement.query.filter_by(device_fk=device.id).count() == 2
