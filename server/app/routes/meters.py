@@ -3,6 +3,7 @@ import io
 import logging
 import json
 import secrets
+from datetime import datetime, timezone
 
 import qrcode
 import qrcode.image.svg
@@ -13,7 +14,7 @@ from flask_login import current_user, login_required
 from ..extensions import db
 from ..models import (Command, Device, Event, Incident, Measurement, MeterViewer, Notification,
                       NotificationRule, User,
-                      PairingCode, Rollup, RollupDirty, Session, Temperature, now)
+                      PairingCode, RawMeasurement, Rollup, RollupDirty, Session, Temperature, now)
 from ..services import access, auxcfg, commands, devconfig, mqtt_bridge, history, hub, incidents, ingest, lifecycle, notify, sessmerge, settings, validation
 from ..services import calib as calib_svc
 from ..services import nextsession
@@ -121,6 +122,62 @@ def calibration_apply_all(pk):
     if not total:
         return jsonify(ok=False, errors=["Zero or Tare?"]), 400
     return jsonify(ok=True, done=done, total=total, results=results)
+
+
+@bp.post("/<int:pk>/calibration/manual")
+@admin_required
+def calibration_manual(pk):
+    """Admin: type a zero (A, W) in by hand."""
+    device = _device(pk)
+    body = request.get_json(silent=True) or {}
+    vals, errors = calib_svc.set_manual(device, body.get("ch", 0), body.get("a"), body.get("w"), current_user)
+    if errors:
+        return jsonify(ok=False, errors=errors), 400
+    return jsonify(ok=True, **vals)
+
+
+def _raw_rows(device, ch, limit, since=None):
+    q = RawMeasurement.query.filter_by(device_fk=device.id, gen=device.pair_gen)
+    if ch is not None:
+        q = q.filter_by(ch=ch)
+    if since:
+        q = q.filter(RawMeasurement.ts >= since)
+    return q.order_by(RawMeasurement.ts.desc(), RawMeasurement.ch).limit(limit).all()
+
+
+@bp.get("/<int:pk>/calibration/raw")
+@admin_required
+def calibration_raw(pk):
+    """Admin: the latest pre-zero readings (A, W as the sensor gave them) next to the calibrated ones."""
+    device = _device(pk)
+    ch = request.args.get("ch", type=int)
+    rows = _raw_rows(device, ch, min(request.args.get("limit", 200, type=int), 2000))
+    return jsonify(ok=True, rows=[{"ch": r.ch, "ts": r.ts, "a": r.a, "w": r.w} for r in rows])
+
+
+@bp.get("/<int:pk>/calibration/raw.csv")
+@admin_required
+def calibration_raw_csv(pk):
+    """Admin: the pre-zero readings as CSV (last 30 days kept), with the calibrated values of the same reading."""
+    import csv
+    import io
+    device = _device(pk)
+    ch = request.args.get("ch", type=int)
+    rows = _raw_rows(device, ch, 200000, now() - int(request.args.get("days", 30, type=int)) * 86400)
+    cal = {}
+    if rows:
+        lo, hi = min(r.ts for r in rows), max(r.ts for r in rows)
+        for m in Measurement.query.filter(Measurement.device_fk == device.id, Measurement.gen == device.pair_gen,
+                                          Measurement.ts >= lo, Measurement.ts <= hi):
+            cal[(m.ch, m.seq)] = (m.a, m.w)
+    out = io.StringIO()
+    w = csv.writer(out)
+    w.writerow(["time_utc", "unix_ts", "channel", "raw_A_before_zero", "raw_W_before_zero", "A_after_zero", "W_after_zero"])
+    for r in sorted(rows, key=lambda r: (r.ts, r.ch)):
+        ca, cw = cal.get((r.ch, r.seq), (None, None))
+        w.writerow([datetime.fromtimestamp(r.ts, timezone.utc).strftime("%Y-%m-%d %H:%M:%S"), r.ts, r.ch + 1, r.a, r.w, ca, cw])
+    return Response(out.getvalue(), mimetype="text/csv",
+                    headers={"Content-Disposition": f'attachment; filename="raw_{device.device_id}.csv"'})
 
 
 @bp.post("/<int:pk>/calibration/clear")

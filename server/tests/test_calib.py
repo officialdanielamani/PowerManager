@@ -253,3 +253,42 @@ def test_independent_meter_kwh_t_is_used_when_the_meter_sends_it(app, admin):
     ch = {c["i"]: c for c in admin.get(f"/meters/{pk}/live").get_json()["channels"]}
     assert ch[1]["kwh"] == 0.6 and ch[1]["kwh_tared"] == 0.45          # the meter's own tared value wins
     assert ch[0]["kwh"] == 0.6 and ch[0]["kwh_tared"] == 0.6
+
+
+# ------------------------------------------------------------------ manual zero and raw (pre-zero) data: admin only
+
+def test_manual_zero_admin_only(app, admin, single, online):
+    pk = single.id
+    r = admin.post(f"/meters/{pk}/calibration/manual", json={"ch": 0, "a": 0.0123, "w": 1.5})
+    assert r.status_code == 200 and r.get_json()["a"] == 0.0123
+    db.session.refresh(single)
+    z = single.calib["0"]["zero"]
+    assert z["a"] == 0.0123 and z["w"] == 1.5 and z["manual"] is True
+    assert online and online[-1]["t"] == "cfg"          # sent to the meter at once
+    for bad in ({"ch": 0, "a": -1, "w": 0}, {"ch": 0, "a": 500, "w": 0}, {"ch": 0, "a": "x", "w": 0}, {"ch": 7, "a": 0, "w": 0}):
+        assert admin.post(f"/meters/{pk}/calibration/manual", json=bad).status_code == 400
+
+
+def test_manual_zero_and_raw_refused_for_a_manager(app, admin):
+    from .test_manager import MPW, _account
+    with app.app_context():
+        pk = _meter("Dryer A", "AAAA1111")
+    _account(app, admin, "boss1", "manager", meters=(pk,))
+    mgr = _login(app, "boss1", MPW)
+    assert mgr.post(f"/meters/{pk}/calibration/manual", json={"ch": 0, "a": 0, "w": 0}).status_code == 403
+    assert mgr.get(f"/meters/{pk}/calibration/raw.csv").status_code == 403
+    assert mgr.get(f"/meters/{pk}/calibration/raw").status_code == 403
+
+
+def test_raw_data_stored_and_exported_for_admin(app, admin, single, online):
+    from app.models import RawMeasurement
+    t = now() - 100
+    items = [{"seq": 1, "ts": t, "tv": 1, "ch": [{"i": 0, "v": 230.0, "a": 0.0, "w": 0.0, "pf": 1, "hz": 50, "e": 1.0, "ra": 0.012, "rw": 1.6}]},
+             {"seq": 2, "ts": t + 10, "tv": 1, "ch": [{"i": 0, "v": 230.0, "a": 0.2, "w": 46.0, "pf": 1, "hz": 50, "e": 1.1}]}]  # no zero: no raw
+    ingest.handle(FakeConn(), single, {"t": "tel", "items": items})
+    ingest.handle(FakeConn(), single, {"t": "tel", "items": items})   # sent again: stored once
+    assert RawMeasurement.query.count() == 1
+    j = admin.get(f"/meters/{single.id}/calibration/raw").get_json()
+    assert j["rows"] == [{"ch": 0, "ts": t, "a": 0.012, "w": 1.6}]
+    csv_text = admin.get(f"/meters/{single.id}/calibration/raw.csv").get_data(as_text=True)
+    assert "raw_A_before_zero" in csv_text and "0.012,1.6,0.0,0.0" in csv_text

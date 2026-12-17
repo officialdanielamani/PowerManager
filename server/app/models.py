@@ -242,6 +242,21 @@ class Temperature(db.Model):
     __table_args__ = (db.UniqueConstraint("device_fk", "idx", "ts", name="uq_temperature"),)
 
 
+class RawMeasurement(db.Model):
+    """What the sensor gave before the zero was subtracted (only sent by the meter for channels that have a zero). Admin only."""
+    id = db.Column(db.Integer, primary_key=True)
+    device_fk = db.Column(db.Integer, db.ForeignKey("device.id"), nullable=False)
+    gen = db.Column(db.Integer, nullable=False, default=0)
+    ch = db.Column(db.Integer, nullable=False, default=0)
+    seq = db.Column(db.Integer, nullable=False)
+    ts = db.Column(db.Integer, nullable=False)
+    a = db.Column(db.Float)
+    w = db.Column(db.Float)
+
+    __table_args__ = (db.UniqueConstraint("device_fk", "gen", "ch", "seq", name="uq_raw_measurement"),
+                      db.Index("ix_raw_measurement_ts", "device_fk", "ch", "ts"))
+
+
 class Rollup(db.Model):
     device_fk = db.Column(db.Integer, db.ForeignKey("device.id"), primary_key=True)
     ch = db.Column(db.Integer, primary_key=True)

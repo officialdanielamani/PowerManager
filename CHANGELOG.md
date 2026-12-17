@@ -4,6 +4,8 @@ Server and firmware share the version number (1.2.8); the server needs firmware 
 
 ## 1.2.8 (server and firmware)
 
+- **Raw (pre-zero) data and a zero typed in by hand, admin only**: for a channel that has a zero, the meter sends the reading as the sensor gave it (`ra`, `rw`) next to the corrected one; the server keeps it for 30 days (new table `RawMeasurement`, created automatically) and an admin can download it as CSV with the corrected values beside it (Configure → Tune → each channel → *Raw data (before zero)*). Admins can also enter a zero (A and W) by hand there (*Set zero by hand*); it is sent to the meter like a measured zero. Managers cannot do either. rbAmp meters (the PZEM firmware has no zero).
+
 - **A failed firmware update changes nothing**: sessions end (or continue, per channel) and the relays go off only after the new firmware is downloaded and checked, right before the restart. Before, they ended when the update *started*, so a failed download (e.g. `net_1`) left the sessions ended and the loads off. "Continue after update" now also works on the PZEM meter.
 
 - **Continue the session after a firmware update restart** (Configure → each channel, and the shared session): with it on, the running session is not ended by the update restart; it continues after the meter is back with its kWh used so far and its time (the clock keeps counting while the meter restarts; energy used during the restart itself is not measured). Off (default): as before, the session ends and, with Auto renew, a new one starts. rbAmp meters only. The settings store layout changed (the server sends the config again after the update).

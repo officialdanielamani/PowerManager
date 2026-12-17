@@ -6,7 +6,7 @@ import math
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from ..extensions import db
-from ..models import Channel, Device, Event, Incident, Measurement, RollupDirty, Session, Temperature, now
+from ..models import Channel, Device, Event, Incident, Measurement, RawMeasurement, RollupDirty, Session, Temperature, now
 from . import calib, commands, devconfig, energyguard, hwprofile, incidents, notify, repair, settings
 from . import firmware as firmware_svc
 
@@ -291,10 +291,21 @@ def _ms(item):
     return ms if 0 <= ms <= 999 else None
 
 
+RAW_KEEP_S = 30 * 86400   # the pre-zero readings are kept 30 days
+_raw_pruned = [0]
+
+
+def _prune_raw():
+    if now() - _raw_pruned[0] < 3600:
+        return
+    _raw_pruned[0] = now()
+    db.session.execute(RawMeasurement.__table__.delete().where(RawMeasurement.ts < now() - RAW_KEEP_S))
+
+
 def _tel_item(conn, device, item, seq):
     """Store one telemetry item. -> (ts, est, rows, temps)"""
     ts, est = resolve_ts(conn, item)
-    rows, raw_e = [], {}
+    rows, raw_e, raws = [], {}, []
     if isinstance(item.get("fr"), list):  # DRDY data mode: one reading per measurement window
         rows, ts = _frame_rows(device, item, seq, ts, est)
     for ch in [] if rows else (item.get("ch") or []):
@@ -315,6 +326,12 @@ def _tel_item(conn, device, item, seq):
         if rate is not None and row["a"] is not None and row["a"] > rate * repair.RATING_MARGIN:
             row["a"] = row["w"] = row["pf"] = None  # far above the clamp's rating: a glitching read, only this reading's values go
         rows.append(row)
+        ra, rw = _f(ch.get("ra")), _f(ch.get("rw"))
+        if ra is not None or rw is not None:  # the meter sends the pre-zero values of a channel that has a zero
+            raws.append({"device_fk": device.id, "gen": device.pair_gen, "ch": idx, "seq": seq, "ts": ts, "a": ra, "w": rw})
+    if raws:
+        db.session.execute(sqlite_insert(RawMeasurement).values(raws).on_conflict_do_nothing())
+        _prune_raw()
     if rows:
         _check_reversed(device, rows)  # before "positive watt only" hides the sign
     if rows and device.positive_only:  # "Positive watt only": negative power is recorded as 0

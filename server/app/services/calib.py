@@ -177,6 +177,30 @@ def apply(device, ch, kind, user=None, send=True):
     return {"a": ev["a"], "w": ev["w"]}, []
 
 
+def set_manual(device, ch, a, w, user=None):
+    """Admin: type the zero of a channel in (no sensor check). Same limits as the meter accepts. Returns (values, errors)."""
+    if not isinstance(ch, int) or isinstance(ch, bool) or not 0 <= ch < channel_count(device):
+        return None, ["No such channel"]
+    try:
+        a, w = round(float(a), 4), round(float(w), 2)
+    except (TypeError, ValueError):
+        return None, ["Current and power must be numbers."]
+    if not (0 <= a <= 400 and 0 <= w <= 100000):
+        return None, ["Current: 0 to 400 A, power: 0 to 100000 W."]
+    cur = dict(device.calib or {})
+    entry = dict(cur.get(str(ch)) or {})
+    entry["zero"] = {"a": a, "w": w, "at": now(), "manual": True}
+    entry["by"] = getattr(user, "username", None) or entry.get("by")
+    cur[str(ch)] = entry
+    device.calib = cur
+    from . import ingest
+    _bump(device)
+    ingest.server_event(device, "zero_set", {"ch": ch, "a": a, "w": w, "by": entry["by"], "manual": True})
+    db.session.commit()
+    push(device)
+    return {"a": a, "w": w}, []
+
+
 def apply_all(device, kind, user=None):
     """[Set Zero] / [Set Tare] after [Check all sensors]: every channel with a good check. -> (done, total, [{ch, ok, reasons}])"""
     if kind not in KINDS:

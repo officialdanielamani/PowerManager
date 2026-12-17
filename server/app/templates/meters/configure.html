@@ -725,6 +725,7 @@
   (function () {
     var BASE = "{{ url_for('meters.calibration_status', pk=d.id)[:-7] }}";   // .../calibration
     var LIM = {{ calib_limits|tojson }};
+    var IS_ADMIN = {{ 'true' if current_user.is_admin else 'false' }};
     var state = {{ {'channels': calib_view, 'online': calib_online, 'server_time': 0}|tojson }};
     var $ = function (id) { return document.getElementById(id); };
     function fmtA(v) { return v == null ? '–' : (+v).toFixed(3) + ' A'; }
@@ -762,6 +763,13 @@
         else ev.reasons.forEach(function (r) { html += '<div class="text-danger mt-1"><i class="bi bi-x-circle me-1"></i>' + PM.esc(r) + '</div>'; });
         html += '</div>';
       }
+      if (IS_ADMIN && kind === 'zero') {  // admin only: type a zero in by hand, and the data as the sensor gave it (before the zero)
+        html += '<div class="mt-2 d-flex flex-wrap align-items-center gap-2 border-top pt-2"><span class="text-body-secondary">Admin:</span>' +
+          '<input type="number" step="0.001" min="0" max="400" class="form-control form-control-sm" style="width:90px" id="mzA' + c.ch + '" placeholder="A" value="' + (cur ? cur.a : '') + '"> A' +
+          '<input type="number" step="0.1" min="0" max="100000" class="form-control form-control-sm" style="width:100px" id="mzW' + c.ch + '" placeholder="W" value="' + (cur ? cur.w : '') + '"> W' +
+          '<button type="button" class="btn btn-sm btn-outline-primary" data-act="manual" data-ch="' + c.ch + '" data-kind="zero"><i class="bi bi-pencil me-1"></i>Set zero by hand</button>' +
+          '<a class="btn btn-sm btn-outline-secondary ms-auto" href="' + BASE + '/raw.csv?ch=' + c.ch + '"><i class="bi bi-download me-1"></i>Raw data (before zero)</a></div>';
+      }
       return html + '</div>';
     }
     function calibRow() {
@@ -779,7 +787,7 @@
     }
     render();
     var busy = false;
-    PM.poll(BASE + '/status', 1000, function (s) { if (!busy && !document.querySelector('[data-pane="tune"]').classList.contains('d-none')) { state = s; render(); } });
+    PM.poll(BASE + '/status', 1000, function (s) { if (!busy && !(document.activeElement && document.activeElement.closest && document.activeElement.closest('#tuneCh') && document.activeElement.tagName === 'INPUT') && !document.querySelector('[data-pane="tune"]').classList.contains('d-none')) { state = s; render(); } });
     // ---- [Check all sensors]: the sensors one by one, then Set Zero / Set Tare for all
     (function () {
       var modalEl = $('checkAllModal'), list = $('caList'), sum = $('caSummary'), bZ = $('caZero'), bT = $('caTare'), bC = $('caClose'), running = false;
@@ -840,10 +848,11 @@
       var b = e.target.closest('button[data-act]');
       if (!b || b.disabled) return;
       var body = {ch: +b.dataset.ch, kind: b.dataset.kind, what: b.dataset.kind};
+      if (b.dataset.act === 'manual') { body.a = $('mzA' + b.dataset.ch).value; body.w = $('mzW' + b.dataset.ch).value; if (body.a === '' || body.w === '') { PM.toast('Enter the current (A) and the power (W) of the zero.', 'danger'); return; } if (!confirm('Set this zero by hand: ' + body.a + ' A, ' + body.w + ' W? The meter subtracts it from every reading.')) return; }
       if (b.dataset.act === 'clear' && !confirm('Clear the ' + b.dataset.kind + ' of this channel?')) return;
       busy = true;
       PM.post(BASE + '/' + b.dataset.act, body).then(function (r) {
-        if (r.ok) PM.toast(b.dataset.act === 'check' ? 'Sensor check started' : b.dataset.act === 'apply' ? 'Saved: sent to the meter' : 'Cleared', 'success');
+        if (r.ok) PM.toast(b.dataset.act === 'check' ? 'Sensor check started' : b.dataset.act === 'apply' || b.dataset.act === 'manual' ? 'Saved: sent to the meter' : 'Cleared', 'success');
         else PM.toast((r.errors || [r.error || 'Failed']).join(' '), 'danger');
       }).finally(function () { busy = false; });
     });

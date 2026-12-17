@@ -762,6 +762,11 @@ static void pushTelemetry() {
         const uint8_t chz = (bd < 8 && g.hzb[bd]) ? g.hzb[bd] : g.hz;
         if (g.hasVoltage) c["v"] = serialized(String(cv, 1));
         c["a"] = serialized(String(g.ch[i].r.a, 3));
+        const bool hasZero = g.cfg.ch[i].zeroA != 0 || g.cfg.ch[i].zeroW != 0;
+        if (hasZero) {  // the reading as the sensor gave it, before the zero was subtracted (the server keeps it for the admin)
+          c["ra"] = serialized(String(rawA_[i], 3));
+          if (g.hasVoltage) c["rw"] = serialized(String(rawW_[i], 1));
+        }
         if (g.hasVoltage) {
           c["w"] = serialized(String(g.ch[i].r.w, 1));
           c["pf"] = serialized(String(g.ch[i].r.pf, 2));

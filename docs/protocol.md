@@ -579,6 +579,11 @@ After every read of channel *c*: `a' = max(0, a − zero.a)`, `w' = max(0, w −
 voltage and frequency are not changed. rbAmp: the energy of a period is computed from the corrected average power, so the noise
 floor is not accumulated. PZEM: the energy register is the source of truth (D8) and cannot be corrected; only current / power are.
 
+Raw values: a telemetry item's channel object (`ch[]`) carries `ra` (A) and `rw` (W) — the reading as the sensor gave it, before the zero
+was subtracted — **only for a channel that has a zero** (otherwise raw = `a` / `w`). The server stores them in `RawMeasurement` (30 days)
+and shows / exports them to admins only. An admin can also type a zero in by hand (`POST /meters/<id>/calibration/manual`); it goes to the
+meter in the config like a measured one (`zero.manual` marks it on the server).
+
 ### 13.5 Tare on the meter and on the server
 
 Tare does not change what the meter measures or records: raw (zero-corrected) values stay raw in the history; tared values are
