@@ -133,6 +133,9 @@ Each task writes a short "breadcrumb" (what it is doing now) into RTC memory, wh
 - Readings first wait in **RAM** (`OUTBOX_RAM_ITEMS` / `OUTBOX_RAM_BYTES` / `OUTBOX_RAM_MAX_AGE_MS`) and go to flash only when they stay unsent (offline), so a normal online meter does not wear the flash.
 - If LittleFS cannot be mounted the buffer is switched off ("[outbox] LittleFS mount failed") and the meter keeps running without it.
 - Items are removed only after the server `ack` (protocol §2.4). The buffer survives reboot.
+- **Stuck-queue guard (1.2.8):** the persisted acknowledged number can never be ahead of new items: at boot `store::raiseSeq(outbox::ackedSeq())` lifts the `seq` counter and `outbox::dropAcked()` forgets items that are already acknowledged. *Get meter info* shows "Sending" and the NVS fill ("Settings memory (NVS)", the NVS partition is only 20 KB).
+- **Catch-up:** with 30 or more items waiting a send round starts every 5 s (`OUTBOX_FAST_ITEMS`, `OUTBOX_FAST_EVERY_MS`) instead of every `report_s`, batch after batch until the queue is empty.
+- **During a firmware update** `outbox::setLowMem(true)`: new items go to flash at once, nothing is kept in RAM.
 - Telemetry **and events** go through this same buffer in `seq` order — a live event never jumps the queue (protocol §2.4 ordering rule).
 - The `net` task sends a `ping` message every 30 s and treats a missing `pong` (10 s) as a lost connection.
 
@@ -273,11 +276,24 @@ Specification: [protocol.md §13](protocol.md). The server stores a zero and a t
 
 `src/ota.cpp` / `ota.h` / `otatag.h` are the same in both sketches. The image holds the constant `PMFWTAG|<FW_TYPE>|<FW_VERSION>|<HW_NAME>|` (it is
 sent in `caps.ota.tag`, so the linker keeps it): the server reads type / version / hardware from it when a zip is uploaded and the meter
-checks it again while downloading. The `ota` command (docs/protocol.md §14.3) ends the sessions, switches the relays off and downloads the image
-in a task (12 KB stack) from the paired server; a failure leaves the running firmware untouched. The new firmware is confirmed when the
-server answers its hello (`OTA_CONFIRM_MS`, default 120 s); a firmware that does not get there, or reboots 3 times unconfirmed, switches back to the previous
-slot (NVS namespace `ota`: `prev`, `try`, `boots`, `rb`). The partition table must stay the one of `partitions.csv` (two 6 MB app slots): a changed
-table can only be flashed by USB. `FW_TYPE` of the PZEM sketch is `pzem-ac` / `pzem-dc` (plain string literals, the tag needs them).
+checks it again while downloading. The `ota` command (docs/protocol.md §14.3, with the step-by-step behavior and the edge cases in §14.9)
+starts a task (12 KB stack, low priority: the control loop, sessions and guards are not slowed) that downloads the image from the paired server.
+
+- **Weak connection:** the image comes in 16 KB pieces (`OTA_CHUNK_BYTES`, HTTP `Range`, one reused connection); after a break the next request resumes at the
+  byte where the last stopped (SHA-256 and flash write continue); waits 2-16 s; Wi-Fi drops are waited out; fails after `OTA_STALL_MS` (10 min) without a byte.
+- **Low memory:** TLS needs about 50 KB. Before the download the hook `otaFreeMem` moves the readings kept in RAM to flash, and while the update runs
+  `outbox::setLowMem(true)` (set by the net task) sends every new reading straight to flash; the server connection stays closed (net task). The task
+  waits until `OTA_TLS_FREE` (52 KB) heap and an `OTA_TLS_BLOCK` (18 KB) block are free; a connection that fails below that is reported `low_mem`.
+- **Failure changes nothing:** `H.prepare()` (sessions end, or continue with `keep`; relays off; state saved) runs only after the image is verified and installed.
+- The new firmware is confirmed when the server answers its hello (`OTA_CONFIRM_MS`, default 120 s); a firmware that does not get there, or reboots 3 times unconfirmed, switches back to the previous
+  slot (NVS namespace `ota`: `prev`, `try`, `boots`, `rb`). The partition table must stay the one of `partitions.csv` (two 6 MB app slots): a changed
+  table can only be flashed by USB. `FW_TYPE` of the PZEM sketch is `pzem-ac` / `pzem-dc` (plain string literals, the tag needs them).
+
+### Stack and boot safety (1.2.8)
+The Arduino loop task has **16 KB** of stack (`SET_LOOP_TASK_STACK_SIZE` in both `.ino` files). A large object on the stack at boot caused a
+"Stack canary watchpoint (loopTask)" crash loop in 1.2.8 (a 6.5 KB temporary in `auxrelay::begin`; now reset in place). Rules: no big temporary objects on a task stack;
+`firmware/tools/stack_check.sh <sketch>` measures the stack frame of every function in the built ELF and fails above 4096 bytes (it runs in CI after the build, and
+you can run it after `build.sh`). It cannot replace a boot test on the hardware.
 
 ## config.h reference (what the short comments in `config.h` mean)
 

@@ -173,6 +173,13 @@ Commands for an offline device are **queued** on the server and sent on reconnec
 
 Items are sent oldest first, at most **50 items per message**. After sending, the device waits for the `ack` (resends after 5 s without one). It deletes items from its buffer only after an `ack` with `last_seq ≥ seq`.
 
+**Acknowledged number, stuck queue, recovery (1.2.8).** The meter keeps the highest acknowledged number (`acked`, in NVS) and sends only items with `seq > acked`.
+- *Edge case (bug of 1.2.7 and older):* if `acked` is **ahead** of the numbers of new items (the meter's own counter restarted lower, e.g. after a lost NVS block, a restore, or a wrong `last_seq`), every new item looks "already acknowledged" and is skipped: the meter says "Waiting to send N, sent 0 batches", the server shows no new data and *Get data now* does nothing. From 1.2.8 the meter raises its own `seq` counter to `acked` at boot and drops queued items that are already acknowledged (`outbox::dropAcked()`), so the queue can no longer get stuck behind the acknowledged number.
+- *Diagnostics:* *Get meter info* has the rows **Sending** (batches sent, waiting, last ack) and **Settings memory (NVS)** (used / free entries: a full NVS cannot store the new numbers either). The `info` message carries them.
+- The server stores every (pairing generation, `seq`) once, so resending after a lost `ack` is always safe; `welcome.last_seq` / `ack.last_seq` is the highest `seq` it has stored for the current generation.
+
+**Backlog catch-up (1.2.8).** Normally a send round starts every `report_s`. When **30 or more items** are waiting (`OUTBOX_FAST_ITEMS`), the meter starts a round every **5 s** (`OUTBOX_FAST_EVERY_MS`) instead and goes on batch after batch (50 items each, next one right after the `ack`) until the queue is empty. The read interval is not touched. This empties a backlog after an outage quickly and frees the RAM / flash of the meter.
+
 ### 2.5 Events
 
 ```json
@@ -255,6 +262,7 @@ The server sends the whole config every time (no partial updates).
 | `sess.wk` | list of 1–7 integers, 0–10079 | – | `weekly` mode: reset times as **UTC minutes of the week**, Monday 00:00 UTC = 0 (Wednesday 18:30 UTC = 2·1440 + 1110). The server converts the chosen days + times of its time zone (using the offset of the moment it builds the config, like `daily_utc_min`). The session ends at the first of these times after it started (`src/weekly.h`, host test `tools/weekly_test.cpp`). The meter rejects `weekly` without a time |
 | `sess.dur_min` | 1–525600 | – | Duration mode; UI enters days/hours/minutes |
 | `sess.auto` | bool | false | |
+| `sess.keep` | bool | false | **Continue the session after a firmware update restart.** At the end of an OTA update the meter normally ends the session (`restart`); with `keep` a running session is saved and continues after the restart with its kWh and its time (the same as after a plain restart). Per channel (`ch[].sess.keep`, independent mode) or for the one shared session. See §14.4 |
 | `next` | object | absent | **Schedule Next Session** of the whole meter (single-channel meter, or Shared mode of a multi-channel meter): `{"at": epoch, "kwh_max", "kwh_action", "amp_max"?, "sess": {…as `sess`}}`. At `at` (epoch, the **meter's clock**: NTP or RTC) the values replace the current ones (`amp_max` only for a single-channel meter; in Shared mode only `kwh_max`, `kwh_action` and `sess`), the running session ends and, with `sess.auto`, a new one starts on them (end reason `next`; without `auto` the session just ends, relay off until Renew). Then the meter drops the schedule, remembers its `at` in NVS (a configuration that still carries that `at` is not run again) and sends the event `next_session`. **It runs while the meter is offline**; without a valid clock it waits for one. A schedule that is already past when the meter receives it (or when its clock becomes valid) runs at once.|
 | `ch[].next` | object | absent | The same for one channel of a meter in Independent mode (`amp_max` included) |
 | `ch[].kwh_max` | 0–100000 | 0 | 0 = unlimited |
@@ -617,7 +625,7 @@ meter that has a tare on any channel.
 Calibration changes the values that sessions, kWh limits and costs are based on, so it is built after zero / tare have been proven
 on a real meter.
 
-## 14. Firmware update over the air (OTA) and USB flash — firmware / server 1.2.3
+## 14. Firmware update over the air (OTA) and USB flash — firmware / server 1.2.3, reworked in 1.2.8 / 1.2.9 (pieces, resume, low memory, keep session)
 
 Status: **implemented** (server + both sketches); tested with the PC tests and the simulated meter, **not yet on real hardware**. The first OTA-capable firmware has to be
 flashed over USB once; after that, updates go from the server. Transport for now: **HTTP(S) only** (the meter downloads the file).
@@ -654,32 +662,36 @@ else), **type** (from the tag), size, sha256, file name, partitions hash, upload
 ### 14.3 Meter
 `hello` carries `fw_type` (`FW_TYPE`), `hw` (`HW_NAME`), `caps.ota` = `{"slot": <bytes of the spare app slot>, "layout": "<CRC-32 of the
 partition table: type, subtype, offset, size of every entry, 8 hex digits>", "tag": "PMFWTAG|…"}` and `ota` = `{"state": "ok" | "trial" |
-"rolled_back", "ver", "why"?, "tried"?}`. A firmware without `caps.ota` cannot be updated over the air (one USB flash first).
+"rolled_back", "ver", "sha", "why"?, "tried"?}`. A firmware without `caps.ota` cannot be updated over the air (one USB flash first).
 
-Command (server → meter): `{"t":"cmd","c":"ota","path":"/api/v1/ota/<token>","size":N,"sha256":"…","ver":"1.3.0","type":"rbamp-mc"}`. The meter
-builds the address from the server it is paired with (scheme, host, port; so a reverse proxy works) and refuses with an ack error
-`busy`, `wrong_type`, `too_big`, `bad_request`, `no_server` (not paired / mesh leaf), `no_wifi`. Otherwise it **ends its sessions
-(reason `restart`), saves, switches the relays off**, and a task downloads the image (HTTP / HTTPS, streaming, `Update`) into the spare
-slot while it computes the SHA-256 and scans the stream for the firmware tag. It checks size, SHA-256 and that the tag type equals
-its own `FW_TYPE`, then switches the boot slot and restarts. Events: `ota_progress` {state: downloading | verifying | rebooting, pct,
-ver} (downloading every 10 %), `ota_failed` {why: size, sha256, wrong_type, timeout, flash_write, http_<code>, net_<code> ...}, `ota_ok`
-{ver} after the confirmation. A failed download changes nothing (sessions and relays run as before; they end only after the image is
-installed). The download is made for a weak connection: the meter fetches the image in pieces of 16 KB (`Range: bytes=a-b`, answer
-206 with `Content-Range`; one connection is reused), and after a break it resumes at the byte where it stopped (the SHA-256 and flash
-write go on) with growing waits of 2-16 s; the Wi-Fi may drop meanwhile. Before the download the readings kept in RAM are moved to flash and a TLS connection waits for enough free heap (about 52 KB, an 18 KB block); a failure for want of memory is `low_mem`. It fails (`net_<code>` / `low_mem` / `timeout` / `no_wifi`) only after 10
-minutes without a new byte. The server shows the progress from the requested range. The token is valid 10 minutes after its last
-request and for 2000 requests; a request without `Range` (older firmware) gets the whole file. The hardware profile command is refused (`busy`) while an update runs.
+Command (server → meter): `{"t":"cmd","c":"ota","path":"/api/v1/ota/<token>","size":N,"sha256":"…","ver":"1.3.0","type":"rbamp-mc"}`. It is **never queued**:
+the meter must be online when the administrator presses the button (otherwise "The meter is offline"). The meter builds the address from the
+server it is paired with (scheme, host, port; so a reverse proxy works) and refuses with an ack error `busy`, `wrong_type`, `too_big`,
+`bad_request`, `no_server` (not paired / mesh leaf), `no_wifi`. Otherwise it acknowledges and starts its download task (about 1.5 s later).
 
-Rollback is done by the app (the prebuilt Arduino bootloader has no rollback support): before the restart the meter stores in NVS
-(namespace `ota`) `prev` (slot it came from) and `try` (the new version); every boot of a `try` firmware counts (`boots`). The new
-firmware is **confirmed** when the server answers its hello (`welcome`) within `OTA_CONFIRM_MS` (config.h, default 120 s); then
-`try` is cleared and it sends `ota_ok`. When the time runs out, or the firmware boots more than 3 times unconfirmed (crash loop), it sets
-the boot slot back to `prev`, notes `rb` / `rbver` and restarts; the old firmware reports `ota.state = "rolled_back"` in its next hello.
-Settings and sessions (NVS) are kept.
+**Expected behavior, step by step**
+1. *Server:* checks the verdict (type, layout, size, online), creates the job (`pending`, one active job per meter, a second one is refused with 409) and sends the command.
+2. *Meter, at once:* the meter closes its server connection (WebSocket / MQTT): **it shows offline on the server until it is back; that is normal.** Sessions, limits, voltage / current guards and relays keep running exactly as before: the download is a low-priority task and the control loop is not touched.
+3. *Memory:* a TLS connection needs about 50 KB of heap. The meter moves the readings kept in RAM to flash, and for the whole update every new reading and event goes straight to flash (`outbox::setLowMem`). It waits up to 60 s (and again before every retry) until 52 KB of heap and an 18 KB block are free. Nothing is lost: the flash buffer holds about 5000 items.
+4. *Download:* the image comes in **pieces of 16 KB** (`Range: bytes=a-b`, answer 206 with `Content-Range`; one connection is reused). After any break (connection reset, timeout, Wi-Fi drop, HTTP 5xx) the next request **resumes at the byte where the last one stopped**; the SHA-256 and the flash write go on from there. Waits between tries: 2, 4, 8, 16 s (16 s from then on). While Wi-Fi is down it waits for it. The update fails only after **10 minutes without a single new byte**, or at once for an error that waiting cannot fix (below).
+5. *Progress:* events `ota_progress` {state: downloading | verifying | rebooting, pct, ver} (every 10 %) go out only when the meter is connected, so they are late or missing on a poor link. The **server also shows the progress itself** from the byte range the meter asks for (`pct` = start of the last request), and moves the job to `verifying` when the last piece has gone out.
+6. *Check:* size, SHA-256 and that the firmware tag type equals the meter's own `FW_TYPE`; then the image is written as the next boot slot.
+7. *Restart:* only now (image installed) the sessions are handled (14.4), the relays go off, the meter stores in NVS (namespace `ota`) `prev` (slot it came from) and `try` (the new version), event `rebooting`, waits 4 s so the event can go out, restarts.
+8. *New firmware:* every boot of a `try` firmware counts (`boots`). It is **confirmed** when the server answers its hello (`welcome`) within `OTA_CONFIRM_MS` (default 120 s): `try` is cleared and it sends `ota_ok`. The job is done when the hello shows the new version.
+
+Failures (`ota_failed` {why}); **every failure before step 7 changes nothing**: the old firmware keeps running, sessions and relays are untouched (a failed download used to end the sessions: not any more, 1.2.8), the spare slot is aborted:
+`size` (answer length differs), `sha256`, `wrong_type`, `flash_begin`, `flash_write`, `flash_end`, `range` (the server or a proxy ignored `Range` in the middle of the file), `http_<code>` (a 4xx such as 404 = token expired or job replaced fails at once; 408 / 429 / 5xx are retried), `net_<code>` (connection failed: see HTTPClient error codes; `net_1` = could not connect), `low_mem` (the connection failed and the heap was below the TLS need), `no_wifi`, `timeout` (10 minutes without a byte), `bad_url`, `no_server`, `task` (no memory for the task). Command nacks are listed above. The hardware profile command is refused (`busy`) while an update runs.
+
+**Server side of the download** (`GET /api/v1/ota/<token>`, no login, the token is the credential): `Range: bytes=a-b` / `a-` answers 206; a request without `Range` (firmware 1.2.7 and older) gets the whole file with 200; an invalid range gets 416. The token lives **10 minutes after its last request** (sliding), allows 2000 requests and works while the job is `pending`, `downloading` or `verifying`; rate limit 600 per minute. A reverse proxy must pass `Range` and 206 through and should not buffer the response for minutes.
+
+Rollback is done by the app (the prebuilt Arduino bootloader has no rollback support). When `OTA_CONFIRM_MS` runs out, or the firmware boots more than 3 times unconfirmed (crash loop), it sets the boot slot back to `prev`, notes `rb` / `rbver` and restarts; the old firmware reports `ota.state = "rolled_back"` (`why`: `no_server`, `boots`, `tried` = version) in its next hello. Settings and sessions (NVS) are kept.
 
 ### 14.4 Sessions
-When the OTA starts the sessions of the meter are **ended** (the server sends the stop for every running session first;
-end reason "restart"); nothing resumes by itself afterwards. The administrator is warned before (the check box).
+- **Before the update is installed nothing changes:** sessions run, limits and guards act as usual (also during a long, interrupted download).
+- **At the restart (image installed):** the meter ends its sessions (reason `restart`, saved, relays off) and nothing resumes by itself. **Exception, per channel (independent mode) or for the shared session: `sess.keep`** ("Continue the session after a firmware update restart", Configure → session, and in the bulk editor): a session that is running (not ended / expired) is **saved and continues after the restart** with its kWh and its time, like after a plain restart; its relay comes back from the saved wish. Channels without `keep` end as before.
+- **A plain restart** (power loss, `reboot` command, crash, watchdog) never ends a session: sessions and kWh are kept, relays return from the saved wish. `keep` is only about the OTA restart.
+- **After the update the config blob of the meter may be of another version** (1.2.8 changed it): the meter then starts with defaults until the server sends its configuration (it does so at the hello, as `cfg_ver` differs). A kept session continues with its own saved limits.
+- The administrator is warned before (the check box on the Flash page).
 
 ### 14.5 Notifications: reboot pending
 New notification type `reboot_pending` ("Meter restart pending (hardware change / firmware update)"), on by default for the users
@@ -723,6 +735,29 @@ without the Arduino IDE.
 
 ### 14.7 Open points
 The USB way (14.8) needs HTTPS (reverse proxy) or `localhost`: to be tested behind the reverse proxy. `MAX_CONTENT_LENGTH` is 80 MB (a reverse proxy must allow uploads of that size, e.g. nginx `client_max_body_size 100m` with `proxy_request_buffering off` and a long `proxy_read_timeout`; Cloudflare caps a request at 100 MB; a failed big upload shows `ERR_HTTP2_PROTOCOL_ERROR` in the browser. Zip only the `.bin` files and `flash_args`: the form warns above 25 MB); the files live in the instance folder (`instance/firmware/<id>/`); a signature on the image (more than SHA-256) is a later option.
+
+### 14.9 Edge cases of the update
+
+| Situation | What happens |
+|-----------|--------------|
+| Meter offline when the button is pressed | Refused ("The meter is offline"); the command is never queued. With a meter that is online only for minutes (weak link) use **Schedule Firmware Update**: the server tries to start it every 30 s for one hour after the set time and starts it in the first minutes the meter is online (otherwise the schedule is `missed`). |
+| Meter goes offline right after the command | Normal (it closes the server connection for the download). The job shows the progress from the download requests; no request for 15 minutes = shown as `lost`. |
+| Connection breaks mid-download | Resumes at the same byte (no byte is fetched twice). The break is not counted while bytes still arrive. |
+| Wi-Fi drops for minutes | The meter waits and resumes; fails with `no_wifi` / `net_x` / `timeout` only after 10 minutes without a byte. Start again later; the old firmware is untouched. |
+| Very low free heap (`low_mem`, `net_1`) | Readings go to flash, the server link stays closed, the meter waits for memory (60 s, and before each retry). Still too little: `low_mem`. Restart the meter once (frees fragmented heap), then send ONE update. |
+| Token expired / job replaced / server restarted with a new job | HTTP 404 → fails at once (`http_404`); press the button again. |
+| Reverse proxy ignores `Range`, or answers 200 mid-file | Fails with `range` (the meter cannot resume). Fix the proxy (pass `Range`, no buffering); a 200 answer at offset 0 is accepted as the whole file. |
+| Meter on firmware ≤ 1.2.7 | No `Range`, one request for the whole file within the token's 10 minutes: needs a good link. The first update to 1.2.8+ is the last one of this kind. |
+| SHA-256 / size / type wrong | `sha256`, `size`, `wrong_type`: nothing is installed. |
+| Power loss during the download | The running slot is untouched, nothing is stored in NVS yet: the meter simply boots the old firmware; the download starts over (no resume across a restart). |
+| Power loss right after the install, before the restart | The new image is the boot slot; the meter boots it (the `try` note is written a moment later, so in a very small window the new firmware starts without the rollback guard). |
+| New firmware crashes at boot | After 3 unconfirmed boots it switches back to the old slot and reports `rolled_back` (`boots`). (Loop-task stack overflows are checked by `firmware/tools/stack_check.sh` in CI.) |
+| New firmware runs but cannot reach the server within 120 s (internet or Wi-Fi down just then) | Rolls back to the old firmware (`rolled_back`, `no_server`) even if the new one is good: update again when the link is stable. On a remote meter keep the backup hotspot in mind. |
+| Session running at the install | Ends (`restart`) unless `keep` is set for its channel / the shared session. |
+| Readings during the update | Recorded; no gap in the data, only late (the server shows them after reconnecting; a backlog ≥ 30 items is sent in fast rounds, §2.4). |
+| Hardware profile / second OTA during an update | Refused: `busy`. |
+| Mesh leaf / not paired | `no_server`: only the gateway (or a meter with its own link to the server) is updated. |
+| Different type / layout / too big / firmware without `caps.ota` | Blocked on the Flash page: needs a USB flash. |
 
 ## 15. Disabled channel (multi-channel meters) — firmware / server 1.2.3
 

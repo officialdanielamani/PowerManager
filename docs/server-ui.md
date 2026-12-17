@@ -172,7 +172,7 @@ Detected from the meter firmware at pairing (`caps.mc`); see [multichannel.md](m
 
 ## Configuration page
 
-- Header: **Renew Now** and **End session** (multi-channel Independent: **Renew all / End all**), like the Info page, plus an **Unsaved changes** badge after any edit (the browser also warns before leaving the page unsaved).
+- Header: **Renew Now** and **End session** (multi-channel Independent: **Renew all / End all**; both ask for confirmation and name the number of channels), like the Info page, plus an **Unsaved changes** badge after any edit (the browser also warns before leaving the page unsaved).
 - Every section has its own **Save** (it saves the whole page).
 - **Data clean-up** (server only, runs daily), three separate options: delete finished **Sessions**, **Historical Events**, **Historical Data** (power readings + hourly / daily summaries) older than N days.
 
@@ -320,6 +320,9 @@ has its own zero and tare); the specification is [protocol.md §13](protocol.md)
 - **Tare** (a *connected* load that should count as 0): connect it, **[Check sensor]**, **[Set tare]**. The tare is the measured load minus
   the zero. Tared values are shown with the *Raw | Tared* switch, in the history, CSV (extra `…_tared` columns) and cost, and the meter
   uses them for its limits when *Use tared values for limits* is on.
+- **Admin only:** the zero can be **typed in by hand** (A and W inputs, **Set zero by hand**; limits 0-400 A, 0-100000 W; marked `manual`). The server also keeps the
+  **raw (before zero) values** of a channel that has a zero (30 days); the Info page's *Historical data* has an admin check box **Include raw (before zero)** for the
+  CSV export (and the session CSV links): extra raw A / raw W columns, blank where no zero was set (protocol §13.4).
 - **[Check sensor]** needs the meter online. It takes **at least 10 s (10 readings)**; the page shows "7 / 10 readings", then mean / min /
   max of current, power and voltage and either *Good: would set …* or why not: not stable, too few readings, a load seems to be connected
   (zero needs ≤ 1 A and ≤ 100 W), no load measured (tare), or the check is older than 10 minutes. **Set** is only enabled for a good check of
@@ -341,6 +344,13 @@ and hardware from the tag inside the image and refuses a file without it. Needs 
   partition layout). Red verdicts block (offline, other type, other layout, too big, a firmware without OTA support = flash once by USB);
   warnings (older version, running session, relays off) need the check box. *Upload the Firmware to Meter* starts it; the page shows
   downloading / checking / restarting / done, or failed / rolled back (the meter went back to its old version).
+  The meter shows **offline** while it downloads (it closes its server link); the progress bar comes from the server's own view of the download
+  (the piece the meter asks for), so it moves even when the meter's events cannot get through. A weak link is fine: the meter downloads in 16 KB pieces
+  and resumes after a break (protocol §14.3); a failure leaves the running firmware and its sessions untouched. Failure reasons: protocol §14.3 / §14.9
+  (`low_mem` = restart the meter and try once more; `http_404` = start it again; `no_wifi` / `timeout` = the link was gone for 10 minutes).
+  *Continue the session after a firmware update restart* (Configure → session, per channel in Independent mode, and in the bulk editor) keeps a running session
+  across the update restart; without it the session ends (`restart`) when the new image is installed. A meter that is online only for a few minutes:
+  use **Schedule Firmware Update** below.
 - **[Schedule Firmware Update]** (under *Upload the Firmware to Meter*, same confirmation box): choose a date and time (display time zone, at least 5 minutes ahead, **OK**). The meter may be offline until then; at that time the server starts the same update as *Upload the Firmware to Meter* (a meter that is offline is tried again for an hour, then the schedule is *missed*). One pending update per meter.
 - **Pending Update** (tab next to *By USB (browser)*): the meters that will update by themselves, with firmware and date / time, **Edit** (change date and time) and **Cancel**, and the last 20 finished ones (started / failed / missed / cancelled). Deleting a firmware cancels its schedules.
 - **By USB (browser)**: Connect (port picker) → chip, MAC and flash size are read and checked → *Update* (keeps the settings) or *Erase all
