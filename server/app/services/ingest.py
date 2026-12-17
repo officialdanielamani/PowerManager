@@ -113,6 +113,7 @@ def _bump_seq(device, seq):
 
 # ---------------------------------------------------------------- connect / disconnect
 
+_nodata_logged = {}
 _pending_off = {}   # device id -> (start, reason): lost, but not yet longer than the grace time
 
 
@@ -321,7 +322,10 @@ def _tel_item(conn, device, item, seq):
             if row["w"] is not None and row["w"] < 0:
                 row["w"] = 0.0
     if rows:
-        db.session.execute(sqlite_insert(Measurement).values(rows).on_conflict_do_nothing())
+        res = db.session.execute(sqlite_insert(Measurement).values(rows).on_conflict_do_nothing())
+        if res.rowcount is not None and 0 <= res.rowcount < len(rows):
+            log.warning("%s: telemetry seq %s: %d of %d readings were already stored (same sequence number), the new ones are ignored; "
+                        "last_seq on the server is %s", device.device_id, seq, len(rows) - res.rowcount, len(rows), device.last_seq)
         for ch, ts0 in {(row["ch"], row["ts"] - row["ts"] % 3600) for row in rows}:  # once per channel-hour
             _mark_dirty(device.id, ch, ts0)
     if raw_e:
@@ -361,6 +365,9 @@ def _h_tel(conn, device, msg, skip, cur):
         cur[0] = seq
         ts, est, rows, temps = _tel_item(conn, device, item, seq)
         cur[0] = None
+        if not rows and now() - _nodata_logged.get(device.id, 0) > 300:  # (not for every item)
+            _nodata_logged[device.id] = now()
+            log.info("%s: telemetry seq %s has no channel data (%s)", device.device_id, seq, item.get("se") or "no AC / no values")
         if temps is not None and (latest_t is None or ts >= latest_t[1]):
             latest_t = (temps[0], ts, temps[1])
         _bump_seq(device, seq)
