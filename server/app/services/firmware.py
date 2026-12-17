@@ -273,7 +273,8 @@ def job_view(job):
         return None
     stale = job.state in ACTIVE and now() - job.updated_at > STALE_S
     return {"id": job.id, "state": "failed" if stale else job.state, "pct": job.pct, "why": "lost" if stale else job.why,
-            "ver_from": job.ver_from, "ver_to": job.ver_to, "title": job.fw_title, "at": job.created_at}
+            "ver_from": job.ver_from, "ver_to": job.ver_to, "title": job.fw_title, "at": job.created_at,
+            "idle": max(0, now() - job.updated_at)}
 
 
 def download(token):

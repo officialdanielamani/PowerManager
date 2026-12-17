@@ -797,6 +797,7 @@ static void sendInfo() {
   doc["core"] = ESP.getSdkVersion();
   fillCfgH(doc["cfgh"].to<JsonObject>());
   doc["fw_sha"] = ota::runningSha();
+  ota::webJson(doc["ota"].to<JsonObject>());  // phase / failure reason of a firmware update, readable while the event queue is stuck
   doc["uptime"] = millis() / 1000;
   doc["boot"] = store::bootCount();
   doc["outbox"] = outbox::count();

@@ -193,6 +193,7 @@
         $('bar').style.width = pct + '%'; $('bar').textContent = pct + '%';
         var txt = {pending: 'Waiting for the meter…', downloading: 'The meter downloads the firmware…', verifying: 'Checking the firmware…', rebooting: 'Installed. The meter restarts: stand by…',
                    ok: 'Done: the meter runs ' + j.ver_to + '.', failed: 'Failed: ' + (j.why || 'unknown'), rolled_back: 'The new firmware did not work: the meter went back to its previous version (' + (j.why || '') + ').'}[j.state] || j.state;
+        if (j.state === 'pending' && j.idle > 45) txt = 'The meter has the command but has not started the download yet (' + j.idle + ' s). Its own report may be stuck in its queue. If it stays like this, press Update again (it replaces this job), or check Get meter info → Firmware update.';
         $('progTxt').textContent = txt;
         $('bar').className = 'progress-bar ' + (j.state === 'ok' ? 'bg-success' : (j.state === 'failed' || j.state === 'rolled_back') ? 'bg-danger' : 'progress-bar-striped progress-bar-animated');
         if (['ok', 'failed', 'rolled_back'].indexOf(j.state) >= 0) { clearInterval(jobTimer); jobTimer = null; load(); }
