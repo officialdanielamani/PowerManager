@@ -222,7 +222,7 @@ static void serialCommand(const String &cmd) {
 
 // The Arduino main task (setup + loop) has only 8 KB of stack: start-up (settings, queue, sensor scan) came too close to it.
 #if defined(SET_LOOP_TASK_STACK_SIZE)
-SET_LOOP_TASK_STACK_SIZE(16 * 1024);
+SET_LOOP_TASK_STACK_SIZE(12 * 1024);
 #endif
 
 void setup() {

@@ -15,7 +15,7 @@
 #include "otatag.h"
 
 #ifndef OTA_CONFIRM_MS
-#define OTA_CONFIRM_MS 120000UL  // the new firmware must reach the server within this time, else rollback
+#define OTA_CONFIRM_MS 600000UL  // the new firmware must reach the server within this time, else rollback (10 min: a weak link needs time)
 #endif
 #ifndef OTA_CHUNK_BYTES
 #define OTA_CHUNK_BYTES 16384UL  // size of one download piece (Range request): a break loses at most this much
@@ -57,6 +57,9 @@ static char rbWhy_[24] = "";
 static String path_;
 static char sha_[65];
 static uint32_t size_ = 0;
+
+static volatile bool startPending_ = false;   // the command is accepted, the download task is not started yet (tick())
+static uint32_t startAt_ = 0;
 
 static const esp_partition_t *nextSlot() { return esp_ota_get_next_update_partition(nullptr); }
 
@@ -172,7 +175,6 @@ static void waitMem(bool tls, uint32_t ms) {
 }
 
 static void task(void *) {
-  vTaskDelay(pdMS_TO_TICKS(1500));  // the command is acknowledged and the server connection closed (net.cpp) before the download starts
   String host;
   uint16_t port = 0;
   bool tls = false, insecure = false;
@@ -182,19 +184,7 @@ static void task(void *) {
     return;
   }
   String url = String(tls ? "https://" : "http://") + host + ":" + port + path_;
-  WiFiClientSecure secure;
-  WiFiClient plain;
-  if (tls) {
-    if (insecure) secure.setInsecure();
-    else secure.setCACert(ROOT_CA_PEM);
-  }
   if (H.freeMem) H.freeMem();
-  waitMem(tls, 60000);  // the server connection is closed by now; its buffers come back
-  WiFiClient *cl = tls ? (WiFiClient *)&secure : &plain;
-  HTTPClient http;
-  http.setReuse(true);  // one connection for the pieces (no new TLS handshake for each)
-  http.setTimeout(15000);
-  http.setConnectTimeout(10000);
   if (!Update.begin(size_, U_FLASH)) {
     setFailed("flash_begin");
     vTaskDelete(nullptr);
@@ -210,89 +200,106 @@ static void task(void *) {
   const char *fail = nullptr;
   char netWhy[24] = "timeout";  // the last network problem: what is reported when the connection never comes back
   Serial.printf("[ota] downloading %s (%u bytes, pieces of %u)\n", path_.c_str(), (unsigned)size_, (unsigned)OTA_CHUNK_BYTES);
-  // The image comes in small pieces (HTTP Range). A break in the connection costs one piece at most: the next request resumes at the
-  // byte where the last one stopped (the SHA-256 and the flash write go on from there). Only a long time without any progress
-  // (OTA_STALL_MS) fails the update.
-  while (got < size_ && !fail) {
-    if (millis() - lastProgress > OTA_STALL_MS) {
-      fail = netWhy;
-      break;
+  {  // the connection objects live in this block: whatever the result, the connection is closed and its TLS memory is free
+    // again before the check, the restart or a failure is handled (a reused connection would otherwise stay open and keep ~40 KB)
+    WiFiClientSecure secure;
+    WiFiClient plain;
+    if (tls) {
+      if (insecure) secure.setInsecure();
+      else secure.setCACert(ROOT_CA_PEM);
     }
-    if (WiFi.status() != WL_CONNECTED) {  // the Wi-Fi comes back by itself
-      strlcpy(netWhy, "no_wifi", sizeof(netWhy));
-      vTaskDelay(pdMS_TO_TICKS(1000));
-      continue;
-    }
-    waitMem(tls, 10000);
-    uint32_t from = got;
-    uint32_t to = min((uint32_t)size_ - 1, from + (uint32_t)OTA_CHUNK_BYTES - 1);
-    bool ok = false;
-    if (http.begin(*cl, url)) {
-      char rg[40];
-      snprintf(rg, sizeof(rg), "bytes=%u-%u", (unsigned)from, (unsigned)to);
-      http.addHeader("Range", rg);
-      int code = http.GET();
-      if (code == 206 || (code == 200 && from == 0)) {
-        uint32_t want = (code == 206) ? (to - from + 1) : size_;  // an old server sends the whole file with 200
-        if ((uint32_t)http.getSize() != want) {
-          strlcpy(netWhy, "size", sizeof(netWhy));
-        } else {
-          WiFiClient *s = http.getStreamPtr();
-          uint32_t end = from + want, lastData = millis();
-          while (got < end) {
-            size_t avail = s->available();
-            if (!avail) {
-              if (!s->connected() || millis() - lastData > 20000) {
-                strlcpy(netWhy, "timeout", sizeof(netWhy));
+    WiFiClient *cl = tls ? (WiFiClient *)&secure : &plain;
+    HTTPClient http;
+    http.setReuse(true);  // one connection for the pieces (no new TLS handshake for each)
+    http.setTimeout(15000);
+    http.setConnectTimeout(10000);
+    waitMem(tls, 60000);  // the server connection is closed by now; its buffers come back
+    lastProgress = millis();
+    // The image comes in small pieces (HTTP Range). A break in the connection costs one piece at most: the next request resumes at the
+    // byte where the last one stopped (the SHA-256 and the flash write go on from there). Only a long time without any progress
+    // (OTA_STALL_MS) fails the update.
+    while (got < size_ && !fail) {
+      if (millis() - lastProgress > OTA_STALL_MS) {
+        fail = netWhy;
+        break;
+      }
+      if (WiFi.status() != WL_CONNECTED) {  // the Wi-Fi comes back by itself
+        strlcpy(netWhy, "no_wifi", sizeof(netWhy));
+        vTaskDelay(pdMS_TO_TICKS(1000));
+        continue;
+      }
+      waitMem(tls, 10000);
+      uint32_t from = got;
+      uint32_t to = min((uint32_t)size_ - 1, from + (uint32_t)OTA_CHUNK_BYTES - 1);
+      bool ok = false;
+      if (http.begin(*cl, url)) {
+        char rg[40];
+        snprintf(rg, sizeof(rg), "bytes=%u-%u", (unsigned)from, (unsigned)to);
+        http.addHeader("Range", rg);
+        int code = http.GET();
+        if (code == 206 || (code == 200 && from == 0)) {
+          uint32_t want = (code == 206) ? (to - from + 1) : size_;  // an old server sends the whole file with 200
+          if ((uint32_t)http.getSize() != want) {
+            strlcpy(netWhy, "size", sizeof(netWhy));
+          } else {
+            WiFiClient *s = http.getStreamPtr();
+            uint32_t end = from + want, lastData = millis();
+            while (got < end) {
+              size_t avail = s->available();
+              if (!avail) {
+                if (!s->connected() || millis() - lastData > 20000) {
+                  strlcpy(netWhy, "timeout", sizeof(netWhy));
+                  break;
+                }
+                vTaskDelay(pdMS_TO_TICKS(5));
+                continue;
+              }
+              size_t n = s->readBytes(buf, min(avail, min(sizeof(buf), (size_t)(end - got))));
+              if (!n) continue;
+              lastData = millis();
+              mbedtls_sha256_update(&sha, buf, n);
+              scan.feed(buf, n);
+              if (Update.write(buf, n) != n) {
+                fail = "flash_write";
                 break;
               }
-              vTaskDelay(pdMS_TO_TICKS(5));
-              continue;
+              got += n;
+              lastProgress = millis();
+              pct_ = (uint8_t)((uint64_t)got * 100 / size_);
+              newState_ = true;  // tick() reports every 10 %
+              vTaskDelay(1);
             }
-            size_t n = s->readBytes(buf, min(avail, min(sizeof(buf), (size_t)(end - got))));
-            if (!n) continue;
-            lastData = millis();
-            mbedtls_sha256_update(&sha, buf, n);
-            scan.feed(buf, n);
-            if (Update.write(buf, n) != n) {
-              fail = "flash_write";
-              break;
-            }
-            got += n;
-            lastProgress = millis();
-            pct_ = (uint8_t)((uint64_t)got * 100 / size_);
-            newState_ = true;  // tick() reports every 10 %
-            vTaskDelay(1);
+            ok = got >= end;
           }
-          ok = got >= end;
+        } else if (code == 200) {  // the server ignored the range in the middle of the file: cannot resume
+          fail = "range";
+        } else if (code >= 400 && code < 500 && code != 408 && code != 429) {  // token expired / refused: nothing to wait for
+          snprintf(netWhy, sizeof(netWhy), "http_%d", code);
+          fail = netWhy;
+        } else {
+          if (code < 0 && memLow(tls)) strlcpy(netWhy, "low_mem", sizeof(netWhy));  // the connection failed for want of heap
+          else snprintf(netWhy, sizeof(netWhy), code < 0 ? "net_%d" : "http_%d", code < 0 ? -code : code);
         }
-      } else if (code == 200) {  // the server ignored the range in the middle of the file: cannot resume
-        fail = "range";
-      } else if (code >= 400 && code < 500 && code != 408 && code != 429) {  // token expired / refused: nothing to wait for
-        snprintf(netWhy, sizeof(netWhy), "http_%d", code);
-        fail = netWhy;
+        http.end();
       } else {
-        if (code < 0 && memLow(tls)) strlcpy(netWhy, "low_mem", sizeof(netWhy));  // the connection failed for want of heap
-        else snprintf(netWhy, sizeof(netWhy), code < 0 ? "net_%d" : "http_%d", code < 0 ? -code : code);
+        strlcpy(netWhy, "bad_url", sizeof(netWhy));
       }
-      http.end();
-    } else {
-      strlcpy(netWhy, "bad_url", sizeof(netWhy));
+      if (fail) break;
+      if (ok) {
+        tries = 0;
+        continue;
+      }
+      cl->stop();  // start the next try on a fresh connection
+      if (got > from) tries = 0;  // it moved: the break is not counted
+      if (tries < 8) tries++;
+      uint32_t wait = 1000UL << min<uint8_t>(tries, 4);  // 2, 4, 8, 16, 16 ... s
+      Serial.printf("[ota] break at %u/%u (%s), free heap %u B, next try in %u s\n", (unsigned)got, (unsigned)size_, netWhy,
+                    (unsigned)ESP.getFreeHeap(), (unsigned)(wait / 1000));
+      vTaskDelay(pdMS_TO_TICKS(wait));
     }
-    if (fail) break;
-    if (ok) {
-      tries = 0;
-      continue;
-    }
-    cl->stop();  // start the next try on a fresh connection
-    if (got > from) tries = 0;  // it moved: the break is not counted
-    if (tries < 8) tries++;
-    uint32_t wait = 1000UL << min<uint8_t>(tries, 4);  // 2, 4, 8, 16, 16 ... s
-    Serial.printf("[ota] break at %u/%u (%s), free heap %u B, next try in %u s\n", (unsigned)got, (unsigned)size_, netWhy,
-                  (unsigned)ESP.getFreeHeap(), (unsigned)(wait / 1000));
-    vTaskDelay(pdMS_TO_TICKS(wait));
+    http.end();
+    cl->stop();
   }
-  http.end();
   uint8_t digest[32];
   mbedtls_sha256_finish(&sha, digest);
   mbedtls_sha256_free(&sha);
@@ -376,11 +383,10 @@ bool onCommand(JsonObjectConst m, const char *&err) {
   lastPhase_ = IDLE;
   phase_ = DOWNLOADING;
   newState_ = true;
-  if (xTaskCreate(task, "ota", 12288, nullptr, 1, nullptr) != pdPASS) {
-    setFailed("task");
-    err = "task";
-    return false;
-  }
+  // The download task (12 KB of stack) is started by tick() about 1.5 s from now, when the command is acknowledged and the net task has
+  // closed the server connection: its TLS buffers (~35 KB) are free by then, and a meter that is short of heap can still create the task.
+  startAt_ = millis() + 1500;
+  startPending_ = true;
   return true;
 }
 
@@ -418,6 +424,14 @@ void confirm() {
 }
 
 void tick() {
+  if (startPending_ && (int32_t)(millis() - startAt_) >= 0) {
+    if (xTaskCreate(task, "ota", 12288, nullptr, 1, nullptr) == pdPASS) {
+      startPending_ = false;
+    } else if ((int32_t)(millis() - startAt_) > 30000) {  // no memory for the task even now: the update fails, the meter runs on
+      startPending_ = false;
+      setFailed("task");
+    }
+  }
   if (trial_ && millis() - trialSince_ > OTA_CONFIRM_MS) rollback("no_server");  // does not return
   if (!newState_) return;
   Phase ph = phase_;

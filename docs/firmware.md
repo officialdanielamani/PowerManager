@@ -285,12 +285,12 @@ starts a task (12 KB stack, low priority: the control loop, sessions and guards 
   `outbox::setLowMem(true)` (set by the net task) sends every new reading straight to flash; the server connection stays closed (net task). The task
   waits until `OTA_TLS_FREE` (52 KB) heap and an `OTA_TLS_BLOCK` (18 KB) block are free; a connection that fails below that is reported `low_mem`.
 - **Failure changes nothing:** `H.prepare()` (sessions end, or continue with `keep`; relays off; state saved) runs only after the image is verified and installed.
-- The new firmware is confirmed when the server answers its hello (`OTA_CONFIRM_MS`, default 120 s); a firmware that does not get there, or reboots 3 times unconfirmed, switches back to the previous
+- The new firmware is confirmed when the server answers its hello (`OTA_CONFIRM_MS`, default 600 s); a firmware that does not get there, or reboots 3 times unconfirmed, switches back to the previous
   slot (NVS namespace `ota`: `prev`, `try`, `boots`, `rb`). The partition table must stay the one of `partitions.csv` (two 6 MB app slots): a changed
   table can only be flashed by USB. `FW_TYPE` of the PZEM sketch is `pzem-ac` / `pzem-dc` (plain string literals, the tag needs them).
 
 ### Stack and boot safety (1.2.8)
-The Arduino loop task has **16 KB** of stack (`SET_LOOP_TASK_STACK_SIZE` in both `.ino` files). A large object on the stack at boot caused a
+The Arduino loop task has **12 KB** of stack (`SET_LOOP_TASK_STACK_SIZE` in both `.ino` files). A large object on the stack at boot caused a
 "Stack canary watchpoint (loopTask)" crash loop in 1.2.8 (a 6.5 KB temporary in `auxrelay::begin`; now reset in place). Rules: no big temporary objects on a task stack;
 `firmware/tools/stack_check.sh <sketch>` measures the stack frame of every function in the built ELF and fails above 4096 bytes (it runs in CI after the build, and
 you can run it after `build.sh`). It cannot replace a boot test on the hardware.

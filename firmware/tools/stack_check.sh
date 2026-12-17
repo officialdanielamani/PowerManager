@@ -1,7 +1,7 @@
 #!/bin/bash
 # Boot-crash guard: fails when a function of the built firmware needs a big stack frame. The Arduino main task (setup) once
 # overflowed its stack at boot ("Stack canary watchpoint triggered (loopTask)") because one function held a 6.4 KB temporary.
-# setup() runs on the main task, which has 16 KB (SET_LOOP_TASK_STACK_SIZE in the .ino); the largest frames on its path (settings
+# setup() runs on the main task, which has 12 KB (SET_LOOP_TASK_STACK_SIZE in the .ino); the largest frames on its path (settings
 # load/save, ~2.2 KB each) plus the NVS library underneath must stay far below that, so a single frame above MAX fails the check.
 #   firmware/tools/stack_check.sh PowerMeterRBAmp [max bytes, default 4096]
 # Needs a build first: firmware/tools/build.sh <sketch>
@@ -32,3 +32,5 @@ if bad:
     sys.exit(1)
 print(f"PASS {sk}: largest stack frame {top[0][0]} bytes ({top[0][1][:60]}), limit {mx}")
 P
+INO=$(ls firmware/$S/*.ino | head -1)
+python3 firmware/tools/stack_depth.py "$ELF" "$INO"
