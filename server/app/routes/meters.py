@@ -1143,6 +1143,21 @@ def _csv_kind(device, header, rows):
     return [header[i] for i in keep], ((ts, [vals[i] for i in keep]) for ts, vals in rows)
 
 
+def _add_raw(device, source, header, rows, start, end, ch=None):
+    """Admin ("Include raw" ticked): add the pre-zero A and W of every reading (blank where no zero was set: raw = the value).
+    ch None = wide CSV (every channel side by side), else the single channel `ch`."""
+    if source != "raw" or not (request.args.get("raw") and current_user.is_admin):
+        return header, rows
+    lookup = {(r.ch, r.ts): (r.a, r.w) for r in RawMeasurement.query.filter(
+        RawMeasurement.device_fk == device.id, RawMeasurement.ts >= start, RawMeasurement.ts <= end).yield_per(5000)}
+    if ch is None:
+        n = devconfig.channel_count(device)
+        header = list(header) + [f"{device.channel_name(i)} {c} raw (before zero)" for i in range(n) for c in ("A", "W")]
+        return header, ((ts, list(vals) + [x for i in range(n) for x in lookup.get((i, ts), (None, None))]) for ts, vals in rows)
+    return list(header) + ["A_raw (before zero)", "W_raw (before zero)"], (
+        (ts, list(vals) + list(lookup.get((ch, ts), (None, None)))) for ts, vals in rows)
+
+
 @bp.get("/<int:pk>/export.csv")
 @login_required
 def export_csv(pk):
@@ -1162,12 +1177,14 @@ def export_csv(pk):
         if device.is_mc or devconfig.channel_count(device) > 1:  # every channel side by side
             source, header, rows = history.csv_wide(device, start, end, allowed)
             header, rows = _csv_wide_tare(device, source, header, rows)
+            header, rows = _add_raw(device, source, header, rows, start, end)
             out = (_ts_cols(ts) + [("" if v is None else v) for v in vals] for ts, vals in rows)
             hdr = ["time_utc", f"time_local ({settings.get('timezone')})"] + header
             return _csv_response(f"{device.device_id}_session{sessmerge.shown(device)(sess.sid)}_{_fname_ts(start)}.csv", hdr, out)
         source, header, rows = history.csv_rows(device.id, ch, start, end)
         header, rows = _csv_tare(device, source, header, rows)
         header, rows = _csv_kind(device, header, rows)
+        header, rows = _add_raw(device, source, header, rows, start, end, ch)
         out = (_ts_cols(ts) + [ch + 1] + [("" if v is None else v) for v in vals] for ts, vals in rows)
         hdr = ["time_utc", f"time_local ({settings.get('timezone')})", "channel"] + header
         return _csv_response(f"{device.device_id}_session{sessmerge.shown(device)(sess.sid)}_{_fname_ts(start)}.csv", hdr, out)
@@ -1175,12 +1192,14 @@ def export_csv(pk):
     if device.is_mc or devconfig.channel_count(device) > 1:  # every channel side by side
         source, header, rows = history.csv_wide(device, start, end, allowed)
         header, rows = _csv_wide_tare(device, source, header, rows)
+        header, rows = _add_raw(device, source, header, rows, start, end)
         out = (_ts_cols(ts) + [("" if v is None else v) for v in vals] for ts, vals in rows)
         hdr = ["time_utc", f"time_local ({settings.get('timezone')})"] + header
         return _csv_response(f"{device.device_id}_{_fname_ts(start)}_{_fname_ts(end)}.csv", hdr, out)
     source, header, rows = history.csv_rows(device.id, ch, start, end)
     header, rows = _csv_tare(device, source, header, rows)
     header, rows = _csv_kind(device, header, rows)
+    header, rows = _add_raw(device, source, header, rows, start, end, ch)
     out = (_ts_cols(ts) + [ch + 1] + [("" if v is None else v) for v in vals] for ts, vals in rows)
     hdr = ["time_utc", f"time_local ({settings.get('timezone')})", "channel"] + header
     return _csv_response(f"{device.device_id}_{_fname_ts(start)}_{_fname_ts(end)}.csv", hdr, out)

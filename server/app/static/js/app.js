@@ -760,9 +760,20 @@ var PM = (function () {
       document.getElementById('stats').innerHTML = html;
       document.getElementById('rangeLabel').textContent = last.start_local + ' → ' + last.end_local + ' (' + {raw: 'raw', h: 'hourly', d: 'daily'}[last.source] + ')';
     }
+    (function () {   // admin: "Include raw (before zero)" also applies to the per-session CSV links
+      var cb = document.getElementById('csvRaw');
+      if (!cb) return;
+      cb.addEventListener('change', function () { load(); });
+      document.addEventListener('click', function (e) {
+        var a = e.target.closest && e.target.closest('a[data-sescsv]');
+        if (!a) return;
+        a.href = a.href.replace(/[&?]raw=1/, '') + (cb.checked ? '&raw=1' : '');
+      });
+    })();
     function load() {
       var csvBtn = document.getElementById('csvBtn');
-      if (csvBtn) csvBtn.href = opt.csv + '?' + query();
+      var rawCb = document.getElementById('csvRaw');
+      if (csvBtn) csvBtn.href = opt.csv + '?' + query() + (rawCb && rawCb.checked ? '&raw=1' : '');
       fetch(opt.history + '?' + query(), {credentials: 'same-origin'}).then(function (r) { return r.json(); })
         .then(function (d) { last = d; draw(); });
     }

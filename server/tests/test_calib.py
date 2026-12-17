@@ -292,3 +292,24 @@ def test_raw_data_stored_and_exported_for_admin(app, admin, single, online):
     assert j["rows"] == [{"ch": 0, "ts": t, "a": 0.012, "w": 1.6}]
     csv_text = admin.get(f"/meters/{single.id}/calibration/raw.csv").get_data(as_text=True)
     assert "raw_A_before_zero" in csv_text and "0.012,1.6,0.0,0.0" in csv_text
+
+
+def test_history_csv_can_include_raw_for_admin(app, admin, single, online):
+    t = now() - 100
+    items = [{"seq": 1, "ts": t, "tv": 1, "ch": [{"i": 0, "v": 230.0, "a": 0.0, "w": 0.0, "pf": 1, "hz": 50, "e": 1.0, "ra": 0.012, "rw": 1.6}]}]
+    ingest.handle(FakeConn(), single, {"t": "tel", "items": items})
+    base = admin.get(f"/meters/{single.id}/export.csv").get_data(as_text=True)
+    assert "raw (before zero)" not in base and "_raw" not in base
+    withraw = admin.get(f"/meters/{single.id}/export.csv?raw=1").get_data(as_text=True)
+    head, first = withraw.splitlines()[0], withraw.splitlines()[1]
+    assert head.endswith("A_raw (before zero),W_raw (before zero)") and first.endswith("0.012,1.6")
+
+
+def test_history_csv_raw_is_ignored_for_a_non_admin(app, admin):
+    from .test_access import _viewer
+    with app.app_context():
+        pk = _meter("Dryer A", "AAAA1111")
+    _viewer(admin, "tenant9", [pk])
+    t = _login(app, "tenant9")
+    r = t.get(f"/meters/{pk}/export.csv?raw=1")
+    assert r.status_code in (200, 403) and "raw (before zero)" not in r.get_data(as_text=True)

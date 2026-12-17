@@ -127,7 +127,8 @@
       <input type="datetime-local" class="form-control form-control-sm" id="toIn">
       <button class="btn btn-sm btn-primary" id="applyCustom">Apply</button>
     </div>
-    {% if can_csv %}<a class="btn btn-sm btn-outline-primary ms-auto" id="csvBtn" href="#"><i class="bi bi-download me-1"></i>Export CSV</a>{% endif %}
+    {% if can_csv and current_user.is_admin %}<div class="form-check form-check-inline ms-auto mb-0" title="Admin: add the A and W as the sensor gave them, before the zero was subtracted (blank where no zero is set)"><input class="form-check-input" type="checkbox" id="csvRaw"><label class="form-check-label small" for="csvRaw">Include raw (before zero)</label></div>{% endif %}
+    {% if can_csv %}<a class="btn btn-sm btn-outline-primary {{ '' if current_user.is_admin else 'ms-auto' }}" id="csvBtn" href="#"><i class="bi bi-download me-1"></i>Export CSV</a>{% endif %}
     {% if manage %}<button type="button" class="btn btn-sm btn-outline-danger {{ '' if can_csv else 'ms-auto' }}" data-bs-toggle="modal" data-bs-target="#delDataModal"><i class="bi bi-trash me-1"></i>Delete data…</button>
     {% endif %}{% if current_user.is_admin and manage %}<button type="button" class="btn btn-sm btn-outline-warning" data-bs-toggle="modal" data-bs-target="#repairModal"><i class="bi bi-wrench me-1"></i>Repair data…</button>{% endif %}
   </div>
@@ -242,7 +243,7 @@
               <button type="button" class="btn btn-sm btn-outline-primary py-0" data-hist-from="{{ s.started_at }}" data-hist-to="{{ s_end }}"
                 data-hist-label="Session {{ sid_shown(s.sid) }}" title="Show this session in the Historical data chart"><i class="bi bi-graph-up"></i> Historical</button>
               {% if s.id in merge_into %}<button type="button" class="btn btn-sm btn-outline-warning py-0 pm-merge" data-url="{{ url_for('meters.session_merge', pk=d.id, sid=s.id) }}" data-msg="Merge this running session into session #{{ merge_into[s.id] }} of the same channel?&#10;&#10;It then continues as #{{ merge_into[s.id] }}: it starts when #{{ merge_into[s.id] }} started, its kWh are added (the meter checks the kWh limit on the sum) and it ends when this session ends. Later sessions shift down one number. This cannot be undone." title="Admin: add the previous session of this channel to this one"><i class="bi bi-union"></i> Merge</button>{% endif %}
-              {% if can_csv %}<a class="btn btn-sm btn-outline-secondary py-0" href="{{ url_for('meters.export_csv', pk=d.id, session=s.id) }}" title="Power data of this session"><i class="bi bi-download"></i> CSV</a>{% endif %}
+              {% if can_csv %}<a class="btn btn-sm btn-outline-secondary py-0" href="{{ url_for('meters.export_csv', pk=d.id, session=s.id) }}" data-sescsv title="Power data of this session"><i class="bi bi-download"></i> CSV</a>{% endif %}
             {% endif %}</td></tr>
         {% else %}
           <tr><td colspan="10" class="text-body-secondary">No sessions yet.</td></tr>

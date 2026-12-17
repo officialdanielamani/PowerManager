@@ -768,7 +768,7 @@
           '<input type="number" step="0.001" min="0" max="400" class="form-control form-control-sm" style="width:90px" id="mzA' + c.ch + '" placeholder="A" value="' + (cur ? cur.a : '') + '"> A' +
           '<input type="number" step="0.1" min="0" max="100000" class="form-control form-control-sm" style="width:100px" id="mzW' + c.ch + '" placeholder="W" value="' + (cur ? cur.w : '') + '"> W' +
           '<button type="button" class="btn btn-sm btn-outline-primary" data-act="manual" data-ch="' + c.ch + '" data-kind="zero"><i class="bi bi-pencil me-1"></i>Set zero by hand</button>' +
-          '<a class="btn btn-sm btn-outline-secondary ms-auto" href="' + BASE + '/raw.csv?ch=' + c.ch + '"><i class="bi bi-download me-1"></i>Raw data (before zero)</a></div>';
+          '<span class="text-body-secondary ms-auto small">Raw data: Historical data → Export CSV → <em>Include raw (before zero)</em></span></div>';
       }
       return html + '</div>';
     }
