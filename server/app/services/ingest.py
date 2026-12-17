@@ -393,7 +393,23 @@ def _h_tel(conn, device, msg, skip, cur):
             newest["last_ok_ts"] = prev.get("ts") if prev.get("ch") else prev.get("last_ok_ts")
         device.last_reading = newest
     _session_progress(device, items)
+    _log_tel(device, items, newest)
     conn.send({"t": "ack", "last_seq": device.last_seq, "time": now()})
+
+
+_tel_logged = {}
+
+
+def _log_tel(device, items, newest):
+    """One line a minute per meter about what arrives (what a stuck meter sends is otherwise invisible in the log)."""
+    if now() - _tel_logged.get(device.id, 0) < 60:
+        return
+    _tel_logged[device.id] = now()
+    seqs = [i.get("seq") for i in items if isinstance(i, dict) and isinstance(i.get("seq"), int)]
+    tss = [i.get("ts") for i in items if isinstance(i, dict) and isinstance(i.get("ts"), (int, float))]
+    log.info("%s: telemetry %d item(s), seq %s..%s, ts %s..%s (server time %s), newest reading ts %s, last_seq now %s", device.device_id,
+             len(items), min(seqs, default="-"), max(seqs, default="-"), min(tss, default="-"), max(tss, default="-"), now(),
+             (newest or {}).get("ts", "-"), device.last_seq)
 
 
 # Reversed current clamp: clear negative power with real current for about a minute.
