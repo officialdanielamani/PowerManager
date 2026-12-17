@@ -833,6 +833,8 @@ static void checkRules(bool firstPass) {
     }
   } else if (g.sess.status == SESS_EXPIRED && g.cfg.auto_renew) {
     startSession(true);  // auto renew was switched on while the session had ended
+  } else if (g.sess.sid && g.sess.status == SESS_ENDED && g.sess.stopReason == STOP_OTA && g.cfg.auto_renew && !g.disabled) {
+    startSession(true);  // the firmware update restart ended it: with Auto renew a new one starts at once
   }
 
   // Remember the real start time once the clock becomes valid.

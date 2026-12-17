@@ -1314,6 +1314,9 @@ static void checkRules(bool firstPass) {
       }
     } else if (ss.sid && ss.status == SESS_EXPIRED && sc.auto_renew) {
       startSession(s, true);  // auto renew was switched on while the session had ended
+    } else if (ss.sid && ss.status == SESS_ENDED && (ss.stopReason == STOP_OTA || ss.stopReason == STOP_HW) && sc.auto_renew &&
+               !(indep() && s < MC_MAX_CH && g.cfg.ch[s].disabled)) {
+      startSession(s, true);  // the restart (firmware update / new hardware profile) ended it: with Auto renew a new one starts at once
     }
     // Remember the real start time once the clock becomes valid.
     if (ss.sid && !ss.start && timekeep::valid()) {
