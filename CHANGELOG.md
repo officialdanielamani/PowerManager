@@ -11,6 +11,9 @@ Server and firmware share the version number (1.2.12); the server needs firmware
   (average, strongest, weakest) and a min / max / avg figure; kept and deleted like the raw readings.
 - **Server: Get meter info** wraps long values (SHA-256, clamp list) inside the dialog and scrolls; no sideways overflow on a phone.
   `app.js` / `app.css` get a version from their file date, so a browser never shows an old copy.
+- **Server: Historical data** has `[Full View]` and `[Download Graph]` before Export CSV and `[Reset Option]` `[Save Option]` after the channel option (saved in the browser).
+  The Full View page shows only the card, bigger, with a colour per line, show / hide of each card and table column, and a two-point picker
+  (min, max, average, change and duration between A and B). `app.js` lost its chart code to `static/js/history.js`; html2canvas 1.4.1 added to `static/vendor`.
 - **Server: delete an archive.** The archive of a hardware change (`<ID>~n`) has an admin button "Delete this archive": all its history
   goes, the live meter is another record and is not touched (the archive is not connected, nothing is sent to any meter).
 - **Server: notifications of a meter the account cannot see** (access lost since: owner changed, link removed) are no longer listed or counted,

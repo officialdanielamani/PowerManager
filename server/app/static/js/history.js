@@ -1,0 +1,407 @@
+/* The Historical data card of a meter (templates/meters/_history_card.html): the Meter page and the Full View page use it.
+   Options (range, series, channels, colours, hidden cards / table columns) can be saved in this browser: localStorage "pm-hist-<meter>". */
+PM.historyCard = function (opt, taredFn) {
+  var esc = PM.esc, toast = PM.toast;
+  function fmt(v, d) { return v == null ? '–' : Number(v).toFixed(d); }
+  function $(id) { return document.getElementById(id); }
+  var full = !!opt.full, KEY = 'pm-hist-' + (opt.key || '0');
+  var chColors = ['#0d6efd', '#fd7e14', '#198754', '#dc3545', '#6f42c1', '#20c997', '#d63384', '#6c757d', '#0dcaf0', '#ffc107', '#6610f2', '#795548', '#009688', '#e83e8c', '#17a2b8', '#343a40'];
+  var colors = {w: '#0d6efd', a: '#fd7e14', v: '#198754', hz: '#d63384', pf: '#20c997', kwh: '#6f42c1'};
+  var units = {w: 'W', a: 'A', v: 'V', hz: 'Hz', pf: 'PF', kwh: 'kWh'};
+  var seriesName = {w: 'Power (W)', a: 'Current (A)', v: 'Voltage (V)', hz: 'Frequency (Hz)', pf: 'Power factor', kwh: 'Energy (kWh)', temp: 'Temperature (°C)', hum: 'Humidity (%RH)', wifi: 'Wi-Fi signal (dBm)'};
+  var tempColors = ['#dc3545', '#20c997', '#6610f2', '#fd7e14', '#0dcaf0', '#d63384', '#6c757d', '#198754'];
+  var chPick = $('chPick'), cbs = chPick ? chPick.querySelectorAll('.ch-cb') : [], tot = $('chTotal');
+  var firstCh = cbs.length ? +cbs[0].value : 0;
+
+  var state = {range: '1d', series: 'w', from: '', to: '', chs: [firstCh], total: false};
+  var custom = {};   // saved with "Save Option": line colours {key: '#rrggbb'} and hidden cards / columns {key: true}
+  custom.colors = {}; custom.hide = {};
+  var chart = null, last = null;
+  var lineInfo = [], statItems = [];   // what the colour pickers / the show-hide menu list (filled by every draw)
+  var pick = {on: false, a: null, b: null}, curTimes = [];
+
+  // ------------------------------------------------------------ saved options
+  function readSaved() { try { return JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { return null; } }
+  function validChs(list) {
+    var ok = Array.prototype.map.call(cbs, function (c) { return +c.value; });
+    if (!ok.length) return [0];
+    var v = (list || []).filter(function (x) { return ok.indexOf(x) >= 0; });
+    return v.length ? v : [ok[0]];
+  }
+  function applySaved(o) {
+    if (!o || typeof o !== 'object') return;
+    if (['1h', '1d', '1w', '1m', 'all'].indexOf(o.range) >= 0) state.range = o.range;
+    if (o.series && document.querySelector('#seriesBtns [data-series="' + o.series + '"]')) state.series = o.series;
+    if (Array.isArray(o.chs)) state.chs = validChs(o.chs);
+    state.total = !!o.total && !!tot;
+    custom.colors = (o.colors && typeof o.colors === 'object') ? o.colors : {};
+    custom.hide = (o.hide && typeof o.hide === 'object') ? o.hide : {};
+  }
+  function syncUi() {   // the buttons show the state
+    document.querySelectorAll('#rangeBtns .active').forEach(function (x) { x.classList.remove('active'); });
+    var rb = document.querySelector('#rangeBtns [data-range="' + state.range + '"]');
+    if (rb) rb.classList.add('active');
+    var cr = $('customRange');
+    cr.classList.toggle('d-none', state.range !== 'custom'); cr.classList.toggle('d-flex', state.range === 'custom');
+    document.querySelectorAll('#seriesBtns .active').forEach(function (x) { x.classList.remove('active'); });
+    var sb = document.querySelector('#seriesBtns [data-series="' + state.series + '"]');
+    if (sb) sb.classList.add('active');
+    cbs.forEach(function (c) { c.checked = state.chs.indexOf(+c.value) >= 0; });
+    if (tot) tot.checked = state.total;
+    chLabel();
+  }
+  function chLabel() {
+    if (!chPick) return;
+    var names = Array.prototype.filter.call(cbs, function (c) { return c.checked; }).map(function (c) { return c.parentNode.textContent.trim(); });
+    $('chPickBtn').textContent = (names.length > 2 ? names.length + ' channels' : names.join(', ')) + (state.total ? ' + total' : '');
+  }
+  function saveOptions() {
+    try {
+      localStorage.setItem(KEY, JSON.stringify({range: state.range === 'custom' ? '1d' : state.range, series: state.series, chs: state.chs, total: state.total,
+                                                colors: custom.colors, hide: custom.hide}));
+      toast('Options saved in this browser: they are used the next time this meter\'s Historical data opens.', 'success');
+    } catch (e) { toast('This browser does not allow saving (private mode?).', 'danger'); }
+  }
+  function resetOptions() {
+    try { localStorage.removeItem(KEY); } catch (e) {}
+    state = {range: '1d', series: 'w', from: '', to: '', chs: [firstCh], total: false};
+    custom.colors = {}; custom.hide = {};
+    resetPick();
+    syncUi(); load();
+    toast('Options reset to the default view.', 'info');
+  }
+
+  // ------------------------------------------------------------ data
+  function query() {
+    var q = 'range=' + state.range + '&ch=' + state.chs.join(',') + (state.total ? '&total=1' : '') + (taredFn() ? '&tared=1' : '');
+    if (state.range === 'custom') {
+      q += '&from=' + encodeURIComponent(state.from) + '&to=' + encodeURIComponent(state.to);
+      if (state.startTs && state.endTs) q += '&start_ts=' + state.startTs + '&end_ts=' + state.endTs;
+    }
+    return q;
+  }
+  function localInput(ts) {  // epoch -> "YYYY-MM-DDTHH:MM" in the server's display time zone
+    return new Date((ts + (last ? last.tz_offset_s : 0)) * 1000).toISOString().slice(0, 16);
+  }
+  function showCustom(on) {
+    var cr = $('customRange');
+    cr.classList.toggle('d-none', !on); cr.classList.toggle('d-flex', on);
+    document.querySelectorAll('#rangeBtns .active').forEach(function (x) { x.classList.remove('active'); });
+    document.querySelector('#rangeBtns [data-range="' + (on ? 'custom' : state.range) + '"]').classList.add('active');
+  }
+  // "Historical" on a session row (Meter page): show exactly that session's time range.
+  document.querySelectorAll('[data-hist-from]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      state.range = 'custom';
+      state.startTs = +btn.dataset.histFrom; state.endTs = +btn.dataset.histTo;
+      state.from = localInput(state.startTs); state.to = localInput(state.endTs + 59);
+      $('fromIn').value = state.from;
+      $('toIn').value = state.to;
+      showCustom(true);
+      load();
+      $('historyCard').scrollIntoView({behavior: 'smooth', block: 'start'});
+      toast(btn.dataset.histLabel + ' shown in Historical data', 'info');
+    });
+  });
+  function label(t, span, off) {
+    var d = new Date((t + off) * 1000), p = function (n) { return String(n).padStart(2, '0'); };
+    var hm = p(d.getUTCHours()) + ':' + p(d.getUTCMinutes());
+    var md = p(d.getUTCDate()) + '/' + p(d.getUTCMonth() + 1);
+    return span <= 86400 ? hm : (span <= 7 * 86400 ? md + ' ' + hm : md + '/' + d.getUTCFullYear());
+  }
+  function stamp(t) { return new Date((t + last.tz_offset_s) * 1000).toISOString().slice(0, 16).replace('T', ' '); }
+  function pickColor(key, def) { var c = custom.colors[key]; return /^#[0-9a-f]{6}$/i.test(c || '') ? c : def; }
+  function addLine(key, name, def) { var c = pickColor(key, def); lineInfo.push({key: key, name: name, color: c}); return c; }
+  function item(key, labelText) { statItems.push({key: key, label: labelText}); return !custom.hide[key]; }
+
+  // ------------------------------------------------------------ the two-point picker (Full View)
+  var pickPlugin = {
+    id: 'pmPick',
+    afterDatasetsDraw: function (c) {
+      if (!pick.on || pick.a == null) return;
+      var x = c.scales.x, area = c.chartArea, ctx = c.ctx;
+      var xa = x.getPixelForValue(pick.a), xb = pick.b == null ? null : x.getPixelForValue(pick.b);
+      ctx.save();
+      if (xb != null) { ctx.fillStyle = 'rgba(255,193,7,.18)'; ctx.fillRect(Math.min(xa, xb), area.top, Math.abs(xb - xa), area.bottom - area.top); }
+      ctx.strokeStyle = '#ffc107'; ctx.lineWidth = 2; ctx.setLineDash([6, 4]);
+      [xa, xb].forEach(function (px, i) {
+        if (px == null) return;
+        ctx.beginPath(); ctx.moveTo(px, area.top); ctx.lineTo(px, area.bottom); ctx.stroke();
+        ctx.setLineDash([]); ctx.fillStyle = '#ffc107'; ctx.font = 'bold 12px sans-serif';
+        ctx.fillText(i ? 'B' : 'A', px + 4, area.top + 12); ctx.setLineDash([6, 4]);
+      });
+      ctx.restore();
+    }
+  };
+  function resetPick() { pick.a = pick.b = null; if (chart) chart.update('none'); renderPick(); }
+  function dur(sec) {
+    sec = Math.max(0, Math.round(sec));
+    var d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60;
+    return (d ? d + ' d ' : '') + (h || d ? h + ' h ' : '') + (m || h || d ? m + ' min' : '') + (!d && !h && !m ? s + ' s' : (!d && !h && s ? ' ' + s + ' s' : ''));
+  }
+  function renderPick() {
+    var out = $('pickOut');
+    if (!out) return;
+    if (!pick.on) { out.innerHTML = ''; return; }
+    if (pick.a == null) { out.innerHTML = '<div class="small text-body-secondary pm-nocap">Click the first point on the graph.</div>'; return; }
+    if (pick.b == null) { out.innerHTML = '<div class="small text-body-secondary pm-nocap">Point A: <b>' + esc(stamp(curTimes[pick.a])) + '</b>. Click the second point.</div>'; return; }
+    var lo = Math.min(pick.a, pick.b), hi = Math.max(pick.a, pick.b);
+    var rows = '';
+    chart.data.datasets.forEach(function (ds, i) {
+      if (ds.pmSkip || !chart.isDatasetVisible(i)) return;
+      var v = ds.data.slice(lo, hi + 1).filter(function (x) { return x != null; });
+      if (!v.length) return;
+      var mn = Math.min.apply(null, v), mx = Math.max.apply(null, v), avg = v.reduce(function (p, q) { return p + q; }, 0) / v.length;
+      var dp = (ds.pmDec == null ? 2 : ds.pmDec);
+      rows += '<tr><td><span class="badge" style="background:' + esc(ds.pmColor || ds.borderColor) + '">&nbsp;</span> ' + esc(ds.label) + '</td><td>' + fmt(mn, dp) + '</td><td>' + fmt(mx, dp) + '</td><td>' + fmt(avg, dp) +
+        '</td><td>' + fmt(v[v.length - 1] - v[0], dp) + '</td></tr>';
+    });
+    out.innerHTML = '<div class="pm-stat"><div class="fw-semibold mb-1"><i class="bi bi-arrows-expand-vertical me-1"></i>A <b>' + esc(stamp(curTimes[lo])) + '</b> → B <b>' + esc(stamp(curTimes[hi])) +
+      '</b> · duration <b>' + esc(dur(curTimes[hi] - curTimes[lo])) + '</b> · ' + (hi - lo + 1) + ' points</div><div class="table-responsive"><table class="table table-sm mb-0"><thead><tr><th></th><th>min</th><th>max</th><th>avg</th><th>change (B − A)</th></tr></thead><tbody>' +
+      (rows || '<tr><td colspan="5" class="text-body-secondary">No values between the points.</td></tr>') + '</tbody></table></div></div>';
+  }
+  function onChartClick(e) {
+    if (!pick.on || !chart) return;
+    var els = chart.getElementsAtEventForMode(e, 'index', {intersect: false}, true);
+    if (!els.length) return;
+    var i = els[0].index;
+    if (pick.a == null || (pick.a != null && pick.b != null)) { pick.a = i; pick.b = null; } else { pick.b = i; }
+    chart.update('none'); renderPick();
+  }
+
+  // ------------------------------------------------------------ the chart
+  function build(labels, datasets, s, times) {
+    curTimes = times;
+    if (chart) chart.destroy();
+    chart = new Chart($('chart'), {
+      type: 'line', data: {labels: labels, datasets: datasets}, plugins: [pickPlugin],
+      options: {responsive: true, maintainAspectRatio: false, animation: false, interaction: {mode: 'index', intersect: false}, onClick: onChartClick,
+                scales: {x: {ticks: {maxTicksLimit: 10, autoSkip: true}}, y: {beginAtZero: ['v', 'hz', 'pf', 'temp', 'hum', 'wifi'].indexOf(s) < 0}},
+                plugins: {legend: {display: true, labels: {boxWidth: 12}}}}
+    });
+    renderPick();
+  }
+  function finishPanels() {
+    $('rangeLabel').textContent = last.start_local + ' → ' + last.end_local + ' (' + {raw: 'raw', h: 'hourly', d: 'daily'}[last.source] + ')';
+    if (!full) return;
+    var cp = $('colorPanel');
+    if (cp) {
+      cp.innerHTML = lineInfo.map(function (l) {
+        return '<label class="d-flex align-items-center gap-2 mb-1"><input type="color" class="form-control form-control-color p-0 border-0" style="width:30px;height:24px" data-ckey="' + esc(l.key) + '" value="' + esc(l.color) + '"><span class="small">' + esc(l.name) + '</span></label>';
+      }).join('') || '<div class="small text-body-secondary">No lines yet.</div>';
+    }
+    var hm = $('hideMenu');
+    if (hm) {
+      hm.innerHTML = statItems.map(function (it) {
+        return '<label class="dropdown-item d-flex align-items-center gap-2 mb-0"><input type="checkbox" class="form-check-input mt-0" data-hkey="' + esc(it.key) + '"' + (custom.hide[it.key] ? '' : ' checked') + '>' + esc(it.label) + '</label>';
+      }).join('');
+    }
+  }
+  function drawMulti() {   // several channels and / or their total
+    var s = state.series, span = last.end - last.start, off = last.tz_offset_s;
+    var lines = last.series.map(function (x) { return {key: 'ch' + x.ch, name: x.name, pts: x.points, stats: x.stats, cost: x.cost, color: addLine('ch' + x.ch, x.name, chColors[x.ch % chColors.length])}; });
+    if (last.total) lines.push({key: 'total', name: 'Total', pts: last.total.points, stats: last.total.stats, cost: last.cost, color: addLine('total', 'Total', '#000000'), total: true});
+    var all = {};
+    lines.forEach(function (l) { l.pts.forEach(function (p) { all[Math.round(p.t * 10) / 10] = p.t; }); });
+    var keys = Object.keys(all).map(Number).sort(function (a, b) { return a - b; });
+    var labels = keys.map(function (k) { return label(all[k], span, off); }), datasets;
+    function series(l, f) { var m = {}; l.pts.forEach(function (p) { m[Math.round(p.t * 10) / 10] = p[f]; }); return keys.map(function (k) { return m[k] == null ? null : m[k]; }); }
+    if (s === 'v' || s === 'hz') {
+      // Each rbAmp board measures its own voltage / frequency: channels of one board show the same values, so they share
+      // one line (named after its channels); a board with other values gets its own line.
+      var groups = [];
+      lines.filter(function (l) { return !l.total; }).forEach(function (l) {
+        var sig = series(l, s).join(',');
+        l.sig = sig;
+        var g = groups.filter(function (x) { return x.sig === sig; })[0];
+        if (g) g.names.push(l.name); else groups.push({sig: sig, names: [l.name], line: l});
+      });
+      lines = groups.map(function (g) { g.line.name = g.names.length > 1 ? g.names.join(' + ') : g.names[0]; return g.line; });
+    }
+    var bars = s === 'kwh' && last.source !== 'raw';
+    datasets = lines.map(function (l) {
+      var f = s === 'kwh' ? (last.source === 'raw' ? 'kwh_cum' : 'kwh') : s;
+      var ds = {label: l.name + (s === 'kwh' ? ' (kWh)' : ' (' + units[s] + ')'), data: series(l, f), borderColor: l.color, backgroundColor: l.color + (bars ? 'cc' : '22'), pointRadius: 0,
+                borderWidth: l.total ? 3 : 2, tension: .2, spanGaps: true, pmColor: l.color, pmDec: s === 'pf' ? 2 : s === 'a' || s === 'kwh' ? 3 : 1};
+      if (bars) ds.type = l.total ? 'line' : 'bar';
+      return ds;
+    });
+    build(labels, datasets, s, keys);
+    var vh = s === 'v' || s === 'hz', vn = s === 'v' ? 'Voltage V' : 'Frequency Hz', html = '';
+    var showTable = item('table', 'Table below the graph');
+    var cw = vh ? item('col:s', vn + ' column') : item('col:w', 'Power column'), ca = vh ? false : item('col:a', 'Current column'), ck = vh ? false : item('col:kwh', 'Energy column');
+    lines.forEach(function (l) { item('row:' + l.key, 'Row ' + l.name); });
+    if (showTable) {
+      html = '<div class="col-12"><div class="table-responsive"><table class="table table-sm mb-1"><thead><tr><th></th>' + (vh ? (cw ? '<th>' + vn + ' (min · avg · max)</th>' : '') :
+        (cw ? '<th>Power W (min · avg · max)</th>' : '') + (ca ? '<th>Current A (min · avg · max)</th>' : '') + (ck ? '<th>Energy kWh</th>' : '')) + '</tr></thead><tbody>';
+      lines.forEach(function (l) {
+        if (custom.hide['row:' + l.key]) return;
+        var st = l.stats || {}, w = st.w || {}, a = st.a || {};
+        html += '<tr' + (l.total ? ' class="fw-semibold"' : '') + '><td><span class="badge" style="background:' + l.color + '">&nbsp;</span> ' + esc(l.name) + '</td>' +
+          (vh ? (cw ? '<td>' + fmt((st[s] || {}).min, 1) + ' · ' + fmt((st[s] || {}).avg, 1) + ' · ' + fmt((st[s] || {}).max, 1) + '</td>' : '') :
+            (cw ? '<td>' + fmt(w.min, 1) + ' · ' + fmt(w.avg, 1) + ' · ' + fmt(w.max, 1) + '</td>' : '') +
+            (ca ? '<td>' + fmt(a.min, 3) + ' · ' + fmt(a.avg, 3) + ' · ' + fmt(a.max, 3) + '</td>' : '') +
+            (ck ? '<td>' + fmt(st.kwh, 3) + (l.cost ? ' @ ' + esc(l.cost) : '') + '</td>' : '')) + '</tr>';
+      });
+      html += '</tbody></table></div></div>';
+    }
+    if (last.cost && item('energy-line', 'Energy and cost line')) html += '<div class="col-12 small">Energy of the selected channels: <b>' + fmt((last.stats || {}).kwh, 3) + '</b> kWh · <b>' + esc(last.cost) + '</b></div>';
+    $('stats').innerHTML = html;
+    finishPanels();
+  }
+  function draw() {
+    if (!last) return;
+    lineInfo = []; statItems = [];
+    if (last.multi && state.series !== 'temp' && state.series !== 'hum' && state.series !== 'wifi') { drawMulti(); return; }
+    var s = state.series, span = last.end - last.start, off = last.tz_offset_s;
+    var pts = last.points, labels = pts.map(function (p) { return label(p.t, span, off); }), times = pts.map(function (p) { return p.t; });
+    var datasets, c;
+    if (s === 'wifi') {
+      var wf = last.wifi || {t: [], avg: [], min: [], max: []};
+      labels = wf.t.map(function (t) { return label(t, span, off); }); times = wf.t;
+      c = addLine('wifi', 'Wi-Fi signal', '#0d6efd');
+      datasets = [
+        {label: 'Avg Wi-Fi signal (dBm)', data: wf.avg, borderColor: c, backgroundColor: c, pointRadius: 0, borderWidth: 2, tension: .2, pmColor: c, pmDec: 0},
+        {label: 'Strongest', data: wf.max, borderColor: c + '55', pointRadius: 0, borderWidth: 1, fill: false, pmSkip: true},
+        {label: 'Weakest', data: wf.min, borderColor: c + '55', backgroundColor: c + '18', pointRadius: 0, borderWidth: 1, fill: '-1', pmSkip: true}
+      ];
+    } else if (s === 'temp' || s === 'hum') {
+      var tp = last.temps || {t: [], series: [], rh: [], names: []}, hum = s === 'hum';
+      labels = tp.t.map(function (t) { return label(t, span, off); }); times = tp.t;
+      datasets = (hum ? tp.rh : tp.series).map(function (vals, i) {
+        var col = addLine('t:' + tp.names[i], tp.names[i], tempColors[i % tempColors.length]);
+        return {label: tp.names[i] + (hum ? ' (%RH)' : ' (°C)'), data: vals, borderColor: col, backgroundColor: col, pointRadius: 0, borderWidth: 2, tension: .2, spanGaps: true, pmColor: col, pmDec: 1};
+      }).filter(function (ds) { return !hum || ds.data.some(function (v) { return v != null; }); });
+    } else if (s === 'kwh') {
+      c = addLine('s:kwh', 'Energy', colors.kwh);
+      if (last.source === 'raw') {
+        datasets = [{label: 'Energy used since range start (kWh)', data: pts.map(function (p) { return p.kwh_cum; }), borderColor: c, backgroundColor: c + '22', fill: true, pointRadius: 0, borderWidth: 2, pmColor: c, pmDec: 3}];
+      } else {
+        datasets = [{type: 'bar', label: 'kWh per ' + (last.source === 'h' ? 'hour' : 'day'), data: pts.map(function (p) { return p.kwh; }), backgroundColor: c, pmColor: c, pmDec: 3}];
+      }
+    } else {
+      c = addLine('s:' + s, seriesName[s], colors[s]);
+      datasets = [
+        {label: 'Avg ' + units[s], data: pts.map(function (p) { return p[s]; }), borderColor: c, backgroundColor: c, pointRadius: 0, borderWidth: 2, tension: .2, pmColor: c, pmDec: s === 'pf' ? 2 : s === 'a' ? 3 : 1},
+        {label: 'Max', data: pts.map(function (p) { return p[s + '_max']; }), borderColor: c + '55', pointRadius: 0, borderWidth: 1, fill: false, pmSkip: true},
+        {label: 'Min', data: pts.map(function (p) { return p[s + '_min']; }), borderColor: c + '55', backgroundColor: c + '18', pointRadius: 0, borderWidth: 1, fill: '-1', pmSkip: true}
+      ];
+    }
+    build(labels, datasets, s, times);
+    var showAll = item('stats', 'All cards below the graph');
+    var st = last.stats, html = '', card = function (key, title, inner) {
+      if (!item(key, title) || !showAll) return;
+      html += '<div class="col-6 col-md-3"><div class="pm-stat"><div class="text-body-secondary">' + esc(title) + '</div>' + inner + '</div></div>';
+    };
+    {
+      [['v', 'Voltage', 'V', 1], ['hz', 'Frequency', 'Hz', 1], ['pf', 'Power factor', '', 2], ['a', 'Current', 'A', 3], ['w', 'Power', 'W', 1]].forEach(function (x) {
+        var k = st[x[0]] || {};
+        if ((x[0] === 'hz' || x[0] === 'pf') && k.avg == null) return;   // DC meters / no frequency recorded
+        card('stat:' + x[0], x[1] + (x[2] ? ' (' + x[2] + ')' : ''), '<div>min <b>' + fmt(k.min, x[3]) + '</b> · max <b>' + fmt(k.max, x[3]) + '</b> · avg <b>' + fmt(k.avg, x[3]) + '</b></div>');
+      });
+      card('stat:energy', 'Energy used', '<div><b>' + fmt(st.kwh, 3) + '</b> kWh' + (last.cost ? ' · <b>' + esc(last.cost) + '</b>' : '') + ' · ' + (st.n || 0) + ' samples</div>');
+      ((last.temps || {}).stats || []).forEach(function (k, i) {
+        card('stat:t' + i, 'Temperature ' + last.temps.names[i] + ' (°C)', '<div>min <b>' + fmt(k.min, 1) + '</b> · max <b>' + fmt(k.max, 1) + '</b> · avg <b>' + fmt(k.avg, 1) + '</b></div>');
+      });
+      if (last.wifi && last.wifi.stats) {
+        var wk = last.wifi.stats;
+        card('stat:wifi', 'Wi-Fi signal (dBm)', '<div>weakest <b>' + fmt(wk.min, 0) + '</b> · strongest <b>' + fmt(wk.max, 0) + '</b> · avg <b>' + fmt(wk.avg, 0) + '</b></div>');
+      }
+    }
+    $('stats').innerHTML = html;
+    finishPanels();
+  }
+  function load() {
+    var csvBtn = $('csvBtn'), rawCb = $('csvRaw');
+    if (csvBtn) csvBtn.href = opt.csv + '?' + query() + (rawCb && rawCb.checked ? '&raw=1' : '');
+    fetch(opt.history + '?' + query(), {credentials: 'same-origin'}).then(function (r) { return r.json(); })
+      .then(function (d) { last = d; pick.a = pick.b = null; draw(); });
+  }
+
+  // ------------------------------------------------------------ controls
+  document.querySelectorAll('#rangeBtns [data-range]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      document.querySelectorAll('#rangeBtns .active').forEach(function (x) { x.classList.remove('active'); });
+      b.classList.add('active');
+      var isCustom = b.dataset.range === 'custom', cr = $('customRange');
+      cr.classList.toggle('d-none', !isCustom); cr.classList.toggle('d-flex', isCustom);
+      if (!isCustom) { state.range = b.dataset.range; state.startTs = state.endTs = null; load(); }
+    });
+  });
+  $('applyCustom').addEventListener('click', function () {
+    state.range = 'custom'; state.startTs = state.endTs = null;
+    state.from = $('fromIn').value; state.to = $('toIn').value; load();
+  });
+  document.querySelectorAll('#seriesBtns [data-series]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      document.querySelectorAll('#seriesBtns .active').forEach(function (x) { x.classList.remove('active'); });
+      b.classList.add('active'); state.series = b.dataset.series; pick.a = pick.b = null; draw();
+    });
+  });
+  if (chPick) {   // channels of the chart: any number of them, and / or their total
+    var apply = function () {
+      state.chs = Array.prototype.filter.call(cbs, function (c) { return c.checked; }).map(function (c) { return +c.value; });
+      if (!state.chs.length) { state.chs = [+cbs[0].value]; cbs[0].checked = true; }
+      state.total = tot.checked;
+      chLabel();
+      load();
+    };
+    cbs.forEach(function (c) { c.addEventListener('change', apply); });
+    tot.addEventListener('change', apply);
+    $('chAll').addEventListener('click', function () { cbs.forEach(function (c) { c.checked = true; }); apply(); });
+    $('chNone').addEventListener('click', function () { cbs.forEach(function (c, i) { c.checked = i === 0; }); tot.checked = false; apply(); });
+  }
+  $('optSave').addEventListener('click', saveOptions);
+  $('optReset').addEventListener('click', resetOptions);
+
+  // Download Graph: the card as a picture, without its buttons (html2canvas, static/vendor/html2canvas)
+  $('dlGraph').addEventListener('click', function () {
+    var el = $('historyCard'), b = $('dlGraph');
+    if (!window.html2canvas || !last) { toast('The graph is not ready yet.', 'warning'); return; }
+    b.disabled = true;
+    var bg = getComputedStyle(el).backgroundColor;
+    if (chart) { chart.setActiveElements([]); if (chart.tooltip) chart.tooltip.setActiveElements([], {x: 0, y: 0}); chart.update('none'); }   // no tooltip in the picture
+    window.html2canvas(el, {backgroundColor: bg && bg !== 'rgba(0, 0, 0, 0)' ? bg : '#ffffff', scale: 2, logging: false, onclone: function (doc) {
+      doc.querySelectorAll('.pm-nocap').forEach(function (n) { n.style.setProperty('display', 'none', 'important'); });   // (d-flex is !important)
+      var t = doc.querySelector('#historyCard .card-header > span');
+      if (t) t.textContent = (opt.name ? opt.name + ' · ' : '') + 'Historical data · ' + (seriesName[state.series] || '');
+    }}).then(function (cv) {
+      var a = document.createElement('a');
+      a.download = 'historical-data-' + (opt.name || 'meter').replace(/[^A-Za-z0-9_-]+/g, '_') + '-' + state.series + '.png';
+      a.href = cv.toDataURL('image/png');
+      document.body.appendChild(a); a.click(); a.remove();
+    }).catch(function () { toast('The picture could not be made.', 'danger'); }).then(function () { b.disabled = false; });
+  });
+
+  if (full) {   // colours, show / hide, two-point picker
+    var cp = $('colorPanel');
+    if (cp) cp.addEventListener('input', function (e) {
+      var k = e.target.getAttribute('data-ckey');
+      if (!k) return;
+      custom.colors[k] = e.target.value;
+      var a = pick.a, b = pick.b; draw(); pick.a = a; pick.b = b; if (chart) chart.update('none'); renderPick();
+    });
+    var hm = $('hideMenu');
+    if (hm) hm.addEventListener('change', function (e) {
+      var k = e.target.getAttribute('data-hkey');
+      if (!k) return;
+      if (e.target.checked) delete custom.hide[k]; else custom.hide[k] = true;
+      draw();
+    });
+    var pb = $('pickBtn');
+    if (pb) pb.addEventListener('click', function () {
+      pick.on = !pick.on; pick.a = pick.b = null;
+      pb.classList.toggle('active', pick.on);
+      if (chart) chart.update('none');
+      renderPick();
+    });
+    var pc = $('pickClear');
+    if (pc) pc.addEventListener('click', function () { pick.a = pick.b = null; if (chart) chart.update('none'); renderPick(); });
+  }
+
+  applySaved(readSaved());
+  syncUi();
+  load();
+  setInterval(function () { if (state.range === '1h' || state.range === '1d') load(); }, 60000);
+  return {load: load};
+};

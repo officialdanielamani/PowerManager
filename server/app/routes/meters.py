@@ -994,6 +994,17 @@ def history_delete(pk):
     return jsonify(ok=True, deleted=n, message=f"Deleted {n} reading(s): {what}")
 
 
+@bp.get("/<int:pk>/history/view")
+@login_required
+def history_view(pk):
+    """Full View: only the Historical data card, big (colours, show / hide, two-point picker, picture)."""
+    device = access.device_for_current_user(pk, allow_removed=True)
+    allowed = access.allowed_channels(current_user, device)
+    return render_template("meters/history_full.html", d=device, m=meter_summary(device),
+                           channels=[c for c in device.channels if allowed is None or c.idx in allowed],
+                           can_csv=access.can_csv(current_user), manage=False)
+
+
 @bp.get("/<int:pk>/history")
 @login_required
 def history_json(pk):

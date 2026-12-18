@@ -105,6 +105,10 @@ Switches: kWh exceeded · Voltage out of range · Session renewed · Max amp · 
   - [Export CSV] exports the filtered list (UTC + local time, duration in seconds).
   - `~` before a time marks an estimated timestamp.
 - Dashboard meter cards show a small badge for each **ongoing** incident (⚡ no power, ⛔ trip, 🔓 tamper, offline dot).
+- **Historical data card buttons:** `[Full View]` (opens the Full View page) and `[Download Graph]` before `[Export CSV]`; `[Reset Option]` and `[Save Option]` after the channel picker.
+  *Save Option* keeps the range (not a custom one), channels, "Total", graph type and, from Full View, the line colours and the hidden cards / columns in the **browser** (`localStorage` `pm-hist-<meter id>`, so it survives a reload and a logout / login; per browser, not per account). It is applied when the card opens. *Reset Option* forgets it and returns to the default (1 Day, first channel, Power).
+  *Download Graph* saves the card as a PNG (html2canvas) without its buttons; the title line names the meter and the graph type, and a picked A / B region stays in the picture.
+- **Full View** (`/meters/<id>/history/view`): only the Historical data card, big. Extra: **Colours** (a colour per line, kept with Save Option), **Show / hide** (each card below the graph, or each column / row of the table, or the table / cards altogether), **Pick two points** (click A and B on the graph: the area is highlighted and the min, max, average, change B − A and the duration are shown for every visible line; click again to start over).
 - Historical data chart: besides power, current, voltage ... and temperature / humidity, **Wi-Fi signal (dBm)** (average with strongest / weakest, min / max / avg figure) for a meter that reports `wf`.
 - Session history (start, end, duration, kWh used, **cost**, end reason, **[Historical]** = show exactly this session's time range in the Historical data chart (custom range; the chart's Export CSV follows it), **[CSV]** = power data of that session); the history stats show the cost of the selected range as a second tab next to Historical Events.
 

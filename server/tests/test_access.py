@@ -204,3 +204,23 @@ def test_notifications_of_a_meter_the_user_cannot_see_are_hidden(app, admin):
         db.session.add(Notification(device_fk=b, user_fk=adm.id, type="meter_status", message="[Secret JPM] x"))
         db.session.commit()
     assert "Secret JPM" in admin.get("/notifications").get_data(as_text=True)
+
+
+def test_history_full_view_page_and_buttons(app, admin):
+    """Historical data: [Full View] [Download Graph] and [Reset Option] [Save Option] on the Meter page; the Full View page is the same card."""
+    with app.app_context():
+        a, b = _meter("Dryer A", "AAAA1111"), _meter("Secret B", "BBBB2222")
+    _viewer(admin, "tenant1", [a])
+    html = admin.get(f"/meters/{a}").get_data(as_text=True)
+    for text in ("Full View", "Download Graph", "Reset Option", "Save Option", "Export CSV"):
+        assert text in html
+    assert html.index("Full View") < html.index("Download Graph") < html.index("Export CSV") < html.index("Delete data")
+    full = admin.get(f"/meters/{a}/history/view")
+    assert full.status_code == 200
+    page = full.get_data(as_text=True)
+    for text in ("Pick two points", "Colours", "Show / hide", "Download Graph", "Reset Option", "Save Option", "history.js", "html2canvas"):
+        assert text in page
+    assert "Full View" not in page and "Delete data" not in page      # the focused page has no management buttons
+    t = _login(app, "tenant1")
+    assert t.get(f"/meters/{a}/history/view").status_code == 200
+    assert t.get(f"/meters/{b}/history/view").status_code == 404      # not their meter

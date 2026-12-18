@@ -44,3 +44,6 @@ body.pm-tared td:has(> .v-tared) > .v-raw { display: none; }
 .pm-info th { width: 38%; overflow-wrap: anywhere; }
 .pm-info td { overflow-wrap: anywhere; word-break: break-word; }
 #infoModal .modal-body { overflow-x: hidden; }
+
+/* Historical data, Full View page */
+.pm-chart.pm-chart-full { height: 62vh; min-height: 320px; }

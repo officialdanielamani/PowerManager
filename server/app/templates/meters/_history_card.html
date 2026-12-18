@@ -1,0 +1,69 @@
+{# The Historical data card (static/js/history.js). Used by the Meter page and by the Full View page (hist_full). Parts with
+   class pm-nocap are left out of the picture of [Download Graph]. #}
+<div class="card mb-3" id="historyCard">
+  <div class="card-header d-flex flex-wrap align-items-center gap-2">
+    <span class="fw-semibold me-2">Historical data</span>
+    <div class="btn-group btn-group-sm pm-nocap" role="group" id="rangeBtns">
+      {% for r, label in [('1h','1 Hour'),('1d','1 Day'),('1w','1 Week'),('1m','1 Month'),('all','All time'),('custom','Custom')] %}
+      <button type="button" class="btn btn-outline-secondary {{ 'active' if r == '1d' }}" data-range="{{ r }}">{{ label }}</button>
+      {% endfor %}
+    </div>
+    {% if channels|length > 1 %}
+    <div class="dropdown pm-nocap" id="chPick">
+      <button class="btn btn-sm btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" data-bs-auto-close="outside" id="chPickBtn" title="Channels in the chart">{{ channels[0].label }}</button>
+      <div class="dropdown-menu p-2" style="min-width:220px">
+        {% for c in channels %}<label class="dropdown-item d-flex align-items-center gap-2 mb-0"><input type="checkbox" class="form-check-input mt-0 ch-cb" value="{{ c.idx }}" {{ 'checked' if loop.first }}>{{ c.label }}</label>{% endfor %}
+        <div class="d-flex gap-1 px-2 py-1"><button type="button" class="btn btn-sm btn-outline-secondary py-0" id="chAll">All</button><button type="button" class="btn btn-sm btn-outline-secondary py-0" id="chNone">Clear</button></div>
+        <hr class="dropdown-divider">
+        <label class="dropdown-item d-flex align-items-center gap-2 mb-0"><input type="checkbox" class="form-check-input mt-0" id="chTotal">Total of the selected channels</label>
+      </div>
+    </div>
+    {% endif %}
+    <div class="btn-group btn-group-sm pm-nocap" role="group">
+      <button type="button" class="btn btn-outline-secondary" id="optReset" title="Back to the default view (1 Day, first channel, Power) and forget the saved options of this browser"><i class="bi bi-arrow-counterclockwise me-1"></i>Reset Option</button>
+      <button type="button" class="btn btn-outline-secondary" id="optSave" title="Keep the range, channels, graph type{{ ', colours and hidden cards' if hist_full }} in this browser: used again after a reload or a new login"><i class="bi bi-save me-1"></i>Save Option</button>
+    </div>
+    <div class="d-none align-items-center gap-1 pm-nocap" id="customRange">
+      <input type="datetime-local" class="form-control form-control-sm" id="fromIn">
+      <span>–</span>
+      <input type="datetime-local" class="form-control form-control-sm" id="toIn">
+      <button class="btn btn-sm btn-primary" id="applyCustom">Apply</button>
+    </div>
+    <div class="ms-auto d-flex flex-wrap align-items-center gap-2 pm-nocap">
+      {% if can_csv and current_user.is_admin %}<div class="form-check form-check-inline mb-0" title="Admin: add the A and W as the sensor gave them, before the zero was subtracted (blank where no zero is set)"><input class="form-check-input" type="checkbox" id="csvRaw"><label class="form-check-label small" for="csvRaw">Include raw (before zero)</label></div>{% endif %}
+      {% if not hist_full %}<a class="btn btn-sm btn-outline-secondary" id="fullViewBtn" href="{{ url_for('meters.history_view', pk=d.id) }}" title="Only the Historical data, big, with colours, show / hide and a two-point picker"><i class="bi bi-arrows-fullscreen me-1"></i>Full View</a>{% endif %}
+      <button type="button" class="btn btn-sm btn-outline-secondary" id="dlGraph" title="Download the card as a picture (PNG), without its buttons"><i class="bi bi-image me-1"></i>Download Graph</button>
+      {% if can_csv %}<a class="btn btn-sm btn-outline-primary" id="csvBtn" href="#"><i class="bi bi-download me-1"></i>Export CSV</a>{% endif %}
+      {% if manage and not hist_full %}<button type="button" class="btn btn-sm btn-outline-danger" data-bs-toggle="modal" data-bs-target="#delDataModal"><i class="bi bi-trash me-1"></i>Delete data…</button>
+      {% endif %}{% if current_user.is_admin and manage and not hist_full %}<button type="button" class="btn btn-sm btn-outline-warning" data-bs-toggle="modal" data-bs-target="#repairModal"><i class="bi bi-wrench me-1"></i>Repair data…</button>{% endif %}
+    </div>
+  </div>
+  {% if hist_full %}
+  <div class="card-body border-bottom py-2 pm-nocap d-flex flex-wrap align-items-center gap-2" id="fullTools">
+    <button type="button" class="btn btn-sm btn-outline-warning" id="pickBtn" title="Click two points on the graph: shows min, max, average and duration between them"><i class="bi bi-arrows-expand-vertical me-1"></i>Pick two points</button>
+    <button type="button" class="btn btn-sm btn-outline-secondary" id="pickClear">Clear points</button>
+    <div class="dropdown"><button class="btn btn-sm btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" data-bs-auto-close="outside"><i class="bi bi-palette me-1"></i>Colours</button>
+      <div class="dropdown-menu p-2" style="min-width:220px" id="colorPanel"></div></div>
+    <div class="dropdown"><button class="btn btn-sm btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" data-bs-auto-close="outside"><i class="bi bi-eye me-1"></i>Show / hide</button>
+      <div class="dropdown-menu p-2" style="min-width:260px" id="hideMenu"></div></div>
+    <span class="small text-body-secondary">Colours and hidden cards are kept with [Save Option].</span>
+  </div>
+  {% endif %}
+  <div class="card-body">
+    <div class="d-flex flex-wrap gap-2 mb-2 small" id="seriesBtns">
+      <button class="btn btn-sm btn-outline-secondary active pm-nocap" data-series="w">Power (W)</button>
+      <button class="btn btn-sm btn-outline-secondary pm-nocap" data-series="a">Current (A)</button>
+      <button class="btn btn-sm btn-outline-secondary pm-nocap" data-series="v">Voltage (V)</button>
+      {% if d.kind != 'dc' %}<button class="btn btn-sm btn-outline-secondary pm-nocap" data-series="hz">Frequency (Hz)</button>
+      <button class="btn btn-sm btn-outline-secondary pm-nocap" data-series="pf">Power factor</button>{% endif %}
+      <button class="btn btn-sm btn-outline-secondary pm-nocap" data-series="kwh">Energy (kWh)</button>
+      {% if (d.caps or {}).get('temp') is not none or m.temps %}<button class="btn btn-sm btn-outline-secondary pm-nocap" data-series="temp">Temperature (°C)</button>{% endif %}
+      {% if m.temps|selectattr('rh', 'ne', none)|list %}<button class="btn btn-sm btn-outline-secondary pm-nocap" data-series="hum">Humidity (%RH)</button>{% endif %}
+      {% if (d.last_state or {}).get('wifi') %}<button class="btn btn-sm btn-outline-secondary pm-nocap" data-series="wifi">Wi-Fi signal (dBm)</button>{% endif %}
+      <span class="ms-auto text-body-secondary" id="rangeLabel"></span>
+    </div>
+    <div class="pm-chart {{ 'pm-chart-full' if hist_full }}"><canvas id="chart"></canvas></div>
+    <div id="pickOut" class="mt-2"></div>
+    <div class="row g-2 mt-2 small" id="stats"></div>
+  </div>
+</div>

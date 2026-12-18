@@ -103,53 +103,8 @@
   </div>
 </div>
 
-<div class="card mb-3" id="historyCard">
-  <div class="card-header d-flex flex-wrap align-items-center gap-2">
-    <span class="fw-semibold me-2">Historical data</span>
-    <div class="btn-group btn-group-sm" role="group" id="rangeBtns">
-      {% for r, label in [('1h','1 Hour'),('1d','1 Day'),('1w','1 Week'),('1m','1 Month'),('all','All time'),('custom','Custom')] %}
-      <button type="button" class="btn btn-outline-secondary {{ 'active' if r == '1d' }}" data-range="{{ r }}">{{ label }}</button>
-      {% endfor %}
-    </div>
-    {% if channels|length > 1 %}
-    <div class="dropdown" id="chPick">
-      <button class="btn btn-sm btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" data-bs-auto-close="outside" id="chPickBtn" title="Channels in the chart">{{ channels[0].label }}</button>
-      <div class="dropdown-menu p-2" style="min-width:220px">
-        {% for c in channels %}<label class="dropdown-item d-flex align-items-center gap-2 mb-0"><input type="checkbox" class="form-check-input mt-0 ch-cb" value="{{ c.idx }}" {{ 'checked' if loop.first }}>{{ c.label }}</label>{% endfor %}
-        <div class="d-flex gap-1 px-2 py-1"><button type="button" class="btn btn-sm btn-outline-secondary py-0" id="chAll">All</button><button type="button" class="btn btn-sm btn-outline-secondary py-0" id="chNone">Clear</button></div>
-        <hr class="dropdown-divider">
-        <label class="dropdown-item d-flex align-items-center gap-2 mb-0"><input type="checkbox" class="form-check-input mt-0" id="chTotal">Total of the selected channels</label>
-      </div>
-    </div>
-    {% endif %}
-    <div class="d-none align-items-center gap-1" id="customRange">
-      <input type="datetime-local" class="form-control form-control-sm" id="fromIn">
-      <span>–</span>
-      <input type="datetime-local" class="form-control form-control-sm" id="toIn">
-      <button class="btn btn-sm btn-primary" id="applyCustom">Apply</button>
-    </div>
-    {% if can_csv and current_user.is_admin %}<div class="form-check form-check-inline ms-auto mb-0" title="Admin: add the A and W as the sensor gave them, before the zero was subtracted (blank where no zero is set)"><input class="form-check-input" type="checkbox" id="csvRaw"><label class="form-check-label small" for="csvRaw">Include raw (before zero)</label></div>{% endif %}
-    {% if can_csv %}<a class="btn btn-sm btn-outline-primary {{ '' if current_user.is_admin else 'ms-auto' }}" id="csvBtn" href="#"><i class="bi bi-download me-1"></i>Export CSV</a>{% endif %}
-    {% if manage %}<button type="button" class="btn btn-sm btn-outline-danger {{ '' if can_csv else 'ms-auto' }}" data-bs-toggle="modal" data-bs-target="#delDataModal"><i class="bi bi-trash me-1"></i>Delete data…</button>
-    {% endif %}{% if current_user.is_admin and manage %}<button type="button" class="btn btn-sm btn-outline-warning" data-bs-toggle="modal" data-bs-target="#repairModal"><i class="bi bi-wrench me-1"></i>Repair data…</button>{% endif %}
-  </div>
-  <div class="card-body">
-    <div class="d-flex flex-wrap gap-2 mb-2 small" id="seriesBtns">
-      <button class="btn btn-sm btn-outline-secondary active" data-series="w">Power (W)</button>
-      <button class="btn btn-sm btn-outline-secondary" data-series="a">Current (A)</button>
-      <button class="btn btn-sm btn-outline-secondary" data-series="v">Voltage (V)</button>
-      {% if d.kind != 'dc' %}<button class="btn btn-sm btn-outline-secondary" data-series="hz">Frequency (Hz)</button>
-      <button class="btn btn-sm btn-outline-secondary" data-series="pf">Power factor</button>{% endif %}
-      <button class="btn btn-sm btn-outline-secondary" data-series="kwh">Energy (kWh)</button>
-      {% if (d.caps or {}).get('temp') is not none or m.temps %}<button class="btn btn-sm btn-outline-secondary" data-series="temp">Temperature (°C)</button>{% endif %}
-      {% if m.temps|selectattr('rh', 'ne', none)|list %}<button class="btn btn-sm btn-outline-secondary" data-series="hum">Humidity (%RH)</button>{% endif %}
-      {% if (d.last_state or {}).get('wifi') %}<button class="btn btn-sm btn-outline-secondary" data-series="wifi">Wi-Fi signal (dBm)</button>{% endif %}
-      <span class="ms-auto text-body-secondary" id="rangeLabel"></span>
-    </div>
-    <div class="pm-chart"><canvas id="chart"></canvas></div>
-    <div class="row g-2 mt-2 small" id="stats"></div>
-  </div>
-</div>
+{% set hist_full = false %}
+{% include 'meters/_history_card.html' %}
 
 <div class="card">
   <div class="card-header">
@@ -314,6 +269,8 @@
 {% endblock %}
 {% block scripts %}
 <script src="{{ url_for('static', filename='vendor/chartjs/chart.umd.js') }}"></script>
+<script src="{{ url_for('static', filename='vendor/html2canvas/html2canvas.min.js') }}"></script>
+<script src="{{ url_for('static', filename='js/history.js', v=asset_v) }}"></script>
 <script>
 (function () {   // Sessions filter (in the browser: the list is already loaded)
   var bar = document.getElementById('sesFilter');
@@ -441,6 +398,7 @@ document.addEventListener('click', function (e) {
   });
 })();
 PM.meterInfo({
+  key: {{ d.id }}, name: {{ d.name|tojson }},
   live: "{{ url_for('meters.live', pk=d.id) }}",
   history: "{{ url_for('meters.history_json', pk=d.id) }}",
   csv: "{{ url_for('meters.export_csv', pk=d.id) }}",
