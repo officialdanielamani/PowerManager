@@ -12,9 +12,9 @@
     </div>
     {% if channels|length > 1 %}
     <div class="dropdown pm-nocap" id="chPick">
-      <button class="btn btn-sm btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" data-bs-auto-close="outside" id="chPickBtn" title="Channels in the chart">{{ channels[0].label }}</button>
+      <button class="btn btn-sm btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" data-bs-auto-close="outside" id="chPickBtn" title="Channels in the chart">{{ d.channel_name(channels[0].idx) }}</button>
       <div class="dropdown-menu p-2" style="min-width:220px">
-        {% for c in channels %}<label class="dropdown-item d-flex align-items-center gap-2 mb-0"><input type="checkbox" class="form-check-input mt-0 ch-cb" value="{{ c.idx }}" {{ 'checked' if loop.first }}>{{ c.label }}</label>{% endfor %}
+        {% for c in channels %}<label class="dropdown-item d-flex align-items-center gap-2 mb-0"><input type="checkbox" class="form-check-input mt-0 ch-cb" value="{{ c.idx }}" {{ 'checked' if loop.first }}>{{ d.channel_name(c.idx) }}</label>{% endfor %}
         <div class="d-flex gap-1 px-2 py-1"><button type="button" class="btn btn-sm btn-outline-secondary py-0" id="chAll">All</button><button type="button" class="btn btn-sm btn-outline-secondary py-0" id="chNone">Clear</button></div>
         <hr class="dropdown-divider">
         <label class="dropdown-item d-flex align-items-center gap-2 mb-0"><input type="checkbox" class="form-check-input mt-0" id="chTotal">Total of the selected channels</label>

@@ -224,3 +224,16 @@ def test_history_full_view_page_and_buttons(app, admin):
     t = _login(app, "tenant1")
     assert t.get(f"/meters/{a}/history/view").status_code == 200
     assert t.get(f"/meters/{b}/history/view").status_code == 404      # not their meter
+
+
+def test_history_channel_picker_shows_the_channel_names(app, admin):
+    with app.app_context():
+        a = _meter("Panel", "PANEL001")
+        d = db.session.get(Device, a)
+        d.caps = {"channels": 2, "mc": True, "kind": "ac"}
+        d.cfg = {"mode": "shared", "ch": [{"name": "Kitchen"}, {}]}
+        from app.models import Channel
+        d.channels = [Channel(idx=0, label="CH1"), Channel(idx=1, label="CH2")]
+        db.session.commit()
+    html = admin.get(f"/meters/{a}").get_data(as_text=True)
+    assert "CH1 Kitchen</label>" in html and "CH2</label>" in html
