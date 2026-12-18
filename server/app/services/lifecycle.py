@@ -82,6 +82,27 @@ def remove(device, user):
     db.session.commit()
 
 
+def delete_archive(device):
+    """Delete an archive made by a hardware change (`<ID>~n`): every row of it and the archive itself. The live meter is another
+    row (and the archive was never connected, nothing is sent), so it is not touched. Returns an error text or None."""
+    arch = (device.last_state or {}).get("archive")
+    if not device.removed_at or not isinstance(arch, dict) or "~" not in device.device_id:
+        return "This is not an archive of a hardware change."
+    pk = device.id
+    for mapper in db.Model.registry.mappers:
+        cls = mapper.class_
+        if cls is Device or not hasattr(cls, "device_fk"):
+            continue
+        q = cls.query.filter_by(device_fk=pk)
+        if cls is PairingCode:
+            q.update({"device_fk": None})
+        else:
+            q.delete(synchronize_session=False)
+    Device.query.filter_by(id=pk).delete(synchronize_session=False)
+    db.session.commit()
+    return None
+
+
 # History that belongs to the hardware (moved to the archive). The meter's name, linked users and
 # notification options stay with the live meter: it is still the same place / customer.
 HW_HISTORY_MODELS = (Measurement, Temperature, Rollup, RollupDirty, Session, Incident, Command, Notification, Event)

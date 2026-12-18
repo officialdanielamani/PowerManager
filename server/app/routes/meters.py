@@ -628,6 +628,19 @@ def session_merge(pk, sid):
     return jsonify(ok=ok, message=msg), (200 if ok else 409)
 
 
+@bp.post("/<int:pk>/archive/delete")
+@admin_required
+def archive_delete(pk):
+    """Admin: delete the archive of a hardware change with all its history. The live meter keeps running untouched."""
+    device = _device(pk, allow_removed=True)
+    live = ((device.last_state or {}).get("archive") or {}).get("live")
+    err = lifecycle.delete_archive(device)
+    if err:
+        return jsonify(ok=False, message=err), 409
+    flash("Archive deleted.", "success")
+    return jsonify(ok=True, redirect=url_for("meters.info", pk=live) if live else url_for("main.dashboard"))
+
+
 @bp.post("/<int:pk>/sessions/renumber")
 @admin_required
 def sessions_renumber(pk):

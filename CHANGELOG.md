@@ -11,6 +11,8 @@ Server and firmware share the version number (1.2.12); the server needs firmware
   (average, strongest, weakest) and a min / max / avg figure; kept and deleted like the raw readings.
 - **Server: Get meter info** wraps long values (SHA-256, clamp list) inside the dialog and scrolls; no sideways overflow on a phone.
   `app.js` / `app.css` get a version from their file date, so a browser never shows an old copy.
+- **Server: delete an archive.** The archive of a hardware change (`<ID>~n`) has an admin button "Delete this archive": all its history
+  goes, the live meter is another record and is not touched (the archive is not connected, nothing is sent to any meter).
 - **Settings memory (NVS) relief, so an OTA update always finds room.** The relay configuration (6.4 KB, about 200 NVS entries) and the
   relay states now live in LittleFS (`/aux.cfg`, `/aux.want`). On the first boot the values of an older firmware are carried over and
   the NVS entries are freed; if the file cannot be written, NVS is left as it was and the next boot tries again. Also removed: keys that

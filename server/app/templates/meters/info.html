@@ -6,7 +6,8 @@
 {% if d.removed_at and arch %}
 <div class="alert alert-secondary"><i class="bi bi-archive me-1"></i>Archived on {{ d.removed_at|dt }}: the hardware of this meter changed
   from <strong>{{ arch['from'] }}</strong> to <strong>{{ arch['to'] }}</strong>. This is the history of the old hardware, kept for reference.
-  {% if arch.get('live') %}<a href="{{ url_for('meters.info', pk=arch['live']) }}">Go to the live meter</a>{% endif %}</div>
+  {% if arch.get('live') %}<a href="{{ url_for('meters.info', pk=arch['live']) }}">Go to the live meter</a>{% endif %}
+  {% if current_user.is_admin %}<button type="button" class="btn btn-sm btn-outline-danger ms-2" id="archDelete" data-url="{{ url_for('meters.archive_delete', pk=d.id) }}"><i class="bi bi-trash me-1"></i>Delete this archive</button>{% endif %}</div>
 {% elif d.removed_at %}
 <div class="alert alert-secondary"><i class="bi bi-archive me-1"></i>This meter was unsynced on {{ d.removed_at|dt }}. History is kept for viewing.</div>
 {% elif d.disabled_at %}
@@ -386,6 +387,17 @@
     });
   });
   sortRows();
+})();
+(function () {
+  var b = document.getElementById('archDelete');
+  if (!b) return;
+  b.addEventListener('click', function () {
+    if (!confirm('Delete this archive?\n\nAll history of the old hardware (readings, sessions, events) is deleted for good. The live meter is not touched and keeps running.')) return;
+    b.disabled = true;
+    PM.post(b.dataset.url, {}).then(function (r) {
+      if (r.ok) location.href = r.redirect; else { PM.toast(r.message || 'Failed', 'danger'); b.disabled = false; }
+    });
+  });
 })();
 (function () {
   var b = document.getElementById('sesRenumber');

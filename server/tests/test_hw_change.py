@@ -67,4 +67,19 @@ def test_hardware_change_archives_history(app, admin):
         assert d.kind == "dc" and not d.is_mc
         arch_id = arch.id
     html = admin.get(f"/meters/{arch_id}").get_data(as_text=True)
-    assert "the hardware of this meter changed" in html
+    assert "the hardware of this meter changed" in html and "Delete this archive" in html
+    # deleting the archive: all its rows go, the live meter and its data stay
+    with app.app_context():
+        live = Device.query.filter_by(device_id="HWC00001").one()
+        live_pk = live.id
+        ingest.handle(FakeConn(), live, {"t": "tel", "items": [{"seq": 9, "ts": now() - 50, "tv": 1,
+                      "ch": [{"i": 0, "v": 230, "a": 1, "w": 230, "pf": 1, "hz": 50, "e": 1.0}]}]})
+    assert admin.post(f"/meters/{live_pk}/archive/delete").status_code == 409     # the live meter is no archive
+    r = admin.post(f"/meters/{arch_id}/archive/delete")
+    assert r.status_code == 200 and r.get_json()["redirect"].endswith(f"/meters/{live_pk}")
+    with app.app_context():
+        assert db.session.get(Device, arch_id) is None
+        assert Measurement.query.filter_by(device_fk=arch_id).count() == 0 and Session.query.filter_by(device_fk=arch_id).count() == 0
+        live = db.session.get(Device, live_pk)
+        assert live is not None and live.removed_at is None
+        assert Measurement.query.filter_by(device_fk=live_pk).count() == 1
