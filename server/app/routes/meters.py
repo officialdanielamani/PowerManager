@@ -628,6 +628,14 @@ def session_merge(pk, sid):
     return jsonify(ok=ok, message=msg), (200 if ok else 409)
 
 
+@bp.post("/<int:pk>/sessions/renumber")
+@admin_required
+def sessions_renumber(pk):
+    """Admin: close the gaps in the shown session numbers (services/sessmerge.py)."""
+    ok, msg = sessmerge.renumber(_device(pk), current_user)
+    return jsonify(ok=ok, message=msg), (200 if ok else 409)
+
+
 @bp.post("/<int:pk>/sessions/merge")
 @admin_required
 def sessions_merge(pk):

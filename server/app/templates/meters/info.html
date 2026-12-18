@@ -215,6 +215,7 @@
         <span class="d-flex align-items-center gap-1 small">duration (min) <input type="number" min="0" class="form-control form-control-sm" style="width:80px" id="sfDmin" placeholder="min"> – <input type="number" min="0" class="form-control form-control-sm" style="width:80px" id="sfDmax" placeholder="max"></span>
         <span class="d-flex align-items-center gap-1 small">kWh <input type="number" min="0" step="any" class="form-control form-control-sm" style="width:80px" id="sfKmin" placeholder="min"> – <input type="number" min="0" step="any" class="form-control form-control-sm" style="width:80px" id="sfKmax" placeholder="max"></span>
         <button type="button" class="btn btn-sm btn-outline-secondary" id="sfClear">Clear</button>
+        {% if current_user.is_admin and not d.removed_at %}<button type="button" class="btn btn-sm btn-outline-warning" id="sesRenumber" data-url="{{ url_for('meters.sessions_renumber', pk=d.id) }}" title="Admin: close the gaps left by deleted sessions"><i class="bi bi-sort-numeric-down me-1"></i>Renumber sessions</button>{% endif %}
         <span class="small text-body-secondary ms-auto" id="sfCount"></span>
       </div>
       {% if pick %}
@@ -384,6 +385,18 @@
     });
   });
   sortRows();
+})();
+(function () {
+  var b = document.getElementById('sesRenumber');
+  if (!b) return;
+  b.addEventListener('click', function () {
+    if (!confirm('Renumber the sessions of this meter?\n\nFinished sessions get the numbers 1, 2, 3 ... without gaps and the next session continues after the last one. A running session keeps its number. Only the numbers shown here change (older notifications and event texts keep the old numbers); the meter keeps its own count. Do it again later if needed, there is no undo.')) return;
+    b.disabled = true;
+    PM.post(b.dataset.url, {}).then(function (r) {
+      PM.toast(r.message || (r.ok ? 'Done' : 'Failed'), r.ok ? 'success' : 'danger');
+      if (r.ok) setTimeout(function () { location.reload(); }, 1200); else b.disabled = false;
+    });
+  });
 })();
 document.addEventListener('click', function (e) {
   var b = e.target.closest('.pm-merge');

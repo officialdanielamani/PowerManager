@@ -69,6 +69,9 @@ Info page banner: *Disabled since … relay off, no session, read-only* with **[
 ### Notifications page
 Own notifications only: select (checkbox, select all) → **Delete selected**, or **Delete all**; *Mark all read*. Filter (read / unread, meter, type) and sort (newest, oldest, unread first, by meter) sit above the list and are saved per account: the next visit opens with the same view, *Reset* returns to the default. Settings → Account → *My notifications* (the *change* link on the page): [ ] Automatically delete unread messages more than [120] days, [ ] Automatically delete read messages more than [7] days (both off by default, checked daily, own days each).
 
+### Renumber sessions (admin)
+Deleting sessions leaves gaps (1, 2, 5, 6, 7, 10). The Sessions tab has an admin button **Renumber sessions**: finished sessions become 1, 2, 3 ... and the next session continues after the last (here 1-6, next 7). A running session keeps its number; finished ones take the lowest free numbers. Only the numbers shown on the server change (list, CSV file names, summary): the meter keeps its own counter, and notifications / event texts written earlier keep the old numbers. It can be repeated; there is no undo. Stored in `SessionRenumber`.
+
 ### Sessions list sorting
 Click a column title in the meter's Sessions tab: ascending, descending, back to the default. Default order: running sessions first, then by session number, newest on top. Filters and sorting work in the browser on the loaded list.
 

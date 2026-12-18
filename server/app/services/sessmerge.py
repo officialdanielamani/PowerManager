@@ -9,28 +9,83 @@ the later ones one lower (`shown`), so the freed number is used again.
 import re
 
 from ..extensions import db
-from ..models import Session, SessionMerge, now
+from ..models import Session, SessionMerge, SessionRenumber, now
 from . import commands, ingest
 
 MIN_FW = (1, 2, 5)   # add_energy with a session credit and no counter change
 
 
-def shown(device):
-    """Function: the meter's session number -> the number shown here."""
+def _merge_layer(device):
+    """Function: the meter's session number -> the number after merges (merged sessions free their number)."""
     rows = SessionMerge.query.filter_by(device_fk=device.id, gen=device.pair_gen).all()
     if not rows:
-        return lambda sid: sid
+        return lambda sid: sid, lambda sid: sid
     into = {r.from_sid: r.into_sid for r in rows}
     freed = sorted(into)
+
+    def chain(sid):
+        seen = 0
+        while sid in into and seen < 50:
+            sid, seen = into[sid], seen + 1
+        return sid
 
     def f(sid):
         if not isinstance(sid, int):
             return sid
-        seen = 0
-        while sid in into and seen < 50:
-            sid, seen = into[sid], seen + 1
+        sid = chain(sid)
         return sid - sum(1 for x in freed if x < sid)
+    return f, chain
+
+
+def shown(device):
+    """Function: the meter's session number -> the number shown here (merges, then the admin's renumbering)."""
+    base, chain = _merge_layer(device)
+    ren = {r.sid: r.label for r in SessionRenumber.query.filter_by(device_fk=device.id, gen=device.pair_gen).all()}
+    if not ren:
+        return base
+    shift, after = ren.pop(0, 0), max(ren) if ren else 0
+
+    def f(sid):
+        if not isinstance(sid, int):
+            return sid
+        end = chain(sid)
+        if end in ren:
+            return ren[end]
+        return max(1, base(sid) - shift) if end > after else base(sid)
     return f
+
+
+def renumber(device, user=None):
+    """Admin: number the finished sessions 1, 2, 3 ... without gaps (deleted ones left holes). A running session keeps its number
+    (the finished ones take the lowest numbers that are free), and the next session continues after the highest number.
+    -> (ok, message)"""
+    sessions = Session.query.filter_by(device_fk=device.id, gen=device.pair_gen).order_by(Session.sid).all()
+    if not sessions:
+        return False, "There are no sessions to renumber."
+    base, _chain = _merge_layer(device)
+    cur = shown(device)
+    running = {s.sid: cur(s.sid) for s in sessions if s.ended_at is None}
+    used, labels, n = set(running.values()), dict(running), 0
+    for s in sessions:
+        if s.ended_at is None:
+            continue
+        n += 1
+        while n in used:
+            n += 1
+        labels[s.sid] = n
+    top = max(labels.values())
+    shift = max(0, base(sessions[-1].sid) - top)
+    old = {s.sid: cur(s.sid) for s in sessions}
+    changed = sum(1 for k, v in labels.items() if old[k] != v)
+    SessionRenumber.query.filter_by(device_fk=device.id, gen=device.pair_gen).delete()
+    for sid, label in labels.items():
+        db.session.add(SessionRenumber(device_fk=device.id, gen=device.pair_gen, sid=sid, label=label))
+    db.session.add(SessionRenumber(device_fk=device.id, gen=device.pair_gen, sid=0, label=shift))
+    db.session.flush()
+    ingest.server_event(device, "sessions_renumbered", {"changed": changed, "next": top + 1, "by": getattr(user, "username", None)})
+    db.session.commit()
+    return True, (f"Renumbered: {changed} session(s) changed, the next session will be #{top + 1}." if changed
+                  else f"Already in order. The next session will be #{top + 1}.")
 
 
 def target(device, run):

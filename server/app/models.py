@@ -311,6 +311,16 @@ class Session(db.Model):
     __table_args__ = (db.UniqueConstraint("device_fk", "gen", "sid", name="uq_session_sid"),)
 
 
+class SessionRenumber(db.Model):
+    """Admin "Renumber sessions": the number SHOWN for a session (the meter keeps its own counter).
+    One row per session that existed at that moment (`sid` = the meter's number, `label` = shown number) and, as `sid` = 0,
+    the shift (`label`) applied to sessions that come later, so the next one continues after the last shown number."""
+    device_fk = db.Column(db.Integer, db.ForeignKey("device.id"), primary_key=True)
+    gen = db.Column(db.Integer, primary_key=True)
+    sid = db.Column(db.Integer, primary_key=True)
+    label = db.Column(db.Integer, nullable=False)
+
+
 class SessionMerge(db.Model):
     """Admin merged a running session into the previous one of its channel (services/sessmerge.py).
     The meter keeps counting its own session numbers: `from_sid` (the running one) now shows as `into_sid`,

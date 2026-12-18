@@ -340,3 +340,35 @@ def test_notification_page_filter_sort_and_cleanup_settings_are_per_user(app, ad
         u = User.query.filter_by(username="admin").one()
         assert userprefs.cleanup(u) == {"del_unread": False, "del_unread_days": 90, "del_read": True, "del_read_days": 3}
     assert b"3" in admin.get("/settings/?tab=account").data
+
+
+def test_renumber_sessions_closes_gaps_and_keeps_the_running_one(app, admin):
+    from app.models import SessionRenumber
+    from app.services import sessmerge
+    with app.app_context():
+        pk = _meter("Dryer A", "AAAA1111")
+        d = db.session.get(Device, pk)
+        t = now()
+        for sid in (1, 2, 5, 6, 7, 10):
+            db.session.add(Session(device_fk=pk, gen=d.pair_gen, sid=sid, started_at=t - 1000 + sid, ended_at=t - 500 + sid))
+        db.session.commit()
+    r = admin.post(f"/meters/{pk}/sessions/renumber")
+    assert r.status_code == 200 and "#7" in r.get_json()["message"]
+    with app.app_context():
+        d = db.session.get(Device, pk)
+        f = sessmerge.shown(d)
+        assert [f(s) for s in (1, 2, 5, 6, 7, 10)] == [1, 2, 3, 4, 5, 6]
+        assert f(11) == 7                                   # the meter's next number is shown as 7
+        # a running session keeps its number, the finished ones fill the free numbers
+        db.session.add(Session(device_fk=pk, gen=d.pair_gen, sid=11, started_at=now()))
+        for sid in (12, 13):
+            db.session.add(Session(device_fk=pk, gen=d.pair_gen, sid=sid, started_at=now() - 9, ended_at=now() - 5))
+        db.session.commit()
+    admin.post(f"/meters/{pk}/sessions/renumber")
+    with app.app_context():
+        d = db.session.get(Device, pk)
+        f = sessmerge.shown(d)
+        assert f(11) == 7 and [f(s) for s in (12, 13)] == [8, 9] and f(14) == 10
+        assert SessionRenumber.query.filter_by(device_fk=pk).count() >= 2
+    v = app.test_client()
+    assert v.post(f"/meters/{pk}/sessions/renumber").status_code in (302, 401, 403)   # not logged in / not admin
