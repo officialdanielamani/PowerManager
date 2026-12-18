@@ -1,6 +1,7 @@
 /* The Historical data card of a meter (templates/meters/_history_card.html): the Meter page and the Full View page use it.
    Options (range, series, channels, colours, hidden cards / table columns) can be saved in this browser: localStorage "pm-hist-<meter>". */
 PM.historyCard = function (opt, taredFn) {
+  var SRC_NAME = {raw: 'all readings', h: 'hourly summary', d: 'daily summary'};   // which stored data the graph uses (not the Raw / Tared view)
   var esc = PM.esc, toast = PM.toast;
   function fmt(v, d) { return v == null ? '–' : Number(v).toFixed(d); }
   function $(id) { return document.getElementById(id); }
@@ -182,7 +183,7 @@ PM.historyCard = function (opt, taredFn) {
     renderPick();
   }
   function finishPanels() {
-    $('rangeLabel').textContent = last.start_local + ' → ' + last.end_local + ' (' + {raw: 'raw', h: 'hourly', d: 'daily'}[last.source] + ')';
+    $('rangeLabel').textContent = last.start_local + ' → ' + last.end_local + ' (' + SRC_NAME[last.source] + ')';
     if (!full) return;
     var cp = $('colorPanel');
     if (cp && !keepColorPanel) {   // (not while a colour is being picked: replacing the input would close the browser's colour picker)
@@ -374,7 +375,7 @@ PM.historyCard = function (opt, taredFn) {
         var sub = doc.createElement('div');
         sub.className = 'small text-body-secondary';
         sub.style.flexBasis = '100%';
-        sub.textContent = (chn.length ? 'Channels: ' + chn.join(', ') + (state.total ? ' + total' : '') + ' · ' : '') + 'Range: ' + rn + ' (' + last.start_local + ' → ' + last.end_local + ', ' + ({raw: 'raw', h: 'hourly', d: 'daily'}[last.source] || last.source) + ')';
+        sub.textContent = (chn.length ? 'Channels: ' + chn.join(', ') + (state.total ? ' + total' : '') + ' · ' : '') + 'Range: ' + rn + ' (' + last.start_local + ' → ' + last.end_local + ', ' + (SRC_NAME[last.source] || last.source) + ')';
         h.appendChild(sub);
       }
     }}).then(function (cv) {
