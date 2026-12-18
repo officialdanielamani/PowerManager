@@ -270,14 +270,13 @@ def device_ws(ws):
 @limiter.limit("600 per minute")
 def ota_download(token):
     """The firmware image for a meter: the one-time token of the update job is the only credential (docs/protocol.md §14.3).
-    Supports `Range: bytes=a-b` (206): a meter on a weak connection fetches it in small pieces and resumes after a break."""
+    Only `Range: bytes=a-b` / `a-` is served (206): the meter fetches it in small pieces and resumes after a break. A request
+    without a valid Range is refused (416): firmware before 1.2.8 that loaded the whole file in one go is not supported."""
     rng = (request.headers.get("Range") or "").strip()
-    start, end = 0, None
-    if rng:
-        m = re.fullmatch(r"bytes=(\d+)-(\d*)", rng)
-        if not m:
-            abort(416)
-        start, end = int(m.group(1)), (int(m.group(2)) if m.group(2) else None)
+    m = re.fullmatch(r"bytes=(\d+)-(\d*)", rng)
+    if not m:
+        abort(416)
+    start, end = int(m.group(1)), (int(m.group(2)) if m.group(2) else None)
     job, fw = fw_svc.download(token, start)
     if job is None:
         abort(404)
@@ -309,10 +308,9 @@ def ota_download(token):
             with app.app_context():  # also when the meter's own events do not arrive: the job follows the download itself
                 fw_svc.download_done(job_id)
                 db.session.remove()
-    resp = Response(body(), status=206 if rng else 200, mimetype="application/octet-stream")
+    resp = Response(body(), status=206, mimetype="application/octet-stream")
     resp.headers["Content-Length"] = str(length)
     resp.headers["Accept-Ranges"] = "bytes"
-    if rng:
-        resp.headers["Content-Range"] = f"bytes {start}-{end}/{total}"
+    resp.headers["Content-Range"] = f"bytes {start}-{end}/{total}"
     resp.headers["Cache-Control"] = "no-store"
     return resp

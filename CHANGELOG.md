@@ -6,7 +6,7 @@ Server and firmware share the version number (1.2.12); the server needs firmware
 
 - **Server: only firmware 1.2.12 and newer is supported.** The version gates of older releases are gone (Schedule Next Session "when the
   previous session ended" 1.2.11, merging sessions 1.2.5, "Auto" of an AUX relay 1.2.4, the hint texts). A meter below 1.2.12 is shown as
-  "update needed" and can still be updated over the air (the download without `Range` of 1.2.7 and older stays).
+  "update needed". The OTA download now requires `Range` (206); a request without it gets 416.
 - **Server: Wi-Fi signal in Historical data.** New table `WifiSample` (one sample a minute from `wf`), chart button "Wi-Fi signal (dBm)"
   (average, strongest, weakest) and a min / max / avg figure; kept and deleted like the raw readings.
 - **Server: Get meter info** wraps long values (SHA-256, clamp list) inside the dialog and scrolls; no sideways overflow on a phone.

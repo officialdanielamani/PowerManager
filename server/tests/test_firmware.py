@@ -199,8 +199,9 @@ def test_ota_flow(app, admin, online):
     assert cmd["path"].startswith("/api/v1/ota/")
     assert admin.post(f"/firmware/{fid}/ota", json={"meter": pk, "confirm": True}).status_code == 409   # one at a time
     # the meter downloads the file with the one-time token (no login)
-    dl = app.test_client().get(cmd["path"])
-    assert dl.status_code == 200 and dl.data[:1] == b"\xe9" and len(dl.data) == cmd["size"]
+    assert app.test_client().get(cmd["path"]).status_code == 416   # no Range (firmware before 1.2.8): refused
+    dl = app.test_client().get(cmd["path"], headers={"Range": "bytes=0-"})
+    assert dl.status_code == 206 and dl.data[:1] == b"\xe9" and len(dl.data) == cmd["size"]
     # a meter on a weak connection fetches it in ranges and resumes
     c = app.test_client()
     r1 = c.get(cmd["path"], headers={"Range": "bytes=0-99"})
@@ -209,7 +210,7 @@ def test_ota_flow(app, admin, online):
     assert r2.status_code == 206 and r1.data + r2.data == dl.data
     assert c.get(cmd["path"], headers={"Range": f"bytes={cmd['size']}-"}).status_code == 416
     assert c.get(cmd["path"], headers={"Range": "bytes=abc"}).status_code == 416
-    assert app.test_client().get("/api/v1/ota/nope").status_code == 404
+    assert app.test_client().get("/api/v1/ota/nope", headers={"Range": "bytes=0-"}).status_code == 404
     # events of the meter
     with app.app_context():
         d = db.session.get(Device, pk)
@@ -433,8 +434,8 @@ def test_update_works_without_the_meters_events(app, admin, online):
         fid = Firmware.query.one().id
     assert admin.post(f"/firmware/{fid}/ota", json={"meter": pk, "confirm": True}).status_code == 200
     cmd = online[-1]
-    r = app.test_client().get(cmd["path"])
-    assert r.status_code == 200 and len(r.data) == cmd["size"]
+    r = app.test_client().get(cmd["path"], headers={"Range": "bytes=0-"})
+    assert r.status_code == 206 and len(r.data) == cmd["size"]
     r.close()
     with app.app_context():
         d = db.session.get(Device, pk)
@@ -483,7 +484,7 @@ def test_same_version_needs_the_sha_to_count_as_done(app, admin, online):
         d.fw = Firmware.query.one().version
         db.session.commit()
     assert admin.post(f"/firmware/{fid}/ota", json={"meter": pk, "confirm": True}).status_code == 200
-    r = app.test_client().get(online[-1]["path"]); assert r.data; r.close()
+    r = app.test_client().get(online[-1]["path"], headers={"Range": "bytes=0-"}); assert r.data; r.close()
     with app.app_context():
         d = db.session.get(Device, pk)
         job = OtaJob.query.one()
