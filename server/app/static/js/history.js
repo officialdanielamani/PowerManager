@@ -365,6 +365,16 @@ PM.historyCard = function (opt, taredFn) {
       doc.querySelectorAll('.pm-nocap').forEach(function (n) { n.style.setProperty('display', 'none', 'important'); });   // (d-flex is !important)
       var t = doc.querySelector('#historyCard .card-header > span');
       if (t) t.textContent = (opt.name ? opt.name + ' · ' : '') + 'Historical data · ' + (seriesName[state.series] || '');
+      var h = doc.querySelector('#historyCard .card-header');
+      if (h) {   // what the picture shows: channels and the range (the buttons are not in it)
+        var chn = Array.prototype.filter.call(cbs, function (c) { return c.checked; }).map(function (c) { return c.parentNode.textContent.trim(); });
+        var rn = {'1h': '1 Hour', '1d': '1 Day', '1w': '1 Week', '1m': '1 Month', all: 'All time', custom: 'Custom range'}[state.range] || state.range;
+        var sub = doc.createElement('div');
+        sub.className = 'small text-body-secondary';
+        sub.style.flexBasis = '100%';
+        sub.textContent = (chn.length ? 'Channels: ' + chn.join(', ') + (state.total ? ' + total' : '') + ' · ' : '') + 'Range: ' + rn + ' (' + last.start_local + ' → ' + last.end_local + ')';
+        h.appendChild(sub);
+      }
     }}).then(function (cv) {
       var a = document.createElement('a');
       a.download = 'historical-data-' + (opt.name || 'meter').replace(/[^A-Za-z0-9_-]+/g, '_') + '-' + state.series + '.png';
