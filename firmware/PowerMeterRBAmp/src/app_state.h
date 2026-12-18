@@ -45,7 +45,8 @@ struct SessConfig {
 // Schedule Next Session (docs/protocol.md §3 `next`): new limits and session details that replace the current ones at `at` (epoch).
 // The meter carries it out on its own clock, also while it is offline; at == 0: none.
 struct NextCfg {
-  uint32_t at = 0;
+  uint32_t at = 0;       // epoch it happens at; with onEnd: only an id (the time it was set), compared with the one already carried out
+  bool onEnd = false;    // "when the previous session ended" instead of a time
   float amp_max = 0;
   float kwh_max = 0;
   uint8_t kwh_action = KWH_HOLD;

@@ -15,13 +15,13 @@
 {% macro next_panel(id, ch, nx, c, rt, amp, sfx, fa, fk, fc) -%}
         {# Schedule Next Session: new limits + session details that replace the current ones at a set time #}
         {% set nv = nx or c %}{% set ndm = nv.get('dur_min', 1440) %}{% set nsm = nv.get('sess_mode', 'none') %}
-        <div class="mt-2 pm-next" {{ 'data-mc="independent"'|safe if ch is not none }} data-ch="{{ '' if ch is none else ch }}" data-sfx="{{ sfx }}" data-fa="{{ fa }}" data-fk="{{ fk }}" data-fc="{{ fc }}" data-at="{{ nx.at if nx else '' }}" data-url="{{ url_for('meters.next_session', pk=d.id) }}">
+        <div class="mt-2 pm-next" {{ 'data-mc="independent"'|safe if ch is not none }} data-ch="{{ '' if ch is none else ch }}" data-sfx="{{ sfx }}" data-fa="{{ fa }}" data-fk="{{ fk }}" data-fc="{{ fc }}" data-at="{{ nx.at if nx else '' }}" data-onend="{{ '1' if nx and nx.get('on_end') else '' }}" data-url="{{ url_for('meters.next_session', pk=d.id) }}">
           <div class="d-flex flex-wrap align-items-center gap-2">
             <div class="form-check form-switch mb-0"><input class="form-check-input pm-next-on" type="checkbox" role="switch" id="nx_on_{{ id }}" {{ 'checked' if nx }}><label class="form-check-label small fw-semibold" for="nx_on_{{ id }}">Schedule Next Session</label></div>
             <span class="small text-body-secondary pm-next-count"></span>
           </div>
           <div class="pm-next-panel border rounded p-2 mt-2 {{ '' if nx else 'd-none' }}">
-            <div class="small text-body-secondary mb-2">These values replace the ones above at the set time (the running session ends then).</div>
+            <div class="small text-body-secondary mb-2">These values replace the ones above at the set time (the running session ends then), or, with <em>When the previous session ended</em>, as soon as the running session ends by itself or by End / Renew.</div>
             <div class="d-flex flex-wrap align-items-center gap-2">
               {% if amp %}<div class="input-group input-group-sm" style="width:170px"><span class="input-group-text">Max</span><input class="form-control pm-nx-amp_max" type="number" step="0.01" min="0" max="{{ amp_rating }}" value="{{ nv.get('amp_max', 0) }}"><span class="input-group-text">A</span></div>
               {% if rt %}<span class="small text-body-secondary">clamp {{ '%g'|format(rt) }} A</span>{% endif %}{% endif %}
@@ -37,10 +37,11 @@
             </div>
             <div class="mt-2 small fw-semibold">This will be set on</div>
             <div class="d-flex flex-wrap align-items-center gap-3 mt-1">
-              <div class="form-check form-check-inline mb-0 d-flex align-items-center gap-1"><input class="form-check-input mt-0" type="radio" name="nxw_{{ id }}" value="rel" id="nxw_rel_{{ id }}" checked><label class="form-check-label" for="nxw_rel_{{ id }}">Next</label>
+              <div class="form-check form-check-inline mb-0 d-flex align-items-center gap-1"><input class="form-check-input mt-0" type="radio" name="nxw_{{ id }}" value="rel" id="nxw_rel_{{ id }}" {{ '' if nx and nx.get('on_end') else 'checked' }}><label class="form-check-label" for="nxw_rel_{{ id }}">Next</label>
                 <input class="form-control form-control-sm pm-nx-d" style="width:62px" type="number" min="0" max="366" value="0" title="days"><span>:</span><input class="form-control form-control-sm pm-nx-h" style="width:58px" type="number" min="0" max="23" value="0" title="hours"><span>:</span><input class="form-control form-control-sm pm-nx-m" style="width:58px" type="number" min="0" max="59" value="30" title="minutes"><span class="text-body-secondary">DD:HH:MM</span></div>
               <div class="form-check form-check-inline mb-0 d-flex align-items-center gap-1"><input class="form-check-input mt-0" type="radio" name="nxw_{{ id }}" value="cal" id="nxw_cal_{{ id }}"><label class="form-check-label" for="nxw_cal_{{ id }}">On</label>
                 <input class="form-control form-control-sm pm-nx-date" style="width:200px" type="datetime-local"></div>
+              <div class="form-check form-check-inline mb-0 d-flex align-items-center gap-1"><input class="form-check-input mt-0" type="radio" name="nxw_{{ id }}" value="end" id="nxw_end_{{ id }}" {{ 'checked' if nx and nx.get('on_end') }}><label class="form-check-label" for="nxw_end_{{ id }}" title="No time: the settings take over as soon as the session that is running now has ended (time limit, kWh limit, End or Renew). Needs meter firmware 1.2.11 or newer.">When the previous session ended</label></div>
             </div>
             <div class="mt-2 d-flex flex-wrap align-items-center gap-2"><button type="button" class="btn btn-sm btn-primary pm-nx-save"><i class="bi bi-calendar-check me-1"></i>Save</button>
               <span class="small pm-nx-msg"></span></div>
@@ -661,7 +662,7 @@
       var weekBox = box.querySelector('.pm-week');
       function tick() {
         var at = +box.dataset.at;
-        count.textContent = at ? 'Starts in ' + left(at) + (at - (Date.now() / 1000 + skew) <= 0 ? ' (applying…)' : '') : '';
+        count.textContent = box.dataset.onend ? 'Waits for the session to end' : at ? 'Starts in ' + left(at) + (at - (Date.now() / 1000 + skew) <= 0 ? ' (applying…)' : '') : '';
       }
       function vis() {
         var m = q('sess_mode').value;
@@ -694,7 +695,7 @@
         if (on.checked && !box.dataset.at) fillFromCurrent();
         if (!on.checked && box.dataset.at) {   // OFF: the current settings go on as usual
           PM.post(box.dataset.url, {action: 'clear', ch: ch}).then(function (r) {
-            if (r.ok) { box.dataset.at = ''; tick(); PM.toast('Scheduled session settings removed', 'success'); }
+            if (r.ok) { box.dataset.at = ''; box.dataset.onend = ''; tick(); PM.toast('Scheduled session settings removed', 'success'); }
             else { on.checked = true; panel.classList.remove('d-none'); PM.toast('Could not remove it', 'danger'); }
           });
         }
@@ -702,15 +703,15 @@
       q('sess_mode').addEventListener('change', vis);
       q('date').addEventListener('input', function () { box.querySelector('input[value=cal]').checked = true; });
       box.querySelector('.pm-nx-save').addEventListener('click', function () {
-        var cal = box.querySelector('input[value=cal]').checked;
-        var body = {action: 'set', ch: ch, when: cal ? 'cal' : 'rel', d: q('d').value, h: q('h').value, m: q('m').value, date: q('date').value,
+        var cal = box.querySelector('input[value=cal]').checked, atEnd = box.querySelector('input[value=end]').checked;
+        var body = {action: 'set', ch: ch, when: atEnd ? 'end' : cal ? 'cal' : 'rel', d: q('d').value, h: q('h').value, m: q('m').value, date: q('date').value,
                     amp_max: q('amp_max') ? q('amp_max').value : '', kwh_max: q('kwh_max').value, kwh_action: q('kwh_action').value, sess_mode: q('sess_mode').value,
                     dur_d: q('dur_d').value, dur_h: q('dur_h').value, dur_m: q('dur_m').value, daily_at: q('daily_at').value, week: weekValue(), auto: q('auto').checked ? 'on' : ''};
         msg.textContent = '';
         PM.post(box.dataset.url, body).then(function (r) {
           if (!r.ok) { msg.className = 'small pm-nx-msg text-danger'; msg.textContent = (r.errors || ['Failed']).join(' '); return; }
-          box.dataset.at = r.next.at; skew = r.server_time - Date.now() / 1000; tick();
-          msg.className = 'small pm-nx-msg text-success'; msg.textContent = 'Saved: will be set on ' + r.next.at_local;
+          box.dataset.at = r.next.at; box.dataset.onend = r.next.on_end ? '1' : ''; skew = r.server_time - Date.now() / 1000; tick();
+          msg.className = 'small pm-nx-msg text-success'; msg.textContent = r.next.on_end ? 'Saved: will be set when the session that is running now has ended' : 'Saved: will be set on ' + r.next.at_local;
         });
       });
       vis(); tick(); setInterval(tick, 1000);

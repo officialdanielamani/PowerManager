@@ -230,6 +230,7 @@ static void startSession(bool autoRenew) {
 
 static float batPct_ = NAN;  // battery % (BATTERY_ENABLE), measured every 5 s: AUX rules and the state sent to the server ("bat")
 
+static void applyNextOnEnd();
 static void endSession(const char *reason) {
   // caller holds StateLock. Sends session_end once per session.
   if (g.sess.ended) return;
@@ -243,12 +244,16 @@ static void endSession(const char *reason) {
     if (c->tared) o["kwh_t"] = serialized(String(c->kwhT, 4));
     c->st->toJson(o);
   }, &ctx);
+  // "Schedule Next Session" set to "when the previous session ended": its settings take over now (a restart, a protection or a disabled
+  // meter is not such an end). The callers read the configuration after this, so a new session (Auto renew, Renew) starts on them.
+  if (!strcmp(reason, "expired") || !strcmp(reason, "quota") || !strcmp(reason, "stopped") || !strcmp(reason, "manual")) applyNextOnEnd();
 }
 
 void renew(const char *reason, bool autoRenew) {
   StateLock l;
   if (g.disabled) return;  // a disabled meter has no sessions
   if (g.sess.sid) endSession(reason);  // no-op if a limit already ended it
+  if (!strcmp(reason, "manual")) applyNextOnEnd();  // Renew after the session had already ended: the waiting schedule takes over first
   startSession(autoRenew);
 }
 
@@ -696,10 +701,9 @@ static void writeRelays(bool force);
 // Schedule Next Session (docs/protocol.md §3): at the set time the new limits and session details replace the current ones, the
 // running session ends and, with Auto renew, a new one starts on them. This meter's clock decides, so it also happens while the
 // meter is offline; the event is sent when it is back and the server then follows.
-static void checkNext() {
-  // caller holds StateLock. Needs a valid clock (NTP or RTC); without one it waits.
-  NextCfg &n = g.cfg.next;
-  if (!n.at || !timekeep::valid() || timekeep::now() < n.at) return;
+// Copies the scheduled settings over the current ones and forgets the schedule (caller holds StateLock). Returns the schedule.
+static NextCfg takeNext() {
+  NextCfg n = g.cfg.next;
   loadDone();
   nextDone_ = n.at;
   store::saveNextDone(nextDone_);
@@ -712,14 +716,29 @@ static void checkNext() {
   for (uint8_t i = 0; i < 7; i++) g.cfg.wk[i] = n.wk[i];
   g.cfg.dur_min = n.dur_min;
   g.cfg.auto_renew = n.auto_renew;
-  uint32_t at = n.at;
-  bool autoRenew = n.auto_renew;
   g.cfg.next = NextCfg();
   store::saveConfig(g.cfg);
-  if (autoRenew) renew("next", false);  // the old session ends, the new one starts on the new settings
-  else stopSession(STOP_MANUAL);          // ends; the relay stays off until Renew
+  return n;
+}
+static void sendNextEvent(uint32_t at) {
   emitEvent("next_session", [](JsonObject o, void *p) { o["at"] = *(uint32_t *)p; }, &at);
   bump();
+}
+static void checkNext() {
+  // caller holds StateLock. Needs a valid clock (NTP or RTC); without one it waits.
+  const NextCfg &c = g.cfg.next;
+  if (!c.at || c.onEnd || !timekeep::valid() || timekeep::now() < c.at) return;
+  NextCfg n = takeNext();
+  if (n.auto_renew) renew("next", false);  // the old session ends, the new one starts on the new settings
+  else stopSession(STOP_MANUAL);            // ends; the relay stays off until Renew
+  sendNextEvent(n.at);
+}
+// The session has just ended and a schedule "when the previous session ended" waits: the settings take over now; no session is
+// started here (Auto renew / Renew do that, on the new settings).
+static void applyNextOnEnd() {
+  if (!g.cfg.next.at || !g.cfg.next.onEnd) return;
+  NextCfg n = takeNext();
+  sendNextEvent(n.at);
 }
 
 // Relay schedule of a measured channel (config ch[].rsched, auxrelay.h): a change of the scheduled state sets the channel's wish (wantOn).

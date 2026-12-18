@@ -186,3 +186,38 @@ def test_reboot_and_get_data_buttons(app, admin, mc, online):
     with app.app_context():
         cmds = [(c.c, c.params) for c in Command.query.filter_by(device_fk=mc).order_by(Command.id)]
     assert ("reboot", {"delay_s": 90}) in cmds and ("reboot_cancel", {}) in cmds
+
+
+def test_when_the_previous_session_ended(app, admin, mc, online):
+    """No time: the meter takes the settings over when the session ends. `at` is only an id; needs firmware 1.2.11."""
+    body = dict(BODY, when="end")
+    with app.app_context():
+        db.session.get(Device, mc).fw = "1.2.10"
+        db.session.commit()
+    old = admin.post(f"/meters/{mc}/next-session", json=body)
+    assert old.status_code == 400 and "1.2.11" in " ".join(old.get_json()["errors"])
+    with app.app_context():
+        db.session.get(Device, mc).fw = "1.2.11"
+        db.session.commit()
+    r = admin.post(f"/meters/{mc}/next-session", json=dict(body, h=0, m=0)).get_json()   # no "5 minutes ahead" rule without a time
+    assert r["ok"] and r["next"]["on_end"] and r["next"]["at_local"] == "when the session ends"
+    assert any(m.get("t") == "cfg" and m["cfg"]["ch"][0]["next"].get("on_end") is True for m in online)   # the meter is told
+    chs = admin.get("/api/ui/meters").get_json()["meters"][0]["channels"]
+    assert chs[0]["next_on_end"] is True and chs[0]["next_at_local"] == "when the session ends"
+    # the meter applied it (event next_session with the same id): the server takes the values over
+    with app.app_context():
+        d = db.session.get(Device, mc)
+        nextsession.device_applied(d, 0, d.cfg["ch"][0]["next"]["at"])
+        d = db.session.get(Device, mc)
+        assert d.cfg["ch"][0]["amp_max"] == 13.5 and not d.cfg["ch"][0].get("next")
+
+
+def test_online_symbol_shows_wifi_strength_and_dbm(app, admin, mc, online):
+    with app.app_context():
+        d = db.session.get(Device, mc)
+        d.last_state = {**(d.last_state or {}), "wifi": {"rssi": -73}}
+        db.session.commit()
+    page = admin.get("/").get_data(as_text=True)
+    assert "-73 dBm" in page and "bi-wifi-2" in page          # fair: two bars
+    assert admin.get(f"/meters/{mc}").get_data(as_text=True).count("-73 dBm") >= 1
+    assert admin.get("/api/ui/meters").get_json()["meters"][0]["wifi_rssi"] == -73

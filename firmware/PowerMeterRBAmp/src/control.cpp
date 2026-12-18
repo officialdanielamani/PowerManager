@@ -284,6 +284,7 @@ static void startSession(uint8_t slot, bool autoRenew) {
   bump();
 }
 
+static void applyNextOnEnd(uint8_t slot);
 static void endSession(uint8_t slot, const char *reason) {
   // caller holds StateLock. Sends session_end once per session.
   SessionState &s = g.sess[slot];
@@ -300,6 +301,10 @@ static void endSession(uint8_t slot, const char *reason) {
     if (c->st) c->st->toJson(o);
   }, &ctx);
   saveEnergy();
+  // "Schedule Next Session" set to "when the previous session ended": its settings replace the current ones now (a restart, a mode change,
+  // a protection or a disabled channel is not such an end). The callers read the configuration after this, so a new session (Auto renew,
+  // Renew) starts on them.
+  if (!strcmp(reason, "expired") || !strcmp(reason, "quota") || !strcmp(reason, "stopped") || !strcmp(reason, "manual")) applyNextOnEnd(slot);
 }
 
 static const char *stopReasonName(uint8_t why) {
@@ -337,6 +342,7 @@ static void renewSlot(uint8_t slot, const char *reason, bool autoRenew) {
   if (g.disabled) return;  // a disabled meter has no sessions
   if (indep() && slot < MC_MAX_CH && g.cfg.ch[slot].disabled) return;  // a disabled channel has none either
   if (g.sess[slot].sid) endSession(slot, reason);  // no-op if a limit already ended it
+  if (!strcmp(reason, "manual")) applyNextOnEnd(slot);  // Renew after the session had already ended: the waiting schedule takes over first
   startSession(slot, autoRenew);
 }
 
@@ -1183,10 +1189,9 @@ struct NextCtx {
   int8_t ch;
   uint32_t at;
 };
-static void runNext(int8_t ch) {
-  // caller holds StateLock
+// Copies the scheduled settings over the current ones and forgets the schedule (caller holds StateLock).
+static NextCfg takeNext(int8_t ch) {
   NextCfg n = ch >= 0 ? g.cfg.ch[ch].next : g.cfg.next;
-  uint8_t slot = ch >= 0 ? ch : 0;
   if (!nextDoneLoaded_) {
     store::loadNextDone(nextDone_);
     nextDoneLoaded_ = true;
@@ -1207,9 +1212,10 @@ static void runNext(int8_t ch) {
     g.cfg.next = NextCfg();
   }
   store::saveConfig(g.cfg);
-  if (n.sess.auto_renew) renewSlot(slot, "next", false);  // the old session ends, the new one starts on the new settings
-  else stopSlot(slot, STOP_MANUAL);                          // ends; the relay stays off until Renew
-  NextCtx ctx = {ch, n.at};
+  return n;
+}
+static void sendNextEvent(int8_t ch, uint32_t at) {
+  NextCtx ctx = {ch, at};
   emitEvent("next_session", [](JsonObject o, void *p) {
     NextCtx *c = (NextCtx *)p;
     if (c->ch >= 0) o["ch"] = c->ch;
@@ -1217,14 +1223,32 @@ static void runNext(int8_t ch) {
   }, &ctx);
   bump();
 }
+static void runNext(int8_t ch) {
+  // caller holds StateLock
+  uint8_t slot = ch >= 0 ? ch : 0;
+  NextCfg n = takeNext(ch);
+  if (n.sess.auto_renew) renewSlot(slot, "next", false);  // the old session ends, the new one starts on the new settings
+  else stopSlot(slot, STOP_MANUAL);                          // ends; the relay stays off until Renew
+  sendNextEvent(ch, n.at);
+}
+// The session of `slot` has just ended and a schedule "when the previous session ended" waits: the settings take over now, no new
+// session is started here (Auto renew / Renew do that, on the new settings).
+static void applyNextOnEnd(uint8_t slot) {
+  int8_t ch = indep() ? (int8_t)slot : -1;
+  if (ch >= MC_MAX_CH) return;
+  const NextCfg &cur = ch >= 0 ? g.cfg.ch[ch].next : g.cfg.next;
+  if (!cur.at || !cur.onEnd) return;
+  NextCfg n = takeNext(ch);
+  sendNextEvent(ch, n.at);
+}
 static void checkNext() {
   // caller holds StateLock. Needs a valid clock (NTP or RTC); without one it waits.
   if (!timekeep::valid()) return;
   uint32_t t = timekeep::now();
   if (indep()) {
     for (uint8_t i = 0; i < g.nch && i < MC_MAX_CH; i++)
-      if (g.cfg.ch[i].next.at && t >= g.cfg.ch[i].next.at) runNext(i);
-  } else if (g.cfg.next.at && t >= g.cfg.next.at) {
+      if (g.cfg.ch[i].next.at && !g.cfg.ch[i].next.onEnd && t >= g.cfg.ch[i].next.at) runNext(i);
+  } else if (g.cfg.next.at && !g.cfg.next.onEnd && t >= g.cfg.next.at) {
     runNext(-1);
   }
 }

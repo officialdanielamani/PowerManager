@@ -387,3 +387,19 @@ def test_broken_frames_are_read_as_far_as_possible():
     m = _repair_frame('{"t":"tel","items":[{"seq":7,"v":nan,"w":-inf}]}', "T1")
     assert m["items"][0]["v"] is None and m["items"][0]["w"] is None
     assert _repair_frame("garbage", "T1") is None
+
+
+def test_wifi_signal_from_hello_and_readings(app, device):
+    """`wf` (dBm) in hello and in every batch of readings; a hello without it (mesh leaf, old firmware) clears it."""
+    conn = FakeConn()
+    rssi = lambda: ((device.last_state or {}).get("wifi") or {}).get("rssi")
+    ingest.handle(conn, device, {"t": "hello", "up": 10, "cfg_ver": 1, "wf": -67})
+    assert rssi() == -67
+    ingest.handle(conn, device, {"t": "tel", "wf": -82, "items": [tel(1, now() - 50, 1.0)]})
+    assert rssi() == -82
+    ingest.handle(conn, device, {"t": "tel", "items": [tel(2, now() - 40, 1.1)]})    # no wf: kept
+    assert rssi() == -82
+    ingest.handle(conn, device, {"t": "tel", "wf": "bad", "items": [tel(3, now() - 30, 1.2)]})
+    assert rssi() == -82
+    ingest.handle(conn, device, {"t": "hello", "up": 20, "cfg_ver": 1})
+    assert rssi() is None

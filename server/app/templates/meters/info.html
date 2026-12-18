@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import status_badge, kind_badge %}
+{% from "_macros.html" import status_badge, kind_badge, link_dot %}
 {% block title %}{{ d.name }} · PowerManager{% endblock %}
 {% block content %}
 {% set arch = (d.last_state or {}).get('archive') %}
@@ -22,7 +22,7 @@
 {% endif %}
 <div class="d-flex align-items-start flex-wrap gap-2 mb-3" data-meter="{{ d.id }}" id="meterHead">
   <div>
-    <h1 class="h4 mb-0">{{ d.name }} {{ kind_badge(d.kind, d.type_info.system, d.type_info.label) }} <span class="pm-dot {{ 'on' if m.online else 'off' }}" data-field="online"></span></h1>
+    <h1 class="h4 mb-0">{{ d.name }} {{ kind_badge(d.kind, d.type_info.system, d.type_info.label) }} {{ link_dot(m) }}</h1>
     <div class="text-body-secondary small">{{ d.device_id }}{% if d.info %} · {{ d.info }}{% endif %}</div>
   </div>
   <div class="ms-auto d-flex flex-wrap gap-2">

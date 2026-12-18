@@ -186,7 +186,7 @@ var PM = (function () {
         '<span class="text-body-secondary">' + fmt(c.e, 3) + ' kWh total</span>' + (c.amp_max ? '<span class="text-body-secondary">max ' + c.amp_max + ' A</span>' : '') + '</div>' +
         (c.relay_block && !c.relay_on ? '<div class="small text-body-secondary">Off: ' + esc(c.relay_block) + '</div>' : '') + sess +
         (c.relay_sched ? '<div class="small text-body-secondary mt-1"><i class="bi bi-clock me-1"></i>' + esc(c.relay_sched) + ' (session and limits decide)</div>' : '') +
-        (c.next_at ? '<div class="small text-body-secondary mt-1"><i class="bi bi-calendar-event me-1"></i>New session settings on ' + esc(c.next_at_local) + '</div>' : '') +
+        (c.next_at ? '<div class="small text-body-secondary mt-1"><i class="bi bi-calendar-event me-1"></i>New session settings ' + (c.next_on_end ? '' : 'on ') + esc(c.next_at_local) + '</div>' : '') +
         (admin ? '<div class="d-flex flex-wrap align-items-center gap-2 mt-2">' +
           toggleHtml('ch' + c.i, !!c.relay_on, 'data-ch="' + c.i + '"', blocked && !c.relay_on, blocked && !c.relay_on ? 'Blocked until the session is renewed / trip is reset' : 'Switch the relay') +
           (c.tripped ? btn('reset_trip', 'btn-outline-danger', 'bi-shield-check', 'Reset Trip') : '') + '</div>' +
@@ -198,7 +198,13 @@ var PM = (function () {
   }
 
   function updateMeterCard(root, m) {
-    set(root, 'online', function (el) { el.className = 'pm-dot ' + (m.online ? 'on' : 'off'); el.title = m.online ? 'Online' : 'Offline'; });
+    set(root, 'online', function (el) {   // Wi-Fi symbol with the signal strength while the meter is on Wi-Fi, else the green dot
+      var r = m.online ? m.wifi_rssi : null;
+      if (r == null) { el.className = 'pm-dot ' + (m.online ? 'on' : 'off'); el.title = m.online ? 'Online' : 'Offline'; el.innerHTML = ''; return; }
+      var lvl = r >= -60 ? ['Excellent', 'bi-wifi', 'text-success'] : r >= -70 ? ['Good', 'bi-wifi', 'text-success'] : r >= -80 ? ['Fair', 'bi-wifi-2', 'text-warning'] : ['Weak', 'bi-wifi-1', 'text-danger'];
+      el.className = 'pm-wifi'; el.title = 'Online · Wi-Fi ' + lvl[0] + ' (' + r + ' dBm)';
+      el.innerHTML = '<i class="bi ' + lvl[1] + ' ' + lvl[2] + '"></i><span class="ms-1 small text-body-secondary">' + r + ' dBm</span>';
+    });
     set(root, 'w', function (el) { el.textContent = m.w == null ? '–' : m.w; });
     var WHY = {disabled: 'disabled', tripped: 'trip', quota: 'kWh limit', expired: 'session ended', ended: 'session ended', offline: 'offline',
                voltage: 'voltage', tamper: 'tamper', sensor: 'sensor error', no_session: 'no session'};

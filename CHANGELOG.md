@@ -1,15 +1,18 @@
 # Changelog
 
-Server and firmware share the version number (1.2.10); the server needs firmware 1.2.3 or newer.
+Server and firmware share the version number (1.2.11); the server needs firmware 1.2.3 or newer.
 
-## 1.2.10 (server and firmware)
+## 1.2.11
 
-Server only (firmware unchanged):
+- **Schedule Next Session: "When the previous session ended"** (both firmwares + server): the scheduled limits and session details take over as soon as the running session ends by its time limit, a kWh limit with *End*, End or Renew; no time needed. `next.on_end`, `at` = id. Refused for meters below 1.2.11. The configuration blob layout changed (RBAmp 108, PZEM 10): the first start after the update uses defaults until the server sends the configuration again.
+- **Online symbol**: Wi-Fi symbol with signal bars and dBm instead of the green dot (`wf` in `hello` and `tel`).
 - Admin button **Renumber sessions** (Sessions tab): closes the gaps left by deleted sessions (1,2,5,6,7,10 -> 1-6, next 7); a running session keeps its number. Display layer only (`SessionRenumber`), the meter's counter is untouched.
 - Notifications: two clean-up options per user (unread older than N days, default 120; read older than N days, default 7), filter (read/unread, meter, type) and sort saved per user (new `UserPref` table).
 - Sessions list: click a column title to sort ascending / descending / default (running first, then session number, newest on top).
 - Tune → Zero: the admin "set the zero by hand" fields are hidden behind a switch and are no longer part of the settings form, so a value that came from the automatic check can no longer block Save with a range/step error (any number is accepted, the server still checks the range).
 - `app.js` is loaded with the version in its URL, so a browser never keeps an old copy (Renew all / End all confirmations did not show with a cached older script).
+
+## 1.2.10 (server and firmware)
 
 Audit of the firmware update path (the only way to reach a remote meter) and of the memory use:
 - **A send batch no longer copies up to 50 readings (about 50 KB of the internal heap for 12 channels) before cutting the message to 8 KB**: the batch stops at the 8 KB budget. This transient was the likely cause of the low heap (lowest 14 KB) seen on the 12-channel meter. The RAM queue of readings is 32 KB (was 64 KB).

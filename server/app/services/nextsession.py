@@ -5,11 +5,13 @@ whole meter in Shared mode). The settings go to the meter inside its configurati
 them out at the set time on its own clock, so it also works while the meter is offline (the events it records meanwhile are sent when it
 is back). The server then copies the values into its own configuration (`device_applied`). docs/server-ui.md."""
 import copy
+import re
 
 from ..extensions import db
 from ..models import now
 from . import devconfig, hub, notify, settings
 
+MIN_FW_ON_END = (1, 2, 11)   # "when the previous session ended" needs the meter to know the `on_end` flag
 MIN_AHEAD_S = 300            # at least 5 minutes in the future when it is saved
 MAX_AHEAD_S = 366 * 86400
 FIELDS = ("amp_max", "kwh_max", "kwh_action", "sess_mode", "dur_min", "daily_at", "week", "auto")
@@ -92,19 +94,30 @@ def _push(device):
         hub.send(device.id, {"t": "cfg", **devconfig.to_device(device.cfg, device.cfg_ver_wanted, device.calib)})
 
 
+def _fw_ok(device):
+    m = re.match(r"(\d+)\.(\d+)\.(\d+)", device.fw or "")
+    return bool(m) and tuple(int(x) for x in m.groups()) >= MIN_FW_ON_END
+
+
 def schedule(device, ch, body, user):
-    """Store the schedule. Returns (next dict, errors)."""
+    """Store the schedule. Returns (next dict, errors). when = rel | cal (a time) | end (when the running session has ended)."""
     errors = []
     ok, err = scope_ok(device, ch)
     if not ok:
         return None, [err]
     vals = _values(device, ch, body, errors)
-    at = _at(body, errors)
+    on_end = body.get("when") == "end"
+    if on_end:
+        if not _fw_ok(device):
+            errors.append("\"When the previous session ended\" needs meter firmware 1.2.11 or newer: update the meter first.")
+        at = now()   # no time: this is only the id the meter and the server use to recognise this schedule
+    else:
+        at = _at(body, errors)
     if errors:
         return None, errors
     cfg = copy.deepcopy(device.cfg or {})
     node = _node(cfg, ch)
-    node["next"] = dict(vals, at=at, by=user.username if user else None, set_at=now())
+    node["next"] = dict(vals, at=at, by=user.username if user else None, set_at=now(), **({"on_end": True} if on_end else {}))
     device.cfg = cfg
     _push(device)
     return view_one(node), []
@@ -127,7 +140,14 @@ def view_one(c):
     n = (c or {}).get("next")
     if not n:
         return None
-    return dict(n, at_local=settings.fmt_ts(n["at"], with_seconds=False))
+    return dict(n, at_local=when_text(n))
+
+
+def when_text(n):
+    """Where the schedule says when: a local time, or the end of the running session."""
+    if not n:
+        return None
+    return "when the session ends" if n.get("on_end") else settings.fmt_ts(n["at"], with_seconds=False)
 
 
 def _replace(cfg, ch, n, device):

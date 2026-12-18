@@ -222,7 +222,21 @@ def h_ping(conn, device, msg):
     conn.send({"t": "pong", "time": now()})
 
 
+def _note_wifi(device, msg, hello=False):
+    """`wf` = Wi-Fi signal (dBm) of a meter that is on Wi-Fi (in hello and with every batch of readings). A hello without it
+    (mesh leaf, older firmware) clears it. Kept in last_state["wifi"]; `at` of the state is not touched."""
+    v = msg.get("wf")
+    st = device.last_state or {}
+    cur = (st.get("wifi") or {}).get("rssi")
+    if isinstance(v, (int, float)) and not isinstance(v, bool) and -127 <= v <= -1:
+        if cur != int(v):
+            device.last_state = {**st, "wifi": {"rssi": int(v)}}
+    elif hello and "wifi" in st:
+        device.last_state = {k: x for k, x in st.items() if k != "wifi"}
+
+
 def h_hello(conn, device, msg):
+    _note_wifi(device, msg, hello=True)
     try:
         up = int(msg.get("up", 0))
     except (TypeError, ValueError):
@@ -367,6 +381,7 @@ def h_tel(conn, device, msg):
 
 
 def _h_tel(conn, device, msg, skip, cur):
+    _note_wifi(device, msg)
     items = msg.get("items") or []
     newest, latest_t = None, None
     for item in items[:200]:

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import status_badge, kind_badge %}
+{% from "_macros.html" import status_badge, kind_badge, link_dot %}
 {% block title %}Dashboard · PowerManager{% endblock %}
 {% block content %}
 <div class="d-flex align-items-center mb-3">
@@ -47,7 +47,7 @@
             <a href="{{ url_for('meters.info', pk=m.id) }}" class="fw-semibold text-body text-decoration-none stretched-link">{{ m.name }}</a> {{ kind_badge(m.kind, m.system, m.type_label) }}
             <div class="small text-body-secondary">{{ m.info or m.device_id }}</div>
           </div>
-          <span class="pm-dot {{ 'on' if m.online else 'off' }}" data-field="online" title="{{ 'Online' if m.online else 'Offline' }}"></span>
+          {{ link_dot(m) }}
         </div>
         <div class="d-flex align-items-baseline gap-2 mb-2">
           <span class="display-6 fw-semibold text-body" data-field="w">{{ m.w if m.w is not none else '–' }}</span><span class="text-body-secondary">W</span>

@@ -340,6 +340,7 @@ static bool parseNext(JsonObject n, NextCfg &out, String &err, const char *field
   float amp = n["amp_max"] | 0.0f, k = n["kwh_max"] | 0.0f;
   if (amp < 0 || amp > 400 || k < 0 || k > 100000) { err = field; return false; }
   out.at = n["at"].as<uint32_t>();
+  out.onEnd = n["on_end"] | false;
   out.amp_max = amp;
   out.kwh_max = k;
   out.kwh_action = kwhAction(n["kwh_action"] | "hold");
@@ -665,7 +666,10 @@ static void flushOutbox() {
     txt(items[0].json);
   } else {
     // A batch of readings of many channels can be tens of KB: one message is kept to about 8 KB (heap, TLS buffers, proxies)
-    String msg = "{\"t\":\"tel\",\"items\":[";
+    int wf = rssi();  // Wi-Fi signal for the server's Online symbol (0 = not on Wi-Fi: a mesh leaf has none)
+    String msg = "{\"t\":\"tel\",";
+    if (wf < 0) msg += "\"wf\":" + String(wf) + ",";
+    msg += "\"items\":[";
     msg.reserve(8700);
     size_t used = 0;
     for (size_t i = 0; i < items.size(); i++) {
@@ -695,6 +699,7 @@ static void flushOutbox() {
 static void sendHello() {
   JsonDocument doc;
   doc["t"] = "hello";
+  if (rssi() < 0) doc["wf"] = rssi();  // Wi-Fi signal (dBm), absent for a mesh leaf
   doc["fw"] = FW_VERSION;
   doc["fw_type"] = FW_TYPE;
   doc["hw"] = HW_NAME;

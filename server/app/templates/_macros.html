@@ -25,3 +25,13 @@
 {% macro kind_badge(kind, system='', label='') -%}
 <span class="badge {{ 'text-bg-info' if kind == 'dc' else 'text-bg-secondary' }} align-middle" style="font-size:.65rem" title="{{ label or ('DC Power Sensor' if kind == 'dc' else 'AC Power Sensor') }}">{{ system or kind|upper }}</span>
 {%- endmacro %}
+
+{% macro link_dot(m, field=true) -%}
+{# Online indicator: the Wi-Fi symbol with the signal strength while the meter is on Wi-Fi, else the green dot (same as updateMeterCard in app.js) #}
+{% set r = m.wifi_rssi if m.online else none %}
+{% if r is not none %}{% set lvl = ('Excellent', 'bi-wifi', 'text-success') if r >= -60 else ('Good', 'bi-wifi', 'text-success') if r >= -70 else ('Fair', 'bi-wifi-2', 'text-warning') if r >= -80 else ('Weak', 'bi-wifi-1', 'text-danger') %}
+<span class="pm-wifi" {% if field %}data-field="online"{% endif %} title="Online · Wi-Fi {{ lvl[0] }} ({{ r }} dBm)"><i class="bi {{ lvl[1] }} {{ lvl[2] }}"></i><span class="ms-1 small text-body-secondary">{{ r }} dBm</span></span>
+{%- else -%}
+<span class="pm-dot {{ 'on' if m.online else 'off' }}" {% if field %}data-field="online"{% endif %} title="{{ 'Online' if m.online else 'Offline' }}"></span>
+{%- endif %}
+{%- endmacro %}

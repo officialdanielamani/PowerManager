@@ -36,3 +36,5 @@ body { min-height: 100vh; background: var(--bs-tertiary-bg); }
 .v-tared { display: none; }
 body.pm-tared .v-tared { display: inline; }
 body.pm-tared td:has(> .v-tared) > .v-raw { display: none; }
+
+.pm-wifi { display: inline-block; white-space: nowrap; font-size: 1.15rem; line-height: 1; vertical-align: middle; }

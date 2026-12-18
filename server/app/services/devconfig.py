@@ -426,6 +426,8 @@ def next_doc(n, amp=True):
            "sess": _sess_doc(n)}
     if amp:
         doc["amp_max"] = float(n.get("amp_max", 0) or 0)
+    if n.get("on_end"):
+        doc["on_end"] = True   # `at` is then only an id; the meter applies it when the running session ends
     return doc
 
 

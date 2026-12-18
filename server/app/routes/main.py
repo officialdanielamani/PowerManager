@@ -3,7 +3,7 @@ from flask_login import current_user, login_required
 
 from ..extensions import db
 from ..models import Device, Incident, Notification, Session, now
-from ..services import access, auxcfg, devconfig, hub, mesh, sessmerge, settings, tare as tare_svc, userprefs
+from ..services import access, auxcfg, devconfig, hub, mesh, nextsession, sessmerge, settings, tare as tare_svc, userprefs
 
 bp = Blueprint("main", __name__)
 
@@ -95,6 +95,7 @@ def meter_summary(d, show_price=None, user=None):
         "name": d.name,
         "info": d.info,
         "online": hub.is_online(d.id),
+        "wifi_rssi": ((d.last_state or {}).get("wifi") or {}).get("rssi") if hub.is_online(d.id) else None,
         "last_seen": settings.fmt_ts(d.last_seen_at),
         "relay_on": bool(relays and relays[0].get("on")),
         "relay_block": relays[0].get("block") if relays else None,
@@ -123,7 +124,7 @@ def meter_summary(d, show_price=None, user=None):
         "ongoing": [i for i in ongoing if i != "offline"],
         "board_names": (board_names or "").replace(", ", ","),
         "session_desc": devconfig.describe_session(d.cfg or {}),
-        "next_at_local": (settings.fmt_ts((d.cfg or {}).get("next", {}).get("at"), with_seconds=False)
+        "next_at_local": (nextsession.when_text((d.cfg or {}).get("next"))
                           if (d.cfg or {}).get("next") and not (d.is_mc and d.mc_mode == "independent") else None),
         "auto": bool((d.cfg or {}).get("auto")),
     }
@@ -188,7 +189,8 @@ def _mc_summary(d, base, show_price, allowed=None):
              "disabled": bool(ccfg[i].get("disabled")) if i < len(ccfg) else False,
              "relay_sched": auxcfg.describe_channel_sched(ccfg[i].get("rsched")) if i < len(ccfg) else "",
              "next_at": ((ccfg[i].get("next") or {}).get("at") if i < len(ccfg) else None),
-             "next_at_local": settings.fmt_ts((ccfg[i].get("next") or {}).get("at"), with_seconds=False) if i < len(ccfg) and (ccfg[i].get("next") or {}).get("at") else None,
+             "next_at_local": nextsession.when_text(ccfg[i].get("next")) if i < len(ccfg) and (ccfg[i].get("next") or {}).get("at") else None,
+             "next_on_end": bool(i < len(ccfg) and (ccfg[i].get("next") or {}).get("on_end")),
              "reversed": bool(((st.get("clamp_rev") or {}).get(str(i)) or {}).get("flag")),
              "tare": {"a": tr[0], "w": tr[1]} if tr else None,
              "a_tared": round(tare_svc.amps(rd.get("a"), tr), 3) if tr and rd.get("a") is not None else rd.get("a"),
