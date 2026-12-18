@@ -1,6 +1,9 @@
 #include <cassert>
+#include <LittleFS.h>
+#include <Preferences.h>
 #include "auxrelay.h"
 #include "hwmap.h"
+LittleFSClass LittleFS;
 uint32_t g_ms = 100000, g_now = 0; float g_temp[4] = {NAN, NAN, NAN, NAN}; SerialT Serial;
 static int events = 0;
 namespace control { void emitEvent(const char *, void (*)(JsonObject, void *), void *) { events++; } void bumpState() {} }
@@ -162,5 +165,33 @@ int main() {
   assert(auxrelay::parse(d.as<JsonArrayConst>(), JsonArrayConst(), 480, err)); auxrelay::commit();
   step(T(60, 12, 20)); assert(on(1));
   in.disabled = true; step(T(60, 12, 30)); assert(!on(1));
+  // Persistence (1.2.12): the configuration and the relay states live in LittleFS, NVS holds nothing.
+  {
+    deserializeJson(d, R"([{"i":0,"mode":"schedule","else":"on","sched":[]}])");
+    assert(auxrelay::parse(d.as<JsonArrayConst>(), JsonArrayConst(), 480, err)); auxrelay::commit();
+    assert(LittleFS.files.count("/aux.cfg") && LittleFS.files["/aux.cfg"].size() > 6000);
+    assert(Preferences::store().empty());                                      // not a single NVS entry
+    auxrelay::begin();                                                         // reload from the file
+    in.disabled = false; step(T(60, 12, 40)); assert(on(1));                   // still "else on"
+    // A meter that comes from firmware 1.2.11: the blob is in NVS, no file. It is carried over and NVS is emptied.
+    Preferences::store()["cfg"] = LittleFS.files["/aux.cfg"];
+    uint16_t w = 0x0005;
+    Preferences().putUShort("want", w);
+    LittleFS.files.clear();
+    auxrelay::begin();
+    assert(Preferences::store().empty());
+    assert(LittleFS.files.count("/aux.cfg") && LittleFS.files.count("/aux.want"));
+    assert(LittleFS.files["/aux.want"].size() == 2 && LittleFS.files["/aux.want"][0] == 5);
+    step(T(60, 12, 50)); assert(on(1));
+    // File write fails (full / unmounted): NVS stays untouched, nothing crashes.
+    LittleFS.failWrites = true;
+    Preferences::store()["cfg"] = LittleFS.files["/aux.cfg"];
+    LittleFS.files.clear();
+    auxrelay::begin();
+    assert(Preferences::store().count("cfg"));                                 // not lost: the next boot tries again
+    LittleFS.failWrites = false;
+    auxrelay::wipe();
+    assert(LittleFS.files.empty());
+  }
   printf("all AUX automation checks passed (%d events)\n", events);
 }

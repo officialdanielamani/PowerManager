@@ -2,6 +2,7 @@
 
 #include <new>
 
+#include <LittleFS.h>
 #include <Preferences.h>
 
 #include "app_state.h"
@@ -76,19 +77,43 @@ static Preferences prefs;
 uint8_t count() { return hw::AUX < MAX ? hw::AUX : MAX; }
 const char *name(uint8_t i) { return i < MAX ? active.c[i].name : ""; }
 
+// The relay configuration (6.4 KB) and the relay states live in LittleFS, not in NVS: as an NVS blob the configuration took about 200
+// of the 504 usable entries (a 5-page partition, one page always kept free) and, with the config of a 12-channel meter, left no room
+// for the OTA rollback note or for the sessions. LittleFS is mounted by outbox::begin() before auxrelay::begin(). A file is replaced
+// atomically when it is closed; the size is checked on reading. NVS is only read, once, to carry the values of an older firmware over.
+static const char *F_CFG = "/aux.cfg";
+static const char *F_WANT = "/aux.want";
+
+static bool fileSave(const char *path, const void *p, size_t n) {
+  File f = LittleFS.open(path, "w");
+  if (!f) return false;
+  size_t w = f.write(static_cast<const uint8_t *>(p), n);
+  f.close();
+  File g = LittleFS.open(path, "r");  // the size on flash, not the one in RAM
+  bool ok = g && w == n && g.size() == n;
+  if (g) g.close();
+  return ok;
+}
+
+static bool fileLoad(const char *path, void *p, size_t n) {
+  File f = LittleFS.open(path, "r");
+  if (!f) return false;
+  bool ok = f.size() == n && f.read(static_cast<uint8_t *>(p), n) == n;
+  f.close();
+  return ok;
+}
+
 static void save() {
-  prefs.begin("aux", false);
-  prefs.putBytes("cfg", &active, sizeof(active));
-  prefs.end();
+  if (!fileSave(F_CFG, &active, sizeof(active))) Serial.printf("[aux] config NOT saved (LittleFS)\n");
 }
 
 static void saveWant() {
   uint16_t m = 0;
   for (uint8_t i = 0; i < count(); i++)
     if (run[i].want) m |= 1u << i;
-  prefs.begin("aux", false);
-  if (prefs.getUShort("want", 0) != m || !prefs.isKey("want")) prefs.putUShort("want", m);
-  prefs.end();
+  uint16_t old = 0;
+  if (fileLoad(F_WANT, &old, sizeof(old)) && old == m) return;
+  if (!fileSave(F_WANT, &m, sizeof(m))) Serial.printf("[aux] relay state NOT saved (LittleFS)\n");
 }
 
 // Back to defaults in place: `x = Blob()` builds a 6.4 KB temporary on the stack (it overflowed the 8 KB start-up stack).
@@ -98,18 +123,38 @@ static void resetBlob(Blob &b) {
 }
 
 void begin() {
-  prefs.begin("aux", true);
-  if (prefs.getBytesLength("cfg") == sizeof(Blob)) {
-    prefs.getBytes("cfg", &active, sizeof(active));
-    if (active.version != 5) resetBlob(active);  // other layout: defaults, the server re-sends the config
+  bool haveCfg = fileLoad(F_CFG, &active, sizeof(active));
+  uint16_t want = 0;
+  bool haveWant = fileLoad(F_WANT, &want, sizeof(want));
+  // Firmware before 1.2.12 kept both in NVS: take them over once, then free the entries (about 200).
+  bool oldNvs = false;  // true: there is something left in NVS to carry over (the empty namespace stays after the clean-up)
+  if (prefs.begin("aux", true)) {
+    oldNvs = prefs.isKey("cfg") || prefs.isKey("want");
+    if (!haveCfg && prefs.getBytesLength("cfg") == sizeof(Blob)) haveCfg = prefs.getBytes("cfg", &active, sizeof(active)) == sizeof(Blob);
+    if (!haveWant) want = prefs.getUShort("want", 0);
+    prefs.end();
   }
-  uint16_t want = prefs.getUShort("want", 0);
-  prefs.end();
+  if (haveCfg && active.version != 5) {  // other layout: defaults, the server re-sends the config
+    resetBlob(active);
+    haveCfg = false;
+  }
+  if (oldNvs) {
+    bool cfgOk = fileSave(F_CFG, &active, sizeof(active));
+    bool wantOk = fileSave(F_WANT, &want, sizeof(want));
+    if (cfgOk && wantOk) {
+      prefs.begin("aux", false);
+      prefs.clear();
+      prefs.end();
+      Serial.printf("[aux] relay config moved from NVS to LittleFS\n");
+    }
+  }
   for (uint8_t i = 0; i < count(); i++) run[i].want = want & (1u << i);
   staged = active;
 }
 
 void wipe() {
+  LittleFS.remove(F_CFG);
+  LittleFS.remove(F_WANT);
   prefs.begin("aux", false);
   prefs.clear();
   prefs.end();

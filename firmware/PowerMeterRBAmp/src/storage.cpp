@@ -78,6 +78,12 @@ void begin() {
     ident.putString("appass", sApPass);
   }
   checkFirmwareType();
+  // Keys that no firmware of this project writes any more (the first per-channel session format and the relay state of the
+  // single-channel firmware). They only take entries of the settings memory; remove() on a missing key writes nothing.
+  static const char *DEAD[] = {"s_sid", "s_start", "s_e0", "s_stat", "s_over", "s_end", "s_stop", "s_tare",
+                               "want", "tripped", "wantm", "tripm", "started", "auxm"};
+  for (const char *k : DEAD)
+    if (pm.isKey(k)) pm.remove(k);
   sBoot = pm.getUInt("boot", 0) + 1;
   pm.putUInt("boot", sBoot);
 

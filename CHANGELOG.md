@@ -2,6 +2,15 @@
 
 Server and firmware share the version number (1.2.11); the server needs firmware 1.2.3 or newer.
 
+## 1.2.12
+
+- **Settings memory (NVS) relief, so an OTA update always finds room.** The relay configuration (6.4 KB, about 200 NVS entries) and the
+  relay states now live in LittleFS (`/aux.cfg`, `/aux.want`). On the first boot the values of an older firmware are carried over and
+  the NVS entries are freed; if the file cannot be written, NVS is left as it was and the next boot tries again. Also removed: keys that
+  no firmware writes any more (`s_sid`, `s_start`, ... `auxm`). Cause of the failed update of a 12-channel meter ("nvs" at 100 %): the
+  usable NVS (504 entries, one of five pages is always kept free) was full, so the rollback note could not be written.
+  Wi-Fi (main and backup) and everything else stay in NVS. Host test: file round trip, carry-over from NVS, failing writes.
+
 ## 1.2.11
 
 - **Schedule Next Session: "When the previous session ended"** (both firmwares + server): the scheduled limits and session details take over as soon as the running session ends by its time limit, a kWh limit with *End*, End or Renew; no time needed. `next.on_end`, `at` = id. Refused for meters below 1.2.11. The configuration blob layout changed (RBAmp 108, PZEM 10): the first start after the update uses defaults until the server sends the configuration again.
