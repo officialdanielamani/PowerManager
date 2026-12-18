@@ -659,7 +659,19 @@ var PM = (function () {
       document.documentElement.setAttribute('data-bs-theme', t); localStorage.setItem('pm-theme', t);
     });
     var st = document.getElementById('sidebarToggle');
-    if (st) st.addEventListener('click', function (e) { e.stopPropagation(); document.getElementById('pmSidebar').classList.toggle('show'); });
+    var wide = function () { return window.matchMedia('(min-width: 768px)').matches; };
+    function sideCollapsed(on) {   // wide screen: hide / show the menu; saved in this browser (the Full View page does not change the saved choice)
+      document.body.classList.toggle('pm-side-collapsed', on);
+      if (document.title.indexOf('Historical data ·') === 0) return;
+      try { localStorage.setItem('pm-side', on ? '0' : '1'); } catch (e) {}
+    }
+    if (st) st.addEventListener('click', function (e) {
+      e.stopPropagation();
+      if (wide()) sideCollapsed(!document.body.classList.contains('pm-side-collapsed'));
+      else document.getElementById('pmSidebar').classList.toggle('show');
+    });
+    var sc = document.getElementById('sidebarCollapse');
+    if (sc) sc.addEventListener('click', function () { sideCollapsed(true); });
     document.addEventListener('click', function (e) {
       var sb = document.getElementById('pmSidebar');
       if (sb && sb.classList.contains('show') && !sb.contains(e.target)) sb.classList.remove('show');

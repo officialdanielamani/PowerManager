@@ -5,7 +5,12 @@ body { min-height: 100vh; background: var(--bs-tertiary-bg); }
   position: sticky; top: 0; height: 100vh; overflow-y: auto; }
 .pm-brand { font-weight: 700; font-size: 1.15rem; color: var(--bs-body-color); }
 .pm-main { flex: 1; min-width: 0; }
-.pm-topbar { background: var(--bs-body-bg); position: sticky; top: 0; z-index: 1020; }
+.pm-topbar { background: var(--bs-body-bg); position: sticky; top: 0; z-index: 1020; display: flex; }
+@media (min-width: 768px) {   /* wide screen: the top bar and its menu button only show while the menu is hidden */
+  .pm-topbar { display: none; }
+  body.pm-side-collapsed .pm-topbar { display: flex; }
+  body.pm-side-collapsed .pm-sidebar { display: none !important; }
+}
 @media (max-width: 767.98px) {
   .pm-sidebar { position: fixed; left: 0; z-index: 1040; transform: translateX(-100%); transition: transform .2s; }
   .pm-sidebar.show { transform: none; box-shadow: 0 0 40px rgba(0,0,0,.3); }

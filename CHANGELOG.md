@@ -14,6 +14,8 @@ Server and firmware share the version number (1.2.12); the server needs firmware
 - **Server: Historical data** has `[Full View]` and `[Download Graph]` before Export CSV and `[Reset Option]` `[Save Option]` after the channel option (saved in the browser).
   The Full View page shows only the card, bigger, with a colour per line, show / hide of each card and table column, and a two-point picker
   (min, max, average, change and duration between A and B). `app.js` lost its chart code to `static/js/history.js`; html2canvas 1.4.1 added to `static/vendor`.
+- **Server: the menu (sidebar) can be hidden** on a wide screen (button next to the name; a bar with the menu button comes back; the choice is saved in the
+  browser). The Historical data page starts without it and does not change the saved choice.
 - **Server: delete an archive.** The archive of a hardware change (`<ID>~n`) has an admin button "Delete this archive": all its history
   goes, the live meter is another record and is not touched (the archive is not connected, nothing is sent to any meter).
 - **Server: notifications of a meter the account cannot see** (access lost since: owner changed, link removed) are no longer listed or counted,

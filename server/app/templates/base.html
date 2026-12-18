@@ -17,12 +17,18 @@
   {% block head %}{% endblock %}
 </head>
 <body>
+<script>   // the menu can be hidden on a wide screen (saved in this browser); the page of Historical data only starts without it
+try { if (localStorage.getItem('pm-side') === '0' || document.title.indexOf('Historical data ·') === 0) document.body.classList.add('pm-side-collapsed'); } catch (e) {}
+</script>
 {% if current_user.is_authenticated %}
 <div class="pm-layout">
   <nav class="pm-sidebar d-flex flex-column p-3" id="pmSidebar">
-    <a href="{{ url_for('main.dashboard') }}" class="pm-brand mb-3 text-decoration-none">
-      <i class="bi bi-lightning-charge-fill text-warning"></i> PowerManager
-    </a>
+    <div class="d-flex align-items-center mb-3">
+      <a href="{{ url_for('main.dashboard') }}" class="pm-brand text-decoration-none">
+        <i class="bi bi-lightning-charge-fill text-warning"></i> PowerManager
+      </a>
+      <button class="btn btn-sm btn-outline-secondary ms-auto d-none d-md-inline-block" id="sidebarCollapse" title="Hide the menu" aria-label="Hide the menu"><i class="bi bi-layout-sidebar-inset"></i></button>
+    </div>
     <ul class="nav nav-pills flex-column gap-1 mb-auto">
       <li><a class="nav-link {% if request.endpoint == 'main.dashboard' %}active{% endif %}" href="{{ url_for('main.dashboard') }}"><i class="bi bi-grid me-2"></i>Dashboard</a></li>
       {% if current_user.is_staff %}
@@ -48,7 +54,7 @@
     <div class="small text-body-tertiary mt-2">v{{ app_version }}</div>
   </nav>
   <div class="pm-main">
-    <header class="pm-topbar d-md-none d-flex align-items-center p-2 border-bottom">
+    <header class="pm-topbar align-items-center p-2 border-bottom">
       <button class="btn btn-outline-secondary btn-sm me-2" id="sidebarToggle"><i class="bi bi-list"></i></button>
       <span class="fw-semibold"><i class="bi bi-lightning-charge-fill text-warning"></i> PowerManager</span>
     </header>
