@@ -363,6 +363,8 @@ PM.historyCard = function (opt, taredFn) {
     if (chart) { chart.setActiveElements([]); if (chart.tooltip) chart.tooltip.setActiveElements([], {x: 0, y: 0}); chart.update('none'); }   // no tooltip in the picture
     window.html2canvas(el, {backgroundColor: bg && bg !== 'rgba(0, 0, 0, 0)' ? bg : '#ffffff', scale: 2, logging: false, onclone: function (doc) {
       doc.querySelectorAll('.pm-nocap').forEach(function (n) { n.style.setProperty('display', 'none', 'important'); });   // (d-flex is !important)
+      var rl = doc.getElementById('rangeLabel');
+      if (rl) rl.style.setProperty('display', 'none', 'important');   // the range is in the sub-title already
       var t = doc.querySelector('#historyCard .card-header > span');
       if (t) t.textContent = (opt.name ? opt.name + ' · ' : '') + 'Historical data · ' + (seriesName[state.series] || '');
       var h = doc.querySelector('#historyCard .card-header');
@@ -372,7 +374,7 @@ PM.historyCard = function (opt, taredFn) {
         var sub = doc.createElement('div');
         sub.className = 'small text-body-secondary';
         sub.style.flexBasis = '100%';
-        sub.textContent = (chn.length ? 'Channels: ' + chn.join(', ') + (state.total ? ' + total' : '') + ' · ' : '') + 'Range: ' + rn + ' (' + last.start_local + ' → ' + last.end_local + ')';
+        sub.textContent = (chn.length ? 'Channels: ' + chn.join(', ') + (state.total ? ' + total' : '') + ' · ' : '') + 'Range: ' + rn + ' (' + last.start_local + ' → ' + last.end_local + ', ' + ({raw: 'raw', h: 'hourly', d: 'daily'}[last.source] || last.source) + ')';
         h.appendChild(sub);
       }
     }}).then(function (cv) {
