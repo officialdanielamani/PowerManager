@@ -2,7 +2,9 @@
    class pm-nocap are left out of the picture of [Download Graph]. #}
 <div class="card mb-3" id="historyCard">
   <div class="card-header d-flex flex-wrap align-items-center gap-2">
-    <span class="fw-semibold me-2">Historical data</span>
+    {% if hist_full %}<a class="btn btn-sm btn-outline-secondary pm-nocap" href="{{ url_for('meters.info', pk=d.id) }}" title="Back to the meter"><i class="bi bi-arrow-left me-1"></i>Back</a>
+    <span class="fw-semibold me-2">{{ d.name }}</span>
+    {% else %}<span class="fw-semibold me-2">Historical data</span>{% endif %}
     <div class="btn-group btn-group-sm pm-nocap" role="group" id="rangeBtns">
       {% for r, label in [('1h','1 Hour'),('1d','1 Day'),('1w','1 Week'),('1m','1 Month'),('all','All time'),('custom','Custom')] %}
       <button type="button" class="btn btn-outline-secondary {{ 'active' if r == '1d' }}" data-range="{{ r }}">{{ label }}</button>

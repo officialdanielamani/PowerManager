@@ -1,10 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Historical data · {{ d.name }} · PowerManager{% endblock %}
 {% block content %}
-<div class="d-flex flex-wrap align-items-center gap-2 mb-2">
-  <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('meters.info', pk=d.id) }}"><i class="bi bi-arrow-left me-1"></i>{{ d.name }}</a>
-  <h1 class="h5 mb-0">Historical data <span class="text-body-secondary fw-normal">· {{ d.name }}</span></h1>
-</div>
 {% set hist_full = true %}
 {% include 'meters/_history_card.html' %}
 {% endblock %}
