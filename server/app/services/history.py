@@ -206,6 +206,27 @@ def temps(device_pk, start, end):
                       for s in stats]}
 
 
+_WIFI_SQL = text("""
+    SELECT (ts - :s) / :bs AS b, MAX(ts), AVG(rssi), MIN(rssi), MAX(rssi)
+    FROM wifi_sample WHERE device_fk = :d AND ts >= :s AND ts <= :e
+    GROUP BY b ORDER BY b""")
+
+
+def wifi(device_pk, start, end):
+    """Wi-Fi signal (dBm) over a range for the chart: average, weakest and strongest per time bucket (at most MAX_POINTS
+    points), plus the figures of the whole range. None when the meter sent no signal in the range."""
+    from ..extensions import db
+    bs = max(1, -(-(end - start) // MAX_POINTS))
+    rows = db.session.execute(_WIFI_SQL, {"d": device_pk, "s": start, "e": end, "bs": bs}).all()
+    if not rows:
+        return None
+    n = db.session.execute(text("SELECT COUNT(*), AVG(rssi), MIN(rssi), MAX(rssi) FROM wifi_sample "
+                                "WHERE device_fk = :d AND ts >= :s AND ts <= :e"), {"d": device_pk, "s": start, "e": end}).one()
+    return {"t": [r[1] for r in rows], "avg": [round(r[2], 1) for r in rows], "min": [r[3] for r in rows],
+            "max": [r[4] for r in rows],
+            "stats": {"min": n[2], "max": n[3], "avg": _r(n[1], 1), "n": n[0]}}
+
+
 def csv_rows(device_pk, ch, start, end):
     """Yield (header, rows) for CSV export: raw data if still kept, otherwise roll-ups."""
     retention_start = now() - settings.get_int("raw_retention_days", 90) * 86400
@@ -334,8 +355,10 @@ def delete_range(device_pk, start, end):
     from .rollup import build_bucket
     n = (Measurement.query.filter(Measurement.device_fk == device_pk, Measurement.ts >= start, Measurement.ts <= end)
          .delete(synchronize_session=False))
-    from ..models import Temperature
+    from ..models import Temperature, WifiSample
     (Temperature.query.filter(Temperature.device_fk == device_pk, Temperature.ts >= start, Temperature.ts <= end)
+     .delete(synchronize_session=False))
+    (WifiSample.query.filter(WifiSample.device_fk == device_pk, WifiSample.ts >= start, WifiSample.ts <= end)
      .delete(synchronize_session=False))
     chans = [c for (c,) in db.session.query(Rollup.ch).filter(Rollup.device_fk == device_pk).distinct()]
     for period, span in (("h", 3600), ("d", 86400)):

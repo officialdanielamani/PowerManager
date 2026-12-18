@@ -1,9 +1,16 @@
 # Changelog
 
-Server and firmware share the version number (1.2.11); the server needs firmware 1.2.3 or newer.
+Server and firmware share the version number (1.2.12); the server needs firmware 1.2.12 or newer.
 
 ## 1.2.12
 
+- **Server: only firmware 1.2.12 and newer is supported.** The version gates of older releases are gone (Schedule Next Session "when the
+  previous session ended" 1.2.11, merging sessions 1.2.5, "Auto" of an AUX relay 1.2.4, the hint texts). A meter below 1.2.12 is shown as
+  "update needed" and can still be updated over the air (the download without `Range` of 1.2.7 and older stays).
+- **Server: Wi-Fi signal in Historical data.** New table `WifiSample` (one sample a minute from `wf`), chart button "Wi-Fi signal (dBm)"
+  (average, strongest, weakest) and a min / max / avg figure; kept and deleted like the raw readings.
+- **Server: Get meter info** wraps long values (SHA-256, clamp list) inside the dialog and scrolls; no sideways overflow on a phone.
+  `app.js` / `app.css` get a version from their file date, so a browser never shows an old copy.
 - **Settings memory (NVS) relief, so an OTA update always finds room.** The relay configuration (6.4 KB, about 200 NVS entries) and the
   relay states now live in LittleFS (`/aux.cfg`, `/aux.want`). On the first boot the values of an older firmware are carried over and
   the NVS entries are freed; if the file cannot be written, NVS is left as it was and the next boot tries again. Also removed: keys that

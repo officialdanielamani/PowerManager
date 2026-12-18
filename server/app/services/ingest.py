@@ -6,7 +6,7 @@ import math
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from ..extensions import db
-from ..models import Channel, Device, Event, Incident, Measurement, RawMeasurement, RollupDirty, Session, Temperature, now
+from ..models import Channel, Device, Event, Incident, Measurement, RawMeasurement, RollupDirty, Session, Temperature, WifiSample, now
 from . import calib, commands, devconfig, energyguard, hwprofile, incidents, notify, repair, settings
 from . import firmware as firmware_svc
 
@@ -222,6 +222,10 @@ def h_ping(conn, device, msg):
     conn.send({"t": "pong", "time": now()})
 
 
+_WIFI_EVERY_S = 60
+_wifi_stored = {}  # device pk -> ts of the last stored sample
+
+
 def _note_wifi(device, msg, hello=False):
     """`wf` = Wi-Fi signal (dBm) of a meter that is on Wi-Fi (in hello and with every batch of readings). A hello without it
     (mesh leaf, older firmware) clears it. Kept in last_state["wifi"]; `at` of the state is not touched."""
@@ -231,6 +235,10 @@ def _note_wifi(device, msg, hello=False):
     if isinstance(v, (int, float)) and not isinstance(v, bool) and -127 <= v <= -1:
         if cur != int(v):
             device.last_state = {**st, "wifi": {"rssi": int(v)}}
+        t = now()
+        if t - _wifi_stored.get(device.id, 0) >= _WIFI_EVERY_S:  # the history of the signal: one sample a minute
+            _wifi_stored[device.id] = t
+            db.session.execute(sqlite_insert(WifiSample).values(device_fk=device.id, ts=t, rssi=int(v)).on_conflict_do_nothing())
     elif hello and "wifi" in st:
         device.last_state = {k: x for k, x in st.items() if k != "wifi"}
 

@@ -403,3 +403,23 @@ def test_wifi_signal_from_hello_and_readings(app, device):
     assert rssi() == -82
     ingest.handle(conn, device, {"t": "hello", "up": 20, "cfg_ver": 1})
     assert rssi() is None
+
+
+def test_wifi_signal_history(app, device):
+    """The signal is stored (at most one sample a minute) and comes back for the Historical data chart."""
+    from app.models import WifiSample
+    from app.services import history
+    conn = FakeConn()
+    ingest._wifi_stored.clear()
+    t0 = now()
+    ingest.handle(conn, device, {"t": "hello", "up": 10, "cfg_ver": 1, "wf": -60})
+    ingest.handle(conn, device, {"t": "tel", "wf": -70, "items": [tel(1, t0 - 50, 1.0)]})   # same minute: not stored again
+    assert WifiSample.query.filter_by(device_fk=device.id).count() == 1
+    WifiSample.query.filter_by(device_fk=device.id).update({"ts": t0 - 120})               # that sample is a minute old
+    db.session.commit()
+    ingest._wifi_stored[device.id] = t0 - 120
+    ingest.handle(conn, device, {"t": "tel", "wf": -80, "items": [tel(2, t0 - 40, 1.1)]})
+    w = history.wifi(device.id, t0 - 3600, now() + 5)
+    assert w["stats"]["n"] == 2 and w["stats"]["min"] == -80 and w["stats"]["max"] == -60 and w["stats"]["avg"] == -70.0
+    assert len(w["t"]) == len(w["avg"]) == len(w["min"]) == len(w["max"]) >= 1
+    assert history.wifi(device.id, t0 - 7200, t0 - 3600) is None

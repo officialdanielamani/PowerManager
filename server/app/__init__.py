@@ -11,6 +11,18 @@ from .config import Config
 from .extensions import csrf, db, limiter, login_manager, sock
 
 __version__ = "1.2.12"
+
+
+def _asset_version(app):
+    """Changes whenever app.js / app.css change, so a browser never keeps an old copy of them after an update."""
+    import os
+    v = []
+    for f in ("js/app.js", "css/app.css"):
+        try:
+            v.append(str(int(os.path.getmtime(os.path.join(app.static_folder, f)))))
+        except OSError:
+            pass
+    return "-".join(v) or __version__
 log = logging.getLogger("powermanager")
 
 
@@ -93,7 +105,7 @@ def create_app(overrides=None):
         unread = 0
         if current_user.is_authenticated:
             unread = Notification.query.filter_by(user_fk=current_user.id, read=False).count()
-        return {"app_version": __version__, "unread_notifications": unread}
+        return {"app_version": __version__, "unread_notifications": unread, "asset_v": _asset_version(app)}
 
     from .services import incidents, settings
     app.jinja_env.filters["dt"] = settings.fmt_ts

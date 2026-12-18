@@ -402,8 +402,8 @@ Config `aux[i]`:
 
 ## 11. Supported firmware
 
-The server works with meter firmware **1.2.3 or newer** (both sketches; weekly session resets and Schedule Next Session
-of §3, the hardware profile of §12 ...). Older firmware is not supported: the
+The server works with meter firmware **1.2.12 or newer** (both sketches; weekly session resets and Schedule Next Session
+of §3, the hardware profile of §12 ...). Older firmware is not supported (no version gates in the server any more): the
 meter's Configuration page and the Firmware page show that it must be updated. What a meter can do is taken from
 `hello.caps` (parts switched on in its `config.h`), not from its version number.
 

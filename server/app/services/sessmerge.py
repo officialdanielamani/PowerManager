@@ -6,13 +6,11 @@ old kWh into its session (command add_energy with e = 0: the energy counter does
 the sum and the relay goes off when the sum reaches it. The meter's own session numbers go on counting; the server shows
 the later ones one lower (`shown`), so the freed number is used again.
 """
-import re
 
 from ..extensions import db
 from ..models import Session, SessionMerge, SessionRenumber, now
 from . import commands, ingest
 
-MIN_FW = (1, 2, 5)   # add_energy with a session credit and no counter change
 
 
 def _merge_layer(device):
@@ -120,9 +118,6 @@ def merge(device, run, user=None):
     """-> (ok, message)"""
     if not (device.is_mc and device.mc_mode == "independent"):
         return False, "Only for multi-channel meters in independent mode (sessions per channel)."
-    m = re.match(r"(\d+)\.(\d+)\.(\d+)", device.fw or "")
-    if not m or tuple(int(x) for x in m.groups()) < MIN_FW:
-        return False, "Merging needs meter firmware 1.2.5 or newer (the meter keeps the kWh limit of the merged session). Update the meter first."
     if run.ended_at is not None or run.ch is None or run.device_fk != device.id or run.gen != device.pair_gen:
         return False, "Only a running session of a channel can be merged."
     prev = target(device, run)

@@ -14,7 +14,7 @@ from flask_login import current_user, login_required
 from ..extensions import db
 from ..models import (Command, Device, Event, Incident, Measurement, MeterViewer, Notification,
                       NotificationRule, User,
-                      PairingCode, RawMeasurement, Rollup, RollupDirty, Session, Temperature, now)
+                      PairingCode, RawMeasurement, Rollup, RollupDirty, Session, Temperature, WifiSample, now)
 from ..services import access, auxcfg, commands, devconfig, mqtt_bridge, history, hub, incidents, ingest, lifecycle, notify, sessmerge, settings, validation
 from ..services import calib as calib_svc
 from ..services import nextsession
@@ -674,7 +674,7 @@ def sessions_delete(pk):
 # ------------------------------------------------------------------ actions
 
 def _delete_history(device):
-    for model in (Measurement, Temperature, Rollup, RollupDirty, Session, Incident, Command, Notification,
+    for model in (Measurement, Temperature, WifiSample, Rollup, RollupDirty, Session, Incident, Command, Notification,
                   NotificationRule, MeterViewer):
         model.query.filter_by(device_fk=device.id).delete(synchronize_session=False)
     PairingCode.query.filter_by(device_fk=device.id).update({"device_fk": None})
@@ -707,10 +707,6 @@ def action(pk):
             if a.get("mode", "manual") == "manual" or not a.get("override"):
                 return jsonify(ok=False, error="automation",
                                message="Auto only applies to a scheduled / event AUX relay with \"Enable override\" ticked."), 409
-            import re
-            m = re.match(r"(\d+)\.(\d+)\.(\d+)", device.fw or "")
-            if not m or tuple(int(x) for x in m.groups()) < (1, 2, 4):  # an older meter would read it as "OFF"
-                return jsonify(ok=False, error="fw_old", message="Auto needs meter firmware 1.2.4 or newer. Update the meter first."), 409
             cmd, err = commands.issue(device, "aux", {"i": int(i), "auto": True}, current_user)
         else:
             cmd, err = commands.issue(device, "aux", {"i": int(i), "on": act == "aux_on"}, current_user)
@@ -1014,6 +1010,7 @@ def history_json(pk):
         if tared:
             data = history.apply_tare(data, tare_svc.offsets(device, ch))
     data["temps"] = history.temps(device.id, start, end)
+    data["wifi"] = history.wifi(device.id, start, end)
     data["start_local"] = settings.fmt_ts(start, False)
     data["end_local"] = settings.fmt_ts(end, False)
     data["tz_offset_s"] = _tz_offset_s()

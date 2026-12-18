@@ -189,16 +189,8 @@ def test_reboot_and_get_data_buttons(app, admin, mc, online):
 
 
 def test_when_the_previous_session_ended(app, admin, mc, online):
-    """No time: the meter takes the settings over when the session ends. `at` is only an id; needs firmware 1.2.11."""
+    """No time: the meter takes the settings over when the session ends. `at` is only an id; """
     body = dict(BODY, when="end")
-    with app.app_context():
-        db.session.get(Device, mc).fw = "1.2.10"
-        db.session.commit()
-    old = admin.post(f"/meters/{mc}/next-session", json=body)
-    assert old.status_code == 400 and "1.2.11" in " ".join(old.get_json()["errors"])
-    with app.app_context():
-        db.session.get(Device, mc).fw = "1.2.11"
-        db.session.commit()
     r = admin.post(f"/meters/{mc}/next-session", json=dict(body, h=0, m=0)).get_json()   # no "5 minutes ahead" rule without a time
     assert r["ok"] and r["next"]["on_end"] and r["next"]["at_local"] == "when the session ends"
     assert any(m.get("t") == "cfg" and m["cfg"]["ch"][0]["next"].get("on_end") is True for m in online)   # the meter is told

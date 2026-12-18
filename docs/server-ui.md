@@ -105,6 +105,7 @@ Switches: kWh exceeded · Voltage out of range · Session renewed · Max amp · 
   - [Export CSV] exports the filtered list (UTC + local time, duration in seconds).
   - `~` before a time marks an estimated timestamp.
 - Dashboard meter cards show a small badge for each **ongoing** incident (⚡ no power, ⛔ trip, 🔓 tamper, offline dot).
+- Historical data chart: besides power, current, voltage ... and temperature / humidity, **Wi-Fi signal (dBm)** (average with strongest / weakest, min / max / avg figure) for a meter that reports `wf`.
 - Session history (start, end, duration, kWh used, **cost**, end reason, **[Historical]** = show exactly this session's time range in the Historical data chart (custom range; the chart's Export CSV follows it), **[CSV]** = power data of that session); the history stats show the cost of the selected range as a second tab next to Historical Events.
 
 ### Settings
@@ -291,7 +292,7 @@ that it must be updated.
 ## Firmware → Update Device I/O (hardware profile of an rbAmp meter)
 
 Admin, and a manager for their own meters (a viewer gets 403). Reached from the Firmware page, next to **Generate
-config.h**. Needs a multi-channel meter with firmware 1.2.3 or newer (`caps.hw_cfg`).
+config.h**. Needs a multi-channel meter (`caps.hw_cfg`).
 Protocol, rollback and rules: [protocol.md §12](protocol.md).
 
 1. **Select meter**: the multi-channel meters the user manages.

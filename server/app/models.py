@@ -242,6 +242,16 @@ class Temperature(db.Model):
     __table_args__ = (db.UniqueConstraint("device_fk", "idx", "ts", name="uq_temperature"),)
 
 
+class WifiSample(db.Model):
+    """Wi-Fi signal (dBm) of a meter, at most one per minute (the `wf` of hello / tel). Kept like the raw readings."""
+    id = db.Column(db.Integer, primary_key=True)
+    device_fk = db.Column(db.Integer, db.ForeignKey("device.id"), nullable=False)
+    ts = db.Column(db.Integer, nullable=False)
+    rssi = db.Column(db.Integer, nullable=False)
+
+    __table_args__ = (db.UniqueConstraint("device_fk", "ts", name="uq_wifi_sample"),)
+
+
 class RawMeasurement(db.Model):
     """What the sensor gave before the zero was subtracted (only sent by the meter for channels that have a zero). Admin only."""
     id = db.Column(db.Integer, primary_key=True)

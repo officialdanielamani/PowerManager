@@ -557,7 +557,7 @@ var PM = (function () {
         ['Power modules', i.sensor_boards || null], ['Relay board', i.relay_board || null], ['Temperature sensors', i.temp_sensors || null], ['Firmware', i.fw], ['Hardware', i.hw], ['Hardware info', i.hw_info], ['Chip', i.chip ? i.chip + (i.flash ? ' · ' + Math.round(i.flash / 1048576) + ' MB flash' : '') : null],
         ['Firmware SHA-256', i.fw_sha || null], ['Firmware update', i.ota ? (i.ota.busy ? i.ota.busy + (i.ota.pct != null ? ' ' + i.ota.pct + '%' : '') + (i.ota.why ? ' (' + i.ota.why + ')' : '') : (i.ota.state || null)) : null], ['Sending', i.tx ? ('sent ' + i.tx.batches + ' batch(es), acknowledged ' + i.tx.acks + (i.tx.batches ? '; last batch seq ' + i.tx.first + '-' + i.tx.last + ' (' + i.tx.items + ' item(s)) ' + i.tx.sent_ago + ' s ago' : '') + (i.tx.acks ? '; last acknowledged seq ' + i.tx.ack_seq + ' ' + i.tx.ack_ago + ' s ago' : '') + (i.tx.await ? '; waiting for an acknowledgement' : '') + (i.tx.acked != null ? '; acknowledged up to ' + i.tx.acked + ', next number after ' + i.tx.seq : '') + (i.tx.head_seq != null ? '; oldest waiting: ' + i.tx.head_kind + ' seq ' + i.tx.head_seq + ' (' + i.tx.head_len + ' B)' : '')) : null], ['Settings memory (NVS)', i.nvs ? nvsText(i.nvs) : null], ['Core', i.core], ['Uptime', i.uptime != null ? dur(i.uptime) : null], ['Boot #', i.boot], ['Relay switches since boot', i.relay_sw], ['Last reset', i.reset], ['Meter clock', i.clock_local ? i.clock_local + (i.time_src ? ' (from ' + i.time_src + ')' : '') : (i.clock === 0 ? 'not set' : null)],
         ['RTC (DS3231)', i.clock == null ? null : (i.rtc == null ? 'not fitted' : (i.rtc_local || 'not readable'))], ['Waiting to send', i.outbox != null ? i.outbox + ' item(s)' : null], ['Memory', i.stack]];
-      return '<table class="table table-sm mb-2">' + rows.filter(function (r) { return r[1] != null && r[1] !== ''; })
+      return '<table class="table table-sm mb-2 pm-info">' + rows.filter(function (r) { return r[1] != null && r[1] !== ''; })
         .map(function (r) { return '<tr><th class="text-body-secondary fw-normal">' + r[0] + '</th><td>' + esc(r[1]) + '</td></tr>'; }).join('') +
         '</table><div class="small text-body-secondary">Received ' + esc(d.at_local) + '</div>';
     }
@@ -743,11 +743,19 @@ var PM = (function () {
     }
     function draw() {
       if (!last) return;
-      if (last.multi && state.series !== 'temp' && state.series !== 'hum') return drawMulti();
+      if (last.multi && state.series !== 'temp' && state.series !== 'hum' && state.series !== 'wifi') return drawMulti();
       var s = state.series, span = last.end - last.start, off = last.tz_offset_s;
       var pts = last.points, labels = pts.map(function (p) { return label(p.t, span, off); });
       var datasets;
-      if (s === 'temp' || s === 'hum') {
+      if (s === 'wifi') {
+        var wf = last.wifi || {t: [], avg: [], min: [], max: []};
+        labels = wf.t.map(function (t) { return label(t, span, off); });
+        datasets = [
+          {label: 'Avg Wi-Fi signal (dBm)', data: wf.avg, borderColor: '#0d6efd', backgroundColor: '#0d6efd', pointRadius: 0, borderWidth: 2, tension: .2},
+          {label: 'Strongest', data: wf.max, borderColor: '#0d6efd55', pointRadius: 0, borderWidth: 1, fill: false},
+          {label: 'Weakest', data: wf.min, borderColor: '#0d6efd55', backgroundColor: '#0d6efd18', pointRadius: 0, borderWidth: 1, fill: '-1'}
+        ];
+      } else if (s === 'temp' || s === 'hum') {
         var tp = last.temps || {t: [], series: [], rh: [], names: []}, hum = s === 'hum';
         labels = tp.t.map(function (t) { return label(t, span, off); });
         datasets = (hum ? tp.rh : tp.series).map(function (vals, i) {
@@ -771,7 +779,7 @@ var PM = (function () {
       chart = new Chart(document.getElementById('chart'), {
         type: 'line', data: {labels: labels, datasets: datasets},
         options: {responsive: true, maintainAspectRatio: false, animation: false, interaction: {mode: 'index', intersect: false},
-                  scales: {x: {ticks: {maxTicksLimit: 10, autoSkip: true}}, y: {beginAtZero: s !== 'v' && s !== 'hz' && s !== 'pf' && s !== 'temp' && s !== 'hum'}},
+                  scales: {x: {ticks: {maxTicksLimit: 10, autoSkip: true}}, y: {beginAtZero: s !== 'v' && s !== 'hz' && s !== 'pf' && s !== 'temp' && s !== 'hum' && s !== 'wifi'}},
                   plugins: {legend: {display: true, labels: {boxWidth: 12}}}}
       });
       var st = last.stats, html = '';
@@ -786,6 +794,11 @@ var PM = (function () {
         html += '<div class="col-6 col-md-3"><div class="pm-stat"><div class="text-body-secondary">Temperature ' + esc(last.temps.names[i]) + ' (°C)</div>' +
           '<div>min <b>' + fmt(k.min, 1) + '</b> · max <b>' + fmt(k.max, 1) + '</b> · avg <b>' + fmt(k.avg, 1) + '</b></div></div></div>';
       });
+      if (last.wifi && last.wifi.stats) {
+        var wk = last.wifi.stats;
+        html += '<div class="col-6 col-md-3"><div class="pm-stat"><div class="text-body-secondary">Wi-Fi signal (dBm)</div>' +
+          '<div>weakest <b>' + fmt(wk.min, 0) + '</b> · strongest <b>' + fmt(wk.max, 0) + '</b> · avg <b>' + fmt(wk.avg, 0) + '</b></div></div></div>';
+      }
       document.getElementById('stats').innerHTML = html;
       document.getElementById('rangeLabel').textContent = last.start_local + ' → ' + last.end_local + ' (' + {raw: 'raw', h: 'hourly', d: 'daily'}[last.source] + ')';
     }

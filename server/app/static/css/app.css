@@ -38,3 +38,9 @@ body.pm-tared .v-tared { display: inline; }
 body.pm-tared td:has(> .v-tared) > .v-raw { display: none; }
 
 .pm-wifi { display: inline-block; white-space: nowrap; font-size: 1.15rem; line-height: 1; vertical-align: middle; }
+
+/* Get meter info: long values (SHA-256, clamp lists, Wi-Fi names) wrap inside the dialog instead of widening it */
+.pm-info { table-layout: fixed; width: 100%; }
+.pm-info th { width: 38%; overflow-wrap: anywhere; }
+.pm-info td { overflow-wrap: anywhere; word-break: break-word; }
+#infoModal .modal-body { overflow-x: hidden; }

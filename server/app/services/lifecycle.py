@@ -1,10 +1,10 @@
 """Disable / enable / unsync / remove a meter, and the "continue or new meter" choice on re-pair."""
 from ..extensions import db
 from ..models import (Channel, Command, Device, Event, Incident, Measurement, MeterViewer, Notification,
-                      NotificationRule, PairingCode, Rollup, RollupDirty, Session, SessionMerge, SessionRenumber, Temperature, now)
+                      NotificationRule, PairingCode, Rollup, RollupDirty, Session, SessionMerge, SessionRenumber, Temperature, WifiSample, now)
 from . import commands, devconfig, hub, incidents, ingest, notify
 
-HISTORY_MODELS = (Measurement, Temperature, Rollup, RollupDirty, Session, Incident, Command, Notification,
+HISTORY_MODELS = (Measurement, Temperature, WifiSample, Rollup, RollupDirty, Session, Incident, Command, Notification,
                   NotificationRule, MeterViewer, Event, SessionMerge, SessionRenumber)
 
 

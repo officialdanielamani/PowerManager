@@ -52,7 +52,7 @@ def test_old_firmware_gets_a_hint(app, admin):
                                             "caps": old}).status_code == 200
     with app.app_context():
         pk = Device.query.filter_by(device_id="HWIO0002").one().id
-    assert "does not support hardware profiles" in admin.get(f"/firmware/io?meter={pk}").get_data(as_text=True)
+    assert "does not report hardware profile support" in admin.get(f"/firmware/io?meter={pk}").get_data(as_text=True)
 
 
 def test_status_apply_cancel(app, admin, mc, online):
@@ -235,12 +235,14 @@ def test_generator_relay_boards_a_and_b(app, admin):
 
 def test_old_firmware_is_outdated(app):
     from app.services import devconfig
-    assert devconfig.MIN_FW == (1, 2, 3)
+    assert devconfig.MIN_FW == (1, 2, 12)
 
     class D:
         fw = "1.1.0"
     assert devconfig.fw_outdated(D)
-    D.fw = "1.2.3"
+    D.fw = "1.2.11"
+    assert devconfig.fw_outdated(D)
+    D.fw = "1.2.12"
     assert not devconfig.fw_outdated(D)
 
 

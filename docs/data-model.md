@@ -181,6 +181,12 @@ CSV export covers **exactly the range selected** in the history view (1 week sho
 - Roll-ups are built by a job every 5 min (hourly) and hourly (daily), so they are already there before raw data is deleted.
 - Rough size: 1 device at 10 s ≈ 8,640 rows/day ≈ 0.8 M rows per 90 days ≈ 80 MB. Fine for SQLite.
 
+## WifiSample (Wi-Fi signal history, 1.2.12)
+
+`device_fk, ts, rssi` (dBm). One sample per minute at most, from the `wf` of `hello` / `tel`; unique per `(device_fk, ts)`.
+Shown as "Wi-Fi signal (dBm)" in Historical data (average, strongest, weakest per bucket). Kept like the raw readings
+(retention, the meter's "Historical Data" clean-up, Delete Historical Data); not moved to an archive on a hardware change.
+
 ## UserPref (per-user settings)
 
 `user_fk`, `key`, `value` (JSON). Keys: `notif_cleanup` (clean-up options), `notif_view` (notifications page filter and sort). A new table: no migration needed.

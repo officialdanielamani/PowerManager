@@ -142,6 +142,7 @@
       <button class="btn btn-sm btn-outline-secondary" data-series="kwh">Energy (kWh)</button>
       {% if (d.caps or {}).get('temp') is not none or m.temps %}<button class="btn btn-sm btn-outline-secondary" data-series="temp">Temperature (°C)</button>{% endif %}
       {% if m.temps|selectattr('rh', 'ne', none)|list %}<button class="btn btn-sm btn-outline-secondary" data-series="hum">Humidity (%RH)</button>{% endif %}
+      {% if (d.last_state or {}).get('wifi') %}<button class="btn btn-sm btn-outline-secondary" data-series="wifi">Wi-Fi signal (dBm)</button>{% endif %}
       <span class="ms-auto text-body-secondary" id="rangeLabel"></span>
     </div>
     <div class="pm-chart"><canvas id="chart"></canvas></div>
@@ -257,7 +258,7 @@
 </div>
 {% if manage and not d.removed_at %}
 {% include "meters/_lifecycle_modal.html" %}
-<div class="modal fade" id="infoModal" tabindex="-1"><div class="modal-dialog"><div class="modal-content">
+<div class="modal fade" id="infoModal" tabindex="-1"><div class="modal-dialog modal-dialog-scrollable"><div class="modal-content">
   <div class="modal-header"><h5 class="modal-title"><i class="bi bi-cpu me-1"></i>Meter info · {{ d.device_id }}</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
   <div class="modal-body" id="infoBody"></div>
 </div></div></div>
