@@ -45,5 +45,7 @@ jobs:
         with:
           context: server
           push: true
+          pull: true       # newest base image
+          no-cache: true   # so `apt-get upgrade` picks up the OS security fixes published since the last build
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
