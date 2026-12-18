@@ -738,6 +738,7 @@
     function btn(cls, act, c, kind, icon, text, off) {
       return '<button type="button" class="btn btn-sm ' + cls + '" data-act="' + act + '" data-ch="' + c.ch + '" data-kind="' + kind + '"' + (off ? ' disabled' : '') + '><i class="bi ' + icon + ' me-1"></i>' + text + '</button>';
     }
+    var manualOpen = {}, manualVals = {};   // admin 'by hand' fields: open per channel, typed values kept across refreshes
     function block(c, kind) {
       var cur = c[kind], chk = c.check || {}, mine = chk.kind === kind || chk.kind === 'all';
       var ev = c.evals && mine ? c.evals[kind] : null;
@@ -763,12 +764,19 @@
         else ev.reasons.forEach(function (r) { html += '<div class="text-danger mt-1"><i class="bi bi-x-circle me-1"></i>' + PM.esc(r) + '</div>'; });
         html += '</div>';
       }
-      if (IS_ADMIN && kind === 'zero') {  // admin only: type a zero in by hand, and the data as the sensor gave it (before the zero)
-        html += '<div class="mt-2 d-flex flex-wrap align-items-center gap-2 border-top pt-2"><span class="text-body-secondary">Admin:</span>' +
-          '<input type="number" step="0.001" min="0" max="400" class="form-control form-control-sm" style="width:90px" id="mzA' + c.ch + '" placeholder="A" value="' + (cur ? cur.a : '') + '"> A' +
-          '<input type="number" step="0.1" min="0" max="100000" class="form-control form-control-sm" style="width:100px" id="mzW' + c.ch + '" placeholder="W" value="' + (cur ? cur.w : '') + '"> W' +
-          '<button type="button" class="btn btn-sm btn-outline-primary" data-act="manual" data-ch="' + c.ch + '" data-kind="zero"><i class="bi bi-pencil me-1"></i>Set zero by hand</button>' +
+      if (IS_ADMIN && kind === 'zero') {  // admin only: type a zero in by hand (shown on request), and the raw data
+        var mo = !!manualOpen[c.ch], mv = manualVals[c.ch] || {};
+        html += '<div class="mt-2 border-top pt-2"><div class="d-flex flex-wrap align-items-center gap-2">' +
+          '<div class="form-check form-switch mb-0"><input class="form-check-input pm-mz-toggle" type="checkbox" role="switch" id="mzT' + c.ch + '" data-ch="' + c.ch + '"' + (mo ? ' checked' : '') + '>' +
+          '<label class="form-check-label" for="mzT' + c.ch + '">Admin: set the zero by hand</label></div>' +
           '<span class="text-body-secondary ms-auto small">Raw data: Historical data → Export CSV → <em>Include raw (before zero)</em></span></div>';
+        if (mo) {  // form="": not part of the settings form, so its values never block Save
+          html += '<div class="d-flex flex-wrap align-items-center gap-2 mt-2">' +
+            '<input type="number" step="any" form="pmNoForm" class="form-control form-control-sm pm-mz-in" style="width:100px" id="mzA' + c.ch + '" data-ch="' + c.ch + '" data-f="a" placeholder="A" value="' + (mv.a != null ? mv.a : (cur ? cur.a : '')) + '"> A' +
+            '<input type="number" step="any" form="pmNoForm" class="form-control form-control-sm pm-mz-in" style="width:110px" id="mzW' + c.ch + '" data-ch="' + c.ch + '" data-f="w" placeholder="W" value="' + (mv.w != null ? mv.w : (cur ? cur.w : '')) + '"> W' +
+            '<button type="button" class="btn btn-sm btn-outline-primary" data-act="manual" data-ch="' + c.ch + '" data-kind="zero"><i class="bi bi-pencil me-1"></i>Set zero by hand</button></div>';
+        }
+        html += '</div>';
       }
       return html + '</div>';
     }
@@ -844,6 +852,17 @@
       bT.addEventListener('click', function () { setAll('tare'); });
       bC.addEventListener('click', function () { bootstrap.Modal.getOrCreateInstance(modalEl).hide(); });
     })();
+    $('tuneCh').addEventListener('change', function (e) {
+      var t = e.target.closest('.pm-mz-toggle');
+      if (!t) return;
+      manualOpen[t.dataset.ch] = t.checked;
+      render();
+    });
+    $('tuneCh').addEventListener('input', function (e) {
+      var t = e.target.closest('.pm-mz-in');
+      if (!t) return;
+      (manualVals[t.dataset.ch] = manualVals[t.dataset.ch] || {})[t.dataset.f] = t.value;
+    });
     $('tuneCh').addEventListener('click', function (e) {
       var b = e.target.closest('button[data-act]');
       if (!b || b.disabled) return;
