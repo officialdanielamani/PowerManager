@@ -11,7 +11,7 @@ import urllib.parse
 import urllib.request
 
 from ..extensions import db
-from ..models import Notification, NotificationRule, User, now
+from ..models import Device, Notification, NotificationRule, User, now
 from . import access, settings
 
 log = logging.getLogger(__name__)
@@ -44,6 +44,21 @@ def subscribers(device, ntype, ch=None):
         if user is not None and user.is_enabled and access.can_view(user, device) and _wants_channel(device, r, ch):
             out.append((user, r))
     return out
+
+
+def own(user):
+    """The notifications a user may see: those of meters it can still view (it may have lost a meter since: the owner changed, the
+    link was removed). The notice of a meter that was removed with all its data stays: it was sent while the user could see it."""
+    q = Notification.query.filter_by(user_fk=user.id)
+    if user.is_admin:
+        return q
+    ids = [i for (i,) in db.session.query(Notification.device_fk).filter(Notification.user_fk == user.id,
+                                                                          Notification.device_fk.isnot(None)).distinct()]
+    hidden = []
+    for d in Device.query.filter(Device.id.in_(ids or [-1]), Device.purged.is_(False)).all():
+        if not access.can_view(user, d):
+            hidden.append(d.id)
+    return q.filter(Notification.device_fk.notin_(hidden)) if hidden else q
 
 
 def notify(device, ntype, message, only_user=None, subs=None, name=None, ch=None):

@@ -102,9 +102,10 @@ def create_app(overrides=None):
     @app.context_processor
     def inject():
         from .models import Notification
+        from .services import notify as notify_svc
         unread = 0
         if current_user.is_authenticated:
-            unread = Notification.query.filter_by(user_fk=current_user.id, read=False).count()
+            unread = notify_svc.own(current_user).filter(Notification.read.is_(False)).count()
         return {"app_version": __version__, "unread_notifications": unread, "asset_v": _asset_version(app)}
 
     from .services import incidents, settings

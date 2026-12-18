@@ -3,7 +3,7 @@ from flask_login import current_user, login_required
 
 from ..extensions import db
 from ..models import Device, Incident, Notification, Session, now
-from ..services import access, auxcfg, devconfig, hub, mesh, nextsession, sessmerge, settings, tare as tare_svc, userprefs
+from ..services import access, auxcfg, devconfig, hub, mesh, nextsession, notify, sessmerge, settings, tare as tare_svc, userprefs
 
 bp = Blueprint("main", __name__)
 
@@ -286,7 +286,7 @@ def notifications():
                 "type": (args.get("type") or "")[:20], "sort": so if so in userprefs.SORTS else "new"}
         userprefs.put(current_user, "notif_view", view)
         db.session.commit()
-    mine = Notification.query.filter_by(user_fk=current_user.id)
+    mine = notify.own(current_user)
     names = {d.id: d.name for d in Device.query.all()}
     meters = sorted({n.device_fk for n in mine.with_entities(Notification.device_fk).distinct() if n.device_fk}, key=lambda i: (names.get(i) or "").lower())
     present = sorted({r[0] for r in mine.with_entities(Notification.type).distinct()})

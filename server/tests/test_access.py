@@ -173,3 +173,34 @@ def test_csv_and_price_permissions(app, admin):
                                         "can_csv": "on", "show_price": "on"})
     assert t.get(f"/meters/{a}/export.csv").status_code == 200
     assert t.get(f"/meters/{a}/live").get_json()["cost"] == "MYR 2.10"
+
+
+def test_notifications_of_a_meter_the_user_cannot_see_are_hidden(app, admin):
+    """A notification of a meter the account has no access to (lost since, e.g. the owner changed) is not listed, not counted,
+    and its meter name is not offered in the filter."""
+    with app.app_context():
+        a, b = _meter("Dryer A", "AAAA1111"), _meter("Secret JPM", "JPMEZR8Q")
+    _viewer(admin, "tenant1", [a])
+    with app.app_context():
+        u = User.query.filter_by(username="tenant1").one()
+        db.session.add_all([Notification(device_fk=a, user_fk=u.id, type="meter_status", message="[Dryer A] hello"),
+                            Notification(device_fk=b, user_fk=u.id, type="meter_status", message="[Secret JPM] removed")])
+        db.session.commit()
+    t = _login(app, "tenant1")
+    html = t.get("/notifications").get_data(as_text=True)
+    assert "Dryer A" in html and "Secret JPM" not in html and "JPMEZR8Q" not in html
+    assert 'badge' not in html or ">2<" not in html
+    # new ones: a meter the account cannot see never creates one (also for the default-on "meter removed")
+    with app.app_context():
+        from app.services import notify
+        dev = db.session.get(Device, b)
+        before = Notification.query.filter_by(user_fk=User.query.filter_by(username="tenant1").one().id).count()
+        notify.notify(dev, "meter_status", "Meter removed by admin")
+        db.session.commit()
+        assert Notification.query.filter_by(user_fk=User.query.filter_by(username="tenant1").one().id).count() == before
+    # admin sees every notification of its own
+    with app.app_context():
+        adm = User.query.filter_by(role="admin").first()
+        db.session.add(Notification(device_fk=b, user_fk=adm.id, type="meter_status", message="[Secret JPM] x"))
+        db.session.commit()
+    assert "Secret JPM" in admin.get("/notifications").get_data(as_text=True)
