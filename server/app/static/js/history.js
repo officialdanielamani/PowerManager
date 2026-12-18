@@ -18,7 +18,7 @@ PM.historyCard = function (opt, taredFn) {
   custom.colors = {}; custom.hide = {};
   var chart = null, last = null;
   var lineInfo = [], statItems = [];   // what the colour pickers / the show-hide menu list (filled by every draw)
-  var pick = {on: false, a: null, b: null}, curTimes = [];
+  var pick = {on: false, a: null, b: null}, curTimes = [], keepColorPanel = false;
 
   // ------------------------------------------------------------ saved options
   function readSaved() { try { return JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { return null; } }
@@ -185,7 +185,7 @@ PM.historyCard = function (opt, taredFn) {
     $('rangeLabel').textContent = last.start_local + ' → ' + last.end_local + ' (' + {raw: 'raw', h: 'hourly', d: 'daily'}[last.source] + ')';
     if (!full) return;
     var cp = $('colorPanel');
-    if (cp) {
+    if (cp && !keepColorPanel) {   // (not while a colour is being picked: replacing the input would close the browser's colour picker)
       cp.innerHTML = lineInfo.map(function (l) {
         return '<label class="d-flex align-items-center gap-2 mb-1"><input type="color" class="form-control form-control-color p-0 border-0" style="width:30px;height:24px" data-ckey="' + esc(l.key) + '" value="' + esc(l.color) + '"><span class="small">' + esc(l.name) + '</span></label>';
       }).join('') || '<div class="small text-body-secondary">No lines yet.</div>';
@@ -389,7 +389,9 @@ PM.historyCard = function (opt, taredFn) {
       var k = e.target.getAttribute('data-ckey');
       if (!k) return;
       custom.colors[k] = e.target.value;
+      keepColorPanel = true;
       var a = pick.a, b = pick.b; draw(); pick.a = a; pick.b = b; if (chart) chart.update('none'); renderPick();
+      keepColorPanel = false;
     });
     var hm = $('hideMenu');
     if (hm) hm.addEventListener('change', function (e) {
