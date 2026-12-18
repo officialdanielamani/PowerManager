@@ -28,12 +28,33 @@
 {% block content %}
 <div class="d-flex align-items-center flex-wrap gap-2 mb-3">
   <h1 class="h4 mb-0">Notifications</h1>
-  <span class="small text-body-secondary">{% if current_user.notif_autodel %}auto-deleted after {{ current_user.notif_autodel_days }} days{% else %}kept until deleted{% endif %} · <a href="{{ url_for('settings.index', tab='account') }}">change</a></span>
+  <span class="small text-body-secondary">{{ cleanup_note }} · <a href="{{ url_for('settings.index', tab='account') }}">change</a></span>
   <span class="ms-auto d-flex gap-2">
     {% if unread_notifications %}<button class="btn btn-sm btn-outline-secondary" onclick="PM.post('{{ url_for('main.notifications_read_all') }}', {}).then(function(){ location.reload(); })">Mark all read</button>{% endif %}
     {% if pagination.total %}<button class="btn btn-sm btn-outline-danger" id="nDelAll">Delete all</button>{% endif %}
   </span>
 </div>
+<form class="card card-body py-2 mb-3 d-flex flex-row flex-wrap align-items-end gap-2" method="get" action="{{ url_for('main.notifications') }}">
+  <div><label class="form-label small mb-0" for="fStatus">Show</label>
+    <select class="form-select form-select-sm" id="fStatus" name="status">
+      {% for v, l in [('all', 'All'), ('unread', 'Unread'), ('read', 'Read')] %}<option value="{{ v }}" {{ 'selected' if view.status == v }}>{{ l }}</option>{% endfor %}
+    </select></div>
+  <div><label class="form-label small mb-0" for="fMeter">Meter</label>
+    <select class="form-select form-select-sm" id="fMeter" name="meter"><option value="0">All meters</option>
+      {% for i, n in filter_meters %}<option value="{{ i }}" {{ 'selected' if view.meter == i }}>{{ n }}</option>{% endfor %}
+    </select></div>
+  <div><label class="form-label small mb-0" for="fType">Type</label>
+    <select class="form-select form-select-sm" id="fType" name="type"><option value="">All types</option>
+      {% for t, l in filter_types %}<option value="{{ t }}" {{ 'selected' if view.type == t }}>{{ l }}</option>{% endfor %}
+    </select></div>
+  <div><label class="form-label small mb-0" for="fSort">Sort</label>
+    <select class="form-select form-select-sm" id="fSort" name="sort">
+      {% for v, l in [('new', 'Newest first'), ('old', 'Oldest first'), ('unread', 'Unread first'), ('meter', 'By meter')] %}<option value="{{ v }}" {{ 'selected' if view.sort == v }}>{{ l }}</option>{% endfor %}
+    </select></div>
+  <button class="btn btn-sm btn-primary">Apply</button>
+  {% if filtered %}<a class="btn btn-sm btn-outline-secondary" href="{{ url_for('main.notifications', reset=1) }}">Reset</a>{% endif %}
+  <span class="small text-body-secondary ms-auto">Saved for your account</span>
+</form>
 <div class="card">
   {% if pagination.items %}
   <div class="card-header d-flex align-items-center gap-2 py-2">
@@ -51,7 +72,7 @@
       {% if n.device_fk %}<a class="ms-auto small text-nowrap" href="{{ url_for('meters.info', pk=n.device_fk) }}">{{ names.get(n.device_fk, '') }}</a>{% endif %}
     </li>
     {% else %}
-    <li class="list-group-item text-body-secondary">No notifications. Choose them per meter in <em>Notification Options</em>.</li>
+    <li class="list-group-item text-body-secondary">{% if filtered %}No notification matches this filter.{% else %}No notifications. Choose them per meter in <em>Notification Options</em>.{% endif %}</li>
     {% endfor %}
   </ul>
 </div>

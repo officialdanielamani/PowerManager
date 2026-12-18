@@ -164,20 +164,24 @@ def test_cleanup_job(app, admin):
         d.sessions_autodel, d.sessions_autodel_days = True, 120  # separate option since 0.7.3
         d.events_autodel, d.events_autodel_days = True, 120
         u = User.query.filter_by(username="admin").one()
-        u.notif_autodel, u.notif_autodel_days = True, 30
+        from app.services import userprefs
+        userprefs.put(u, "notif_cleanup", {"del_unread": True, "del_unread_days": 120, "del_read": True, "del_read_days": 7})
         old, new = now() - 200 * 86400, now() - 86400
         db.session.add_all([
             Measurement(device_fk=pk, ch=0, seq=1, ts=old, w=1), Measurement(device_fk=pk, ch=0, seq=2, ts=new, w=1),
             Session(device_fk=pk, sid=1, started_at=old, ended_at=old + 60),
             Incident(device_fk=pk, type="tamper", started_at=old, ended_at=old + 5),
-            Notification(device_fk=pk, user_fk=u.id, type="x", message="old", ts=now() - 40 * 86400),
+            Notification(device_fk=pk, user_fk=u.id, type="x", message="old read", ts=now() - 10 * 86400, read=True),
+            Notification(device_fk=pk, user_fk=u.id, type="x", message="old unread", ts=now() - 40 * 86400),
+            Notification(device_fk=pk, user_fk=u.id, type="x", message="very old unread", ts=now() - 130 * 86400),
             Notification(device_fk=pk, user_fk=u.id, type="x", message="new", ts=new)])
         db.session.commit()
         scheduler.cleanup()
         assert Measurement.query.filter_by(device_fk=pk).count() == 1
         assert Session.query.filter_by(device_fk=pk).count() == 0
         assert Incident.query.filter_by(device_fk=pk).count() == 0
-        assert [n.message for n in Notification.query] == ["new"]
+        # read: gone after 7 days; unread: kept until 120 days
+        assert sorted(n.message for n in Notification.query) == ["new", "old unread"]
 
 
 def test_meter_info_is_stored(app):
@@ -308,3 +312,31 @@ def test_delete_history_range_last_all(app, admin):
         assert Measurement.query.filter_by(device_fk=pk).count() == 0
         assert Rollup.query.filter_by(device_fk=pk).count() == 0
         assert Session.query.filter_by(device_fk=pk).count() == 1  # sessions are not Historical Data
+
+
+def test_notification_page_filter_sort_and_cleanup_settings_are_per_user(app, admin):
+    from app.services import userprefs
+    with app.app_context():
+        pk = _meter("Dryer A", "AAAA1111")
+        u = User.query.filter_by(username="admin").one()
+        db.session.add_all([
+            Notification(device_fk=pk, user_fk=u.id, type="a", message="msg-unread", ts=now() - 100, read=False),
+            Notification(device_fk=pk, user_fk=u.id, type="b", message="msg-read", ts=now() - 50, read=True)])
+        db.session.commit()
+    page = admin.get("/notifications").data
+    assert b"msg-unread" in page and b"msg-read" in page
+    only = admin.get("/notifications?status=unread&sort=old").data       # a request with options saves them
+    assert b"msg-unread" in only and b"msg-read" not in only
+    assert b"msg-read" not in admin.get("/notifications").data            # ... and the next visit keeps them
+    assert b"msg-read" in admin.get("/notifications?reset=1").data
+    assert b"msg-read" in admin.get("/notifications?status=bogus&sort=bogus").data   # unknown values fall back
+    # clean-up options: two kinds, own days; defaults 120 / 7
+    with app.app_context():
+        u = User.query.filter_by(username="admin").one()
+        assert userprefs.cleanup(u) == {"del_unread": False, "del_unread_days": 120, "del_read": False, "del_read_days": 7}
+    assert admin.post("/settings/account/notifications", data={"del_read": "on", "del_unread_days": "0", "del_read_days": "7"}).status_code in (200, 302)
+    admin.post("/settings/account/notifications", data={"del_read": "on", "del_unread_days": "90", "del_read_days": "3"})
+    with app.app_context():
+        u = User.query.filter_by(username="admin").one()
+        assert userprefs.cleanup(u) == {"del_unread": False, "del_unread_days": 90, "del_read": True, "del_read_days": 3}
+    assert b"3" in admin.get("/settings/?tab=account").data

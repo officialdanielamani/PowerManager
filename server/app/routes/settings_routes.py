@@ -4,8 +4,8 @@ from flask import Blueprint, abort, flash, jsonify, redirect, render_template, r
 from flask_login import current_user, login_required, login_user
 
 from ..extensions import db
-from ..models import Device, MeterViewer, Notification, NotificationRule, PairingCode, User, now
-from ..services import access, devconfig, hub, mqtt_bridge, notify, settings, validation
+from ..models import Device, MeterViewer, Notification, NotificationRule, PairingCode, User, UserPref, now
+from ..services import access, devconfig, hub, mqtt_bridge, notify, settings, userprefs, validation
 from .decorators import admin_required, staff_required
 
 bp = Blueprint("settings", __name__, url_prefix="/settings")
@@ -37,7 +37,7 @@ def index():
         owned.setdefault(d.owner_fk, []).append(d.name)
     mgrs = access.managers() if current_user.is_admin else []
     return render_template(
-        "settings/index.html", tab=tab, users=users, meters=meters, links=links, now=now(),
+        "settings/index.html", tab=tab, users=users, meters=meters, links=links, now=now(), notif_cleanup=userprefs.cleanup(current_user),
         user_meters={k: sorted(v) for k, v in user_meters.items()}, owned={k: sorted(v) for k, v in owned.items()},
         managers=mgrs, manager_names={m.id: m.username for m in mgrs},
         zones=settings.zone_names(), s=settings, detected=(host, port, tls), configured=configured,
@@ -70,11 +70,13 @@ def account_telegram():
 @bp.post("/account/notifications")
 @login_required
 def account_notifications():
-    days = (request.form.get("notif_autodel_days") or "30").strip()
-    if not days.isdigit() or not 1 <= int(days) <= 3650:
-        return _errors("account", ["Days must be 1–3650"])
-    current_user.notif_autodel = request.form.get("notif_autodel") == "on"
-    current_user.notif_autodel_days = int(days)
+    f = request.form
+    unread, read = userprefs.parse_days(f.get("del_unread_days")), userprefs.parse_days(f.get("del_read_days"))
+    if unread is None or read is None:
+        return _errors("account", [f"Days must be {userprefs.DAYS_MIN}-{userprefs.DAYS_MAX}"])
+    userprefs.put(current_user, "notif_cleanup", {
+        "del_unread": f.get("del_unread") == "on", "del_unread_days": unread,
+        "del_read": f.get("del_read") == "on", "del_read_days": read})
     db.session.commit()
     return _back("account", "Notification clean-up saved.")
 
@@ -193,6 +195,7 @@ def _delete_user(user):
         PairingCode.query.filter_by(created_by=user.id).update({"created_by": None})
     MeterViewer.query.filter_by(user_fk=user.id).delete()
     NotificationRule.query.filter_by(user_fk=user.id).delete()
+    UserPref.query.filter_by(user_fk=user.id).delete()
     Notification.query.filter_by(user_fk=user.id).delete()
     db.session.delete(user)
 

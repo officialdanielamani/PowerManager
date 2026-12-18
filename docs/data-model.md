@@ -20,7 +20,7 @@ SQLite (WAL mode) through SQLAlchemy. All `*_at` / `ts` columns are **UTC epoch 
 | failed_logins, locked_until | int | viewer login lockout; `locked_until = -1` = until admin unlocks |
 | telegram_chat_id | str | this user's Telegram chat (bot token is global) |
 | can_csv, show_price | bool | viewer permissions (default off; admin and managers always have both) |
-| notif_autodel, notif_autodel_days | bool, int | delete own notifications older than N days (default off, 30) |
+| notif_autodel, notif_autodel_days | bool, int | old single clean-up option, only used as the starting value for a user who has not saved the two options below |
 
 ### `meter_viewer`
 `device_fk, user_fk` (PK together), `channels` (JSON list of channel indexes, null = the whole meter). Which view-only users may see which meter. Server-only; never sent to meters.
@@ -181,9 +181,13 @@ CSV export covers **exactly the range selected** in the history view (1 week sho
 - Roll-ups are built by a job every 5 min (hourly) and hourly (daily), so they are already there before raw data is deleted.
 - Rough size: 1 device at 10 s ≈ 8,640 rows/day ≈ 0.8 M rows per 90 days ≈ 80 MB. Fine for SQLite.
 
+## UserPref (per-user settings)
+
+`user_fk`, `key`, `value` (JSON). Keys: `notif_cleanup` (clean-up options), `notif_view` (notifications page filter and sort). A new table: no migration needed.
+
 ## Clean-up job (daily, 03:41 UTC)
 
-- Per user (if enabled): notifications older than `notif_autodel_days`.
+- Per user (if enabled, `UserPref` key `notif_cleanup`): unread notifications older than `del_unread_days` (default 120) and read ones older than `del_read_days` (default 7), each switched on separately.
 - Per meter (if enabled): `data_autodel_days` → finished sessions, raw measurements and roll-ups older than that; `events_autodel_days` → finished incidents and events older than that.
 - Admins can also select and delete historical events (incidents) by hand; every user can select/delete their own notifications.
 

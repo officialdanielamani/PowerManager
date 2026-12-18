@@ -5,6 +5,8 @@ Server and firmware share the version number (1.2.10); the server needs firmware
 ## 1.2.10 (server and firmware)
 
 Server only (firmware unchanged):
+- Notifications: two clean-up options per user (unread older than N days, default 120; read older than N days, default 7), filter (read/unread, meter, type) and sort saved per user (new `UserPref` table).
+- Sessions list: click a column title to sort ascending / descending / default (running first, then session number, newest on top).
 - Tune → Zero: the admin "set the zero by hand" fields are hidden behind a switch and are no longer part of the settings form, so a value that came from the automatic check can no longer block Save with a range/step error (any number is accepted, the server still checks the range).
 - `app.js` is loaded with the version in its URL, so a browser never keeps an old copy (Renew all / End all confirmations did not show with a cached older script).
 

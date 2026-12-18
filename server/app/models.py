@@ -374,6 +374,13 @@ class NotificationRule(db.Model):
     fired = db.Column(db.JSON, nullable=False, default=dict)  # threshold notifications already sent (re-armed when the value recovers)
 
 
+class UserPref(db.Model):
+    """Small per-user settings (notification clean-up, notification page filter and sort). One row per user and key."""
+    user_fk = db.Column(db.Integer, db.ForeignKey("user.id", ondelete="CASCADE"), primary_key=True)
+    key = db.Column(db.String(40), primary_key=True)
+    value = db.Column(db.JSON, nullable=False, default=dict)
+
+
 class Notification(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     device_fk = db.Column(db.Integer, db.ForeignKey("device.id"), index=True)

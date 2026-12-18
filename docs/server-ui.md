@@ -67,7 +67,10 @@ The Configuration page shows: *This hardware was used before as "Dryer A" and wa
 Info page banner: *Disabled since … relay off, no session, read-only* with **[Enable]** and **[Unsync / Remove]** (admin). **Enable** does not start a session: press **Renew Now** when ready. Configuration is blocked; dashboard card is greyed with a *Disabled* badge.
 
 ### Notifications page
-Own notifications only: select (checkbox, select all) → **Delete selected**, or **Delete all**; *Mark all read*. Settings → Account → *My notifications*: [ ] Automatically delete notifications more than [30] days ago.
+Own notifications only: select (checkbox, select all) → **Delete selected**, or **Delete all**; *Mark all read*. Filter (read / unread, meter, type) and sort (newest, oldest, unread first, by meter) sit above the list and are saved per account: the next visit opens with the same view, *Reset* returns to the default. Settings → Account → *My notifications* (the *change* link on the page): [ ] Automatically delete unread messages more than [120] days, [ ] Automatically delete read messages more than [7] days (both off by default, checked daily, own days each).
+
+### Sessions list sorting
+Click a column title in the meter's Sessions tab: ascending, descending, back to the default. Default order: running sessions first, then by session number, newest on top. Filters and sorting work in the browser on the loaded list.
 
 ### Notification Options (admin and linked viewers, per account)
 Switches: kWh exceeded · Voltage out of range · Session renewed · Max amp · Panel open · No voltage · Disconnected for [X] min · Reconnected. They apply only to the logged-in account.

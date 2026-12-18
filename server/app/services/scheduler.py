@@ -65,9 +65,14 @@ def cleanup():
     """Per-user notification and per-meter data/event auto-delete (each only if enabled)."""
     from ..models import Event, Measurement, Notification, Rollup, Session, Temperature, User
     t = now()
-    for u in User.query.filter_by(notif_autodel=True).all():
-        Notification.query.filter(Notification.user_fk == u.id,
-                                  Notification.ts < t - u.notif_autodel_days * 86400).delete(synchronize_session=False)
+    from . import userprefs
+    for u, c in userprefs.users_with_cleanup():   # unread and read notifications have their own age limit
+        if c["del_unread"]:
+            Notification.query.filter(Notification.user_fk == u.id, Notification.read.is_(False),
+                                      Notification.ts < t - c["del_unread_days"] * 86400).delete(synchronize_session=False)
+        if c["del_read"]:
+            Notification.query.filter(Notification.user_fk == u.id, Notification.read.is_(True),
+                                      Notification.ts < t - c["del_read_days"] * 86400).delete(synchronize_session=False)
     for d in Device.query.filter((Device.data_autodel.is_(True)) | (Device.events_autodel.is_(True)) |
                                  (Device.sessions_autodel.is_(True))).all():
         if d.sessions_autodel:  # finished sessions (records only)

@@ -3,7 +3,7 @@ from flask_login import current_user, login_required
 
 from ..extensions import db
 from ..models import Device, Incident, Notification, Session, now
-from ..services import access, auxcfg, devconfig, hub, mesh, sessmerge, settings, tare as tare_svc
+from ..services import access, auxcfg, devconfig, hub, mesh, sessmerge, settings, tare as tare_svc, userprefs
 
 bp = Blueprint("main", __name__)
 
@@ -271,11 +271,44 @@ def meters_json():
 @bp.get("/notifications")
 @login_required
 def notifications():
-    page = request.args.get("page", 1, type=int)
-    q = Notification.query.filter_by(user_fk=current_user.id).order_by(Notification.ts.desc())
-    pagination = q.paginate(page=page, per_page=50, error_out=False)
+    """Own notifications. Filter and sort are saved per user: a request that carries them stores them, otherwise the saved ones are used."""
+    view = userprefs.get(current_user, "notif_view", userprefs.VIEW_DEFAULT)
+    args = request.args
+    if "reset" in args:
+        view = dict(userprefs.VIEW_DEFAULT)
+        userprefs.put(current_user, "notif_view", view)
+        db.session.commit()
+    elif any(k in args for k in ("status", "meter", "type", "sort")):
+        st, so = args.get("status", "all"), args.get("sort", "new")
+        view = {"status": st if st in userprefs.STATUSES else "all", "meter": args.get("meter", 0, type=int) or 0,
+                "type": (args.get("type") or "")[:20], "sort": so if so in userprefs.SORTS else "new"}
+        userprefs.put(current_user, "notif_view", view)
+        db.session.commit()
+    mine = Notification.query.filter_by(user_fk=current_user.id)
     names = {d.id: d.name for d in Device.query.all()}
-    return render_template("notifications.html", pagination=pagination, names=names)
+    meters = sorted({n.device_fk for n in mine.with_entities(Notification.device_fk).distinct() if n.device_fk}, key=lambda i: (names.get(i) or "").lower())
+    present = sorted({r[0] for r in mine.with_entities(Notification.type).distinct()})
+    q = mine
+    if view["status"] == "unread":
+        q = q.filter(Notification.read.is_(False))
+    elif view["status"] == "read":
+        q = q.filter(Notification.read.is_(True))
+    if view["meter"]:
+        q = q.filter(Notification.device_fk == view["meter"])
+    if view["type"]:
+        q = q.filter(Notification.type == view["type"])
+    order = {"new": [Notification.ts.desc()], "old": [Notification.ts.asc()],
+             "unread": [Notification.read.asc(), Notification.ts.desc()],
+             "meter": [Notification.device_fk.asc(), Notification.ts.desc()]}[view["sort"]]
+    page = request.args.get("page", 1, type=int)
+    pagination = q.order_by(*order, Notification.id.desc()).paginate(page=page, per_page=50, error_out=False)
+    c = userprefs.cleanup(current_user)
+    keep = [f"unread {c['del_unread_days']} days" if c["del_unread"] else "", f"read {c['del_read_days']} days" if c["del_read"] else ""]
+    return render_template("notifications.html", pagination=pagination, names=names, view=view,
+                           filter_meters=[(i, names.get(i, "?")) for i in meters],
+                           filter_types=[(t, devconfig.NOTIFY_LABELS.get(t, t)) for t in present],
+                           cleanup_note=" · ".join(f"auto-deleted: {k}" for k in keep if k) or "kept until deleted",
+                           filtered=view != userprefs.VIEW_DEFAULT)
 
 
 @bp.post("/notifications/delete")

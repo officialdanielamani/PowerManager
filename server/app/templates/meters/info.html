@@ -226,10 +226,10 @@
       {% endif %}
       <div class="table-responsive">
       <table class="table table-sm">
-        <thead><tr>{% if pick %}<th style="width:1%"><input class="form-check-input" type="checkbox" id="sesAll" title="Select all"></th>{% endif %}<th>#</th>{% if d.is_mc %}<th>Channel</th>{% endif %}<th>Started</th><th>Ended</th><th>Duration</th><th>kWh used</th>{% if price[1] is not none %}<th>Cost</th>{% endif %}<th>Limit</th><th>End reason</th><th></th></tr></thead>
+        <thead><tr>{% if pick %}<th style="width:1%"><input class="form-check-input" type="checkbox" id="sesAll" title="Select all"></th>{% endif %}<th class="pm-sort" data-key="sid">#</th>{% if d.is_mc %}<th class="pm-sort" data-key="ch">Channel</th>{% endif %}<th class="pm-sort" data-key="st">Started</th><th class="pm-sort" data-key="en">Ended</th><th class="pm-sort" data-key="dur">Duration</th><th class="pm-sort" data-key="kwh">kWh used</th>{% if price[1] is not none %}<th class="pm-sort" data-key="cost">Cost</th>{% endif %}<th class="pm-sort" data-key="limit">Limit</th><th class="pm-sort" data-key="rs">End reason</th><th></th></tr></thead>
         <tbody>
         {% for s in sessions %}
-          <tr class="pm-sesrow" data-ch="{{ s.ch if s.ch is not none else -1 }}" data-st="{{ s.started_at or 0 }}" data-en="{{ s.ended_at or 0 }}" data-dur="{{ ((s.ended_at or now) - s.started_at) if s.started_at else 0 }}" data-kwh="{{ s.kwh_used or 0 }}" data-rs="{{ s.end_reason or '' }}">{% if pick %}<td><input class="form-check-input pm-ses" type="checkbox" value="{{ s.id }}"{% if s.id in merge_into %} data-merge="{{ d.channel_name(s.ch) }}: running #{{ sid_shown(s.sid) }} into #{{ merge_into[s.id] }}"{% endif %}></td>{% endif %}<td>{{ sid_shown(s.sid) }}</td>{% if d.is_mc %}<td>{{ d.channel_name(s.ch) if s.ch is not none else 'All' }}</td>{% endif %}<td>{{ s.started_at|dt }}</td><td>{{ s.ended_at|dt if s.ended_at else 'Active' }}</td>
+          <tr class="pm-sesrow" data-sid="{{ sid_shown(s.sid) }}" data-ch="{{ s.ch if s.ch is not none else -1 }}" data-st="{{ s.started_at or 0 }}" data-en="{{ s.ended_at or 0 }}" data-dur="{{ ((s.ended_at or now) - s.started_at) if s.started_at else 0 }}" data-kwh="{{ s.kwh_used or 0 }}" data-rs="{{ s.end_reason or '' }}">{% if pick %}<td><input class="form-check-input pm-ses" type="checkbox" value="{{ s.id }}"{% if s.id in merge_into %} data-merge="{{ d.channel_name(s.ch) }}: running #{{ sid_shown(s.sid) }} into #{{ merge_into[s.id] }}"{% endif %}></td>{% endif %}<td>{{ sid_shown(s.sid) }}</td>{% if d.is_mc %}<td>{{ d.channel_name(s.ch) if s.ch is not none else 'All' }}</td>{% endif %}<td>{{ s.started_at|dt }}</td><td>{{ s.ended_at|dt if s.ended_at else 'Active' }}</td>
             <td class="text-nowrap">{{ ((s.ended_at or now) - s.started_at)|duration if s.started_at else '–' }}</td>
             {% set kt = tare_kwh(s) %}
             {% set hide = allowed is not none and s.ch is none %}{# whole-meter kWh of a shared session: not for a per-channel viewer #}
@@ -338,6 +338,52 @@
   bar.addEventListener('input', apply); bar.addEventListener('change', apply);
   $('sfClear').addEventListener('click', function () { bar.querySelectorAll('input,select').forEach(function (e) { e.value = ''; }); apply(); });
   apply();
+  // Sort: click a column title: ascending, descending, back to the default (running sessions first, then by session number, newest on top)
+  var tbody = rows.length ? rows[0].parentNode : null, sortKey = '', sortDir = 0;
+  var heads = Array.prototype.slice.call(document.querySelectorAll('th.pm-sort'));
+  function cellNum(r, th) { var c = r.cells[th.cellIndex]; var m = c ? c.textContent.replace(/,/g, '').match(/-?\d+(\.\d+)?/) : null; return m ? parseFloat(m[0]) : -Infinity; }
+  function keyOf(r, th) {
+    var d = r.dataset;
+    switch (th.dataset.key) {
+      case 'sid': return +d.sid || 0;
+      case 'ch': return (r.cells[th.cellIndex].textContent || '').trim().toLowerCase();
+      case 'st': return +d.st;
+      case 'en': return +d.en === 0 ? Infinity : +d.en;   // a running session counts as the latest end
+      case 'dur': return +d.dur;
+      case 'kwh': return +d.kwh;
+      case 'rs': return d.rs || '';
+      default: return cellNum(r, th);                     // cost, limit: the number in the cell
+    }
+  }
+  function byDefault(a, b) {
+    var aa = +a.dataset.en === 0, ab = +b.dataset.en === 0;
+    if (aa !== ab) return aa ? -1 : 1;
+    return (+b.dataset.sid || 0) - (+a.dataset.sid || 0) || (+a.dataset.ch) - (+b.dataset.ch);
+  }
+  function sortRows() {
+    if (!tbody) return;
+    var th = heads.filter(function (h) { return h.dataset.key === sortKey; })[0];
+    var list = rows.slice().sort(function (a, b) {
+      if (!th || !sortDir) return byDefault(a, b);
+      var x = keyOf(a, th), y = keyOf(b, th), c = x < y ? -1 : x > y ? 1 : 0;
+      return (c * sortDir) || byDefault(a, b);
+    });
+    list.forEach(function (r) { tbody.appendChild(r); });
+    heads.forEach(function (h) {
+      var on = h.dataset.key === sortKey && sortDir;
+      h.querySelector('.pm-arrow') && h.querySelector('.pm-arrow').remove();
+      if (on) h.insertAdjacentHTML('beforeend', '<span class="pm-arrow ms-1">' + (sortDir > 0 ? '▲' : '▼') + '</span>');
+      h.setAttribute('aria-sort', on ? (sortDir > 0 ? 'ascending' : 'descending') : 'none');
+    });
+  }
+  heads.forEach(function (h) {
+    h.style.cursor = 'pointer'; h.title = 'Click to sort: ascending, descending, default';
+    h.addEventListener('click', function () {
+      if (sortKey !== h.dataset.key) { sortKey = h.dataset.key; sortDir = 1; } else if (sortDir === 1) sortDir = -1; else { sortDir = 0; sortKey = ''; }
+      sortRows();
+    });
+  });
+  sortRows();
 })();
 document.addEventListener('click', function (e) {
   var b = e.target.closest('.pm-merge');
