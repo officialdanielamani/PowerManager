@@ -197,6 +197,13 @@ var PM = (function () {
     }).join('') + '</div>';
   }
 
+  // One page of the settings memory (126 entries) is always kept empty for clean-up: only what is above that can be written.
+  function nvsText(n) {
+    var usable = Math.max(0, n.free - 126);
+    return n.used + ' of ' + n.total + ' entries used, ' + usable + ' usable (126 reserved)' +
+      (usable < 20 ? ' - ALMOST FULL: settings, counters and a firmware update (it needs a few entries for its rollback note) can fail' : '');
+  }
+
   function updateMeterCard(root, m) {
     set(root, 'online', function (el) {   // Wi-Fi symbol with the signal strength while the meter is on Wi-Fi, else the green dot
       var r = m.online ? m.wifi_rssi : null;
@@ -548,7 +555,7 @@ var PM = (function () {
         ['Sensor', i.sensor ? i.sensor + (i.sensor_detail ? ' · ' + i.sensor_detail : '') : null], ['Clamps in use', i.clamps || null],
         ['Link to server', i.transport ? (i.transport === 'mqtt' ? 'MQTT broker ' + (i.mqtt || '') : 'WebSocket' + (i.mqtt ? ' (MQTT broker ' + i.mqtt + ' not in use)' : '')) : null],
         ['Power modules', i.sensor_boards || null], ['Relay board', i.relay_board || null], ['Temperature sensors', i.temp_sensors || null], ['Firmware', i.fw], ['Hardware', i.hw], ['Hardware info', i.hw_info], ['Chip', i.chip ? i.chip + (i.flash ? ' · ' + Math.round(i.flash / 1048576) + ' MB flash' : '') : null],
-        ['Firmware SHA-256', i.fw_sha || null], ['Firmware update', i.ota ? (i.ota.busy ? i.ota.busy + (i.ota.pct != null ? ' ' + i.ota.pct + '%' : '') + (i.ota.why ? ' (' + i.ota.why + ')' : '') : (i.ota.state || null)) : null], ['Sending', i.tx ? ('sent ' + i.tx.batches + ' batch(es), acknowledged ' + i.tx.acks + (i.tx.batches ? '; last batch seq ' + i.tx.first + '-' + i.tx.last + ' (' + i.tx.items + ' item(s)) ' + i.tx.sent_ago + ' s ago' : '') + (i.tx.acks ? '; last acknowledged seq ' + i.tx.ack_seq + ' ' + i.tx.ack_ago + ' s ago' : '') + (i.tx.await ? '; waiting for an acknowledgement' : '') + (i.tx.acked != null ? '; acknowledged up to ' + i.tx.acked + ', next number after ' + i.tx.seq : '') + (i.tx.head_seq != null ? '; oldest waiting: ' + i.tx.head_kind + ' seq ' + i.tx.head_seq + ' (' + i.tx.head_len + ' B)' : '')) : null], ['Settings memory (NVS)', i.nvs ? (i.nvs.used + ' of ' + i.nvs.total + ' entries used, ' + i.nvs.free + ' free') : null], ['Core', i.core], ['Uptime', i.uptime != null ? dur(i.uptime) : null], ['Boot #', i.boot], ['Relay switches since boot', i.relay_sw], ['Last reset', i.reset], ['Meter clock', i.clock_local ? i.clock_local + (i.time_src ? ' (from ' + i.time_src + ')' : '') : (i.clock === 0 ? 'not set' : null)],
+        ['Firmware SHA-256', i.fw_sha || null], ['Firmware update', i.ota ? (i.ota.busy ? i.ota.busy + (i.ota.pct != null ? ' ' + i.ota.pct + '%' : '') + (i.ota.why ? ' (' + i.ota.why + ')' : '') : (i.ota.state || null)) : null], ['Sending', i.tx ? ('sent ' + i.tx.batches + ' batch(es), acknowledged ' + i.tx.acks + (i.tx.batches ? '; last batch seq ' + i.tx.first + '-' + i.tx.last + ' (' + i.tx.items + ' item(s)) ' + i.tx.sent_ago + ' s ago' : '') + (i.tx.acks ? '; last acknowledged seq ' + i.tx.ack_seq + ' ' + i.tx.ack_ago + ' s ago' : '') + (i.tx.await ? '; waiting for an acknowledgement' : '') + (i.tx.acked != null ? '; acknowledged up to ' + i.tx.acked + ', next number after ' + i.tx.seq : '') + (i.tx.head_seq != null ? '; oldest waiting: ' + i.tx.head_kind + ' seq ' + i.tx.head_seq + ' (' + i.tx.head_len + ' B)' : '')) : null], ['Settings memory (NVS)', i.nvs ? nvsText(i.nvs) : null], ['Core', i.core], ['Uptime', i.uptime != null ? dur(i.uptime) : null], ['Boot #', i.boot], ['Relay switches since boot', i.relay_sw], ['Last reset', i.reset], ['Meter clock', i.clock_local ? i.clock_local + (i.time_src ? ' (from ' + i.time_src + ')' : '') : (i.clock === 0 ? 'not set' : null)],
         ['RTC (DS3231)', i.clock == null ? null : (i.rtc == null ? 'not fitted' : (i.rtc_local || 'not readable'))], ['Waiting to send', i.outbox != null ? i.outbox + ' item(s)' : null], ['Memory', i.stack]];
       return '<table class="table table-sm mb-2">' + rows.filter(function (r) { return r[1] != null && r[1] !== ''; })
         .map(function (r) { return '<tr><th class="text-body-secondary fw-normal">' + r[0] + '</th><td>' + esc(r[1]) + '</td></tr>'; }).join('') +
