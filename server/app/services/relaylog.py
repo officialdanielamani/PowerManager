@@ -57,7 +57,7 @@ def _visible(info, allowed):
 
 def collect(device, start, end, allowed=None):
     """(relays, init, events) of a time range.
-    relays: [{"n", "label", "owner"}] of every relay the log knows (in the range or before it), in number order;
+    relays: [{"n", "label", "owner", "aux"}] of every relay the log knows (in the range or before it), in number order;
     init: {n: 1 | 0} state at `start` (a relay with no entry before it is not in init);
     events: [(ts, n, state, why, detail)] in time order, n = 0 for "all relays off (restart)"."""
     q = RelayLog.query.filter(RelayLog.device_fk == device.id)
@@ -80,7 +80,8 @@ def collect(device, start, end, allowed=None):
     rows = (RelayLog.query.filter(RelayLog.device_fk == device.id, RelayLog.ts >= start, RelayLog.ts <= end)
             .order_by(RelayLog.ts, RelayLog.seq).limit(MAX_EVENTS).all())
     events = [(r.ts, r.relay, int(r.state), r.why, r.detail) for r in rows if r.relay == 0 or r.relay in known]
-    relays = [{"n": n, "label": table.get(n, {}).get("label") or f"Relay {n}", "owner": table.get(n, {}).get("owner") or ""}
+    relays = [{"n": n, "label": table.get(n, {}).get("label") or f"Relay {n}", "owner": table.get(n, {}).get("owner") or "",
+               "aux": table.get(n, {}).get("ch") is None}   # an AUX relay (not the relay of a channel)
               for n in known]
     return relays, init, events
 

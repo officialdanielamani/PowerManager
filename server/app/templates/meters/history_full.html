@@ -3,6 +3,7 @@
 {% block content %}
 {% set hist_full = true %}
 {% include 'meters/_history_card.html' %}
+{% include 'meters/_history_manage.html' %}
 {% endblock %}
 {% block scripts %}
 <script src="{{ url_for('static', filename='vendor/chartjs/chart.umd.js') }}"></script>

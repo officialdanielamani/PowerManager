@@ -214,15 +214,19 @@ def test_history_full_view_page_and_buttons(app, admin):
     html = admin.get(f"/meters/{a}").get_data(as_text=True)
     for text in ("Full View", "Download Graph", "Reset Option", "Save Option", "Export CSV"):
         assert text in html
-    assert html.index("Full View") < html.index("Download Graph") < html.index("Export CSV") < html.index("Delete data")
+    assert html.index("Full View") < html.index("Download Graph") < html.index("Export CSV")
+    assert "Delete data" not in html and "Repair data" not in html     # on the Meter page they are in the Full View only
     full = admin.get(f"/meters/{a}/history/view")
     assert full.status_code == 200
     page = full.get_data(as_text=True)
     for text in ("Pick two points", "Colours", "Show / hide", "Download Graph", "Reset Option", "Save Option", "history.js", "html2canvas"):
         assert text in page
-    assert "Full View" not in page and "Delete data" not in page      # the focused page has no management buttons
+    assert "Full View" not in page and "Delete data..." not in page and "Delete data…" in page   # a manager (admin) can delete / repair here
+    for text in ("Relays", "Shortcut option", "Relay (Channel)", "Relay (AUX)"):
+        assert text in page
     t = _login(app, "tenant1")
-    assert t.get(f"/meters/{a}/history/view").status_code == 200
+    tp = t.get(f"/meters/{a}/history/view")
+    assert tp.status_code == 200 and b"Delete data" not in tp.data and b"Repair data" not in tp.data   # a viewer has no management buttons
     assert t.get(f"/meters/{b}/history/view").status_code == 404      # not their meter
 
 

@@ -4,6 +4,8 @@ Server and firmware share the version number (1.2.14); the server needs firmware
 
 ## 1.2.14
 
+- **Historical data toolbar** (server only). Full View is in three rows (Back / name / channels / range / Reset / Save / Export CSV / Delete / Repair; Pick points / Overlay / **Relays** / Colours / Show-hide / **Shortcut option** / Download Graph; graph buttons). New graphs **Relay (Channel)** and **Relay (AUX)** (step lane per relay, ON time and changes per relay); **Relays** picks which relays the graph, overlay and relay log show. Delete / Repair data moved from the Meter page to the Full View. The Meter page shows only the graph buttons chosen in Shortcut option (default Power, Current, Voltage). All kept with Save Option.
+
 - **Relay log.** Every real change of a relay output is sent as a short event `rl` (relay number, ON / OFF, reason number, an optional text of at most 27
   characters with the numbers behind the reason, about 75 bytes) and kept by the server in the new table `RelayLog`: channel relays (user, schedule,
   kWh limit, trip, session time, voltage / temperature / sensor / tamper / offline blocks, restart) and AUX relays (manual, schedule window, event rule

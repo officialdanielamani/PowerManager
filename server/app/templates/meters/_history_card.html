@@ -23,7 +23,7 @@
     {% endif %}
     <div class="btn-group btn-group-sm pm-nocap" role="group">
       <button type="button" class="btn btn-outline-secondary" id="optReset" title="Back to the default view (1 Day, first channel, Power) and forget the saved options of this browser"><i class="bi bi-arrow-counterclockwise me-1"></i>Reset Option</button>
-      <button type="button" class="btn btn-outline-secondary" id="optSave" title="Keep the range, channels, graph type{{ ', colours and hidden cards' if hist_full }} in this browser: used again after a reload or a new login"><i class="bi bi-save me-1"></i>Save Option</button>
+      <button type="button" class="btn btn-outline-secondary" id="optSave" title="Keep the range, channels, graph type{{ ', overlays, relays, shortcuts, colours and hidden cards' if hist_full }} in this browser: used again after a reload or a new login"><i class="bi bi-save me-1"></i>Save Option</button>
     </div>
     <div class="d-none align-items-center gap-1 pm-nocap" id="customRange">
       <input type="datetime-local" class="form-control form-control-sm" id="fromIn">
@@ -33,11 +33,11 @@
     </div>
     <div class="ms-auto d-flex flex-wrap align-items-center gap-2 pm-nocap">
       {% if can_csv and current_user.is_admin %}<div class="form-check form-check-inline mb-0" title="Admin: add the A and W as the sensor gave them, before the zero was subtracted (blank where no zero is set)"><input class="form-check-input" type="checkbox" id="csvRaw"><label class="form-check-label small" for="csvRaw">Include raw (before zero)</label></div>{% endif %}
-      {% if not hist_full %}<a class="btn btn-sm btn-outline-secondary" id="fullViewBtn" href="{{ url_for('meters.history_view', pk=d.id) }}" title="Only the Historical data, big, with colours, show / hide and a two-point picker"><i class="bi bi-arrows-fullscreen me-1"></i>Full View</a>{% endif %}
-      <button type="button" class="btn btn-sm btn-outline-secondary" id="dlGraph" title="Download the card as a picture (PNG), without its buttons"><i class="bi bi-image me-1"></i>Download Graph</button>
+      {% if not hist_full %}<a class="btn btn-sm btn-outline-secondary" id="fullViewBtn" href="{{ url_for('meters.history_view', pk=d.id) }}" title="Only the Historical data, big, with colours, show / hide, overlays and a two-point picker"><i class="bi bi-arrows-fullscreen me-1"></i>Full View</a>
+      <button type="button" class="btn btn-sm btn-outline-secondary" id="dlGraph" title="Download the card as a picture (PNG), without its buttons"><i class="bi bi-image me-1"></i>Download Graph</button>{% endif %}
       {% if can_csv %}<a class="btn btn-sm btn-outline-primary" id="csvBtn" href="#"><i class="bi bi-download me-1"></i>Export CSV</a>{% endif %}
-      {% if manage and not hist_full %}<button type="button" class="btn btn-sm btn-outline-danger" data-bs-toggle="modal" data-bs-target="#delDataModal"><i class="bi bi-trash me-1"></i>Delete data…</button>
-      {% endif %}{% if current_user.is_admin and manage and not hist_full %}<button type="button" class="btn btn-sm btn-outline-warning" data-bs-toggle="modal" data-bs-target="#repairModal"><i class="bi bi-wrench me-1"></i>Repair data…</button>{% endif %}
+      {% if manage and hist_full %}<button type="button" class="btn btn-sm btn-outline-danger" data-bs-toggle="modal" data-bs-target="#delDataModal"><i class="bi bi-trash me-1"></i>Delete data…</button>
+      {% endif %}{% if current_user.is_admin and manage and hist_full %}<button type="button" class="btn btn-sm btn-outline-warning" data-bs-toggle="modal" data-bs-target="#repairModal"><i class="bi bi-wrench me-1"></i>Repair data…</button>{% endif %}
     </div>
   </div>
   {% if hist_full %}
@@ -46,11 +46,15 @@
     <button type="button" class="btn btn-sm btn-outline-secondary" id="pickClear">Clear points</button>
     <div class="dropdown"><button class="btn btn-sm btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" data-bs-auto-close="outside" id="overBtn" title="Draw other series (and the relay ON / OFF steps) over the graph, each on its own axis"><i class="bi bi-layers me-1"></i>Overlay</button>
       <div class="dropdown-menu p-2" style="min-width:240px" id="overMenu"></div></div>
+    <div class="dropdown d-none" id="relPick"><button class="btn btn-sm btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" data-bs-auto-close="outside" id="relBtn" title="Which relays the graph and the relay log show"><i class="bi bi-toggles me-1"></i>Relays</button>
+      <div class="dropdown-menu p-2" style="min-width:260px" id="relMenu"></div></div>
     <div class="dropdown"><button class="btn btn-sm btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" data-bs-auto-close="outside"><i class="bi bi-palette me-1"></i>Colours</button>
       <div class="dropdown-menu p-2" style="min-width:220px" id="colorPanel"></div></div>
     <div class="dropdown"><button class="btn btn-sm btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" data-bs-auto-close="outside"><i class="bi bi-eye me-1"></i>Show / hide</button>
       <div class="dropdown-menu p-2" style="min-width:260px" id="hideMenu"></div></div>
-    <span class="small text-body-secondary">Colours and hidden cards are kept with [Save Option].</span>
+    <div class="dropdown"><button class="btn btn-sm btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" data-bs-auto-close="outside" title="Which graph buttons the Meter page shows (a short list there)"><i class="bi bi-lightning me-1"></i>Shortcut option</button>
+      <div class="dropdown-menu p-2" style="min-width:240px" id="shortMenu"></div></div>
+    <button type="button" class="btn btn-sm btn-outline-secondary ms-auto" id="dlGraph" title="Download the card as a picture (PNG), without its buttons"><i class="bi bi-image me-1"></i>Download Graph</button>
   </div>
   {% endif %}
   <div class="card-body">
@@ -64,6 +68,8 @@
       {% if (d.caps or {}).get('temp') is not none or m.temps %}<button class="btn btn-sm btn-outline-secondary pm-nocap" data-series="temp">Temperature (°C)</button>{% endif %}
       {% if m.temps|selectattr('rh', 'ne', none)|list %}<button class="btn btn-sm btn-outline-secondary pm-nocap" data-series="hum">Humidity (%RH)</button>{% endif %}
       {% if (d.last_state or {}).get('wifi') %}<button class="btn btn-sm btn-outline-secondary pm-nocap" data-series="wifi">Wi-Fi signal (dBm)</button>{% endif %}
+      <button class="btn btn-sm btn-outline-secondary pm-nocap d-none" data-series="relaych">Relay (Channel)</button>
+      <button class="btn btn-sm btn-outline-secondary pm-nocap d-none" data-series="relayaux">Relay (AUX)</button>
       <span class="ms-auto text-body-secondary" id="rangeLabel"></span>
     </div>
     <div class="pm-chart {{ 'pm-chart-full' if hist_full }}"><canvas id="chart"></canvas></div>

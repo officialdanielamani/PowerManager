@@ -1002,7 +1002,8 @@ def history_view(pk):
     allowed = access.allowed_channels(current_user, device)
     return render_template("meters/history_full.html", d=device, m=meter_summary(device),
                            channels=[c for c in device.channels if allowed is None or c.idx in allowed],
-                           can_csv=access.can_csv(current_user), manage=False)
+                           can_csv=access.can_csv(current_user), manage=access.can_manage(current_user, device),
+                           tz_offset_s=_tz_offset_s())
 
 
 @bp.get("/<int:pk>/history")
