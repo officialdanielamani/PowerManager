@@ -355,10 +355,12 @@ def delete_range(device_pk, start, end):
     from .rollup import build_bucket
     n = (Measurement.query.filter(Measurement.device_fk == device_pk, Measurement.ts >= start, Measurement.ts <= end)
          .delete(synchronize_session=False))
-    from ..models import Temperature, WifiSample
+    from ..models import RelayLog, Temperature, WifiSample
     (Temperature.query.filter(Temperature.device_fk == device_pk, Temperature.ts >= start, Temperature.ts <= end)
      .delete(synchronize_session=False))
     (WifiSample.query.filter(WifiSample.device_fk == device_pk, WifiSample.ts >= start, WifiSample.ts <= end)
+     .delete(synchronize_session=False))
+    (RelayLog.query.filter(RelayLog.device_fk == device_pk, RelayLog.ts >= start, RelayLog.ts <= end)
      .delete(synchronize_session=False))
     chans = [c for (c,) in db.session.query(Rollup.ch).filter(Rollup.device_fk == device_pk).distinct()]
     for period, span in (("h", 3600), ("d", 86400)):

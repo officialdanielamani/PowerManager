@@ -196,8 +196,8 @@ The meter runs the automation itself (also offline). The server sends `tz_min` (
 time zone) with the config and re-sends it after a time zone or daylight-saving change.
 
 Protocol: `caps.aux` = number of AUX relays; state `aux: [{"i":0,"relay":6,"on":true,"mode":"schedule",
-"auto":true,"override":false,"can_override":true}, …]`; command `aux {i, on}`; event `aux_relay {i, relay,
-on, src}` (`src`: `server` / `local` / `schedule` / `event` / `disabled`); config:
+"auto":true,"override":false,"can_override":true}, …]`; command `aux {i, on}`; every change of an AUX relay is
+logged with the relay log event `rl` (docs/protocol.md; replaces `aux_relay` of 1.2.13 and older); config:
 
 ```json
 "tz_min": 480,

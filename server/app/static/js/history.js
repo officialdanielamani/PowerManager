@@ -14,7 +14,7 @@ PM.historyCard = function (opt, taredFn) {
   var chPick = $('chPick'), cbs = chPick ? chPick.querySelectorAll('.ch-cb') : [], tot = $('chTotal');
   var firstCh = cbs.length ? +cbs[0].value : 0;
 
-  var state = {range: '1d', series: 'w', from: '', to: '', chs: [firstCh], total: false};
+  var state = {range: '1d', series: 'w', from: '', to: '', chs: [firstCh], total: false, over: []};   // over: overlay keys (Full View)
   var custom = {};   // saved with "Save Option": line colours {key: '#rrggbb'} and hidden cards / columns {key: true}
   custom.colors = {}; custom.hide = {};
   var chart = null, last = null;
@@ -35,6 +35,7 @@ PM.historyCard = function (opt, taredFn) {
     if (o.series && document.querySelector('#seriesBtns [data-series="' + o.series + '"]')) state.series = o.series;
     if (Array.isArray(o.chs)) state.chs = validChs(o.chs);
     state.total = !!o.total && !!tot;
+    state.over = Array.isArray(o.over) ? o.over.filter(function (k) { return typeof k === 'string'; }).slice(0, 12) : [];
     custom.colors = (o.colors && typeof o.colors === 'object') ? o.colors : {};
     custom.hide = (o.hide && typeof o.hide === 'object') ? o.hide : {};
   }
@@ -58,14 +59,14 @@ PM.historyCard = function (opt, taredFn) {
   }
   function saveOptions() {
     try {
-      localStorage.setItem(KEY, JSON.stringify({range: state.range === 'custom' ? '1d' : state.range, series: state.series, chs: state.chs, total: state.total,
+      localStorage.setItem(KEY, JSON.stringify({range: state.range === 'custom' ? '1d' : state.range, series: state.series, chs: state.chs, total: state.total, over: full ? state.over : [],
                                                 colors: custom.colors, hide: custom.hide}));
       toast('Options saved in this browser: they are used the next time this meter\'s Historical data opens.', 'success');
     } catch (e) { toast('This browser does not allow saving (private mode?).', 'danger'); }
   }
   function resetOptions() {
     try { localStorage.removeItem(KEY); } catch (e) {}
-    state = {range: '1d', series: 'w', from: '', to: '', chs: [firstCh], total: false};
+    state = {range: '1d', series: 'w', from: '', to: '', chs: [firstCh], total: false, over: []};
     custom.colors = {}; custom.hide = {};
     resetPick();
     syncUi(); load();
@@ -173,18 +174,144 @@ PM.historyCard = function (opt, taredFn) {
   // ------------------------------------------------------------ the chart
   function build(labels, datasets, s, times) {
     curTimes = times;
+    var scales = {x: {ticks: {maxTicksLimit: 10, autoSkip: true}}, y: {beginAtZero: ['v', 'hz', 'pf', 'temp', 'hum', 'wifi'].indexOf(s) < 0}};
+    if (full) addOverlays(datasets, scales, times, s);
     if (chart) chart.destroy();
     chart = new Chart($('chart'), {
       type: 'line', data: {labels: labels, datasets: datasets}, plugins: [pickPlugin],
       options: {responsive: true, maintainAspectRatio: false, animation: false, interaction: {mode: 'index', intersect: false}, onClick: onChartClick,
-                scales: {x: {ticks: {maxTicksLimit: 10, autoSkip: true}}, y: {beginAtZero: ['v', 'hz', 'pf', 'temp', 'hum', 'wifi'].indexOf(s) < 0}},
-                plugins: {legend: {display: true, labels: {boxWidth: 12}}}}
+                scales: scales,
+                plugins: {legend: {display: true, labels: {boxWidth: 12}},
+                          tooltip: {callbacks: {label: function (c) {
+                            var ds = c.dataset;
+                            if (ds.pmRelay) return ds.label + ': ' + (c.parsed.y - ds.pmLane >= 0.4 ? 'ON' : 'OFF');
+                            return ds.label + ': ' + c.formattedValue;
+                          }}}}}
     });
     renderPick();
   }
+
+  // ------------------------------------------------------------ overlays (Full View): other series on their own axis, and the relays
+  var OVER_NAME = {w: 'Power (W)', a: 'Current (A)', v: 'Voltage (V)', hz: 'Frequency (Hz)', pf: 'Power factor', temp: 'Temperature (°C)', hum: 'Humidity (%RH)', wifi: 'Wi-Fi signal (dBm)', relay: 'Relay state (ON / OFF)'};
+  var OVER_UNIT = {w: 'W', a: 'A', v: 'V', hz: 'Hz', pf: 'PF', temp: '°C', hum: '%RH', wifi: 'dBm'};
+  var OVER_DASH = [[7, 3], [2, 3], [10, 3, 2, 3], [4, 4]];
+  function step(a) {   // typical distance between the times of a series
+    var d = [];
+    for (var i = 1; i < a.length && d.length < 200; i++) d.push(a[i] - a[i - 1]);
+    if (!d.length) return 60;
+    d.sort(function (x, y) { return x - y; });
+    return Math.max(1, d[d.length >> 1]);
+  }
+  function resample(tsrc, vsrc, tt) {   // the value of the source nearest to each time of the chart (null when none is close)
+    var out = new Array(tt.length), j = 0, tol = Math.max(step(tsrc), step(tt)) * 0.75 + 1;
+    for (var i = 0; i < tt.length; i++) {
+      var t = tt[i];
+      while (j + 1 < tsrc.length && Math.abs(tsrc[j + 1] - t) <= Math.abs(tsrc[j] - t)) j++;
+      out[i] = tsrc.length && Math.abs(tsrc[j] - t) <= tol && vsrc[j] != null ? vsrc[j] : null;
+    }
+    return out;
+  }
+  function relayFraction(ri, tt) {   // share of each interval [t_i, t_i+1) the relay was ON (1 = all of it): a step line on the chart's own times
+    var R = last.relay, T = [last.start], S = [R.init[ri] ? 1 : 0];
+    R.ev.forEach(function (e) { if (e[1] === ri || e[1] === -1) { T.push(e[0]); S.push(e[1] === -1 ? 0 : e[2]); } });
+    var out = [], p = 0;
+    function segEnd(k) { return k + 1 < T.length ? T[k + 1] : Infinity; }
+    for (var i = 0; i < tt.length; i++) {
+      var a = tt[i], b = i + 1 < tt.length ? tt[i + 1] : Math.max(last.end, a + 1);
+      while (p < T.length && segEnd(p) <= a) p++;
+      var sum = 0;
+      for (var q = p; q < T.length && T[q] < b; q++) if (S[q]) sum += Math.min(b, segEnd(q)) - Math.max(a, T[q]);
+      out.push(b > a ? Math.min(1, sum / (b - a)) : 0);
+    }
+    return out;
+  }
+  function overAvailable() {   // the overlays this meter / range can offer (the menu and the chart)
+    var keys = [];
+    ['w', 'a', 'v', 'hz', 'pf'].forEach(function (k) { if (document.querySelector('#seriesBtns [data-series="' + k + '"]')) keys.push(k); });
+    if (last && last.temps && last.temps.t.length) { keys.push('temp'); if ((last.temps.rh || []).some(function (r) { return r.some(function (v) { return v != null; }); })) keys.push('hum'); }
+    if (last && last.wifi && last.wifi.t.length) keys.push('wifi');
+    if (last && last.relay && last.relay.relays.length) keys.push('relay');
+    return keys.filter(function (k) { return k !== state.series; });
+  }
+  function addOverlays(datasets, scales, times, s) {
+    if (!last || !state.over.length || !times.length) return;
+    var avail = overAvailable(), span = state.over.filter(function (k) { return avail.indexOf(k) >= 0; });
+    var side = 0;
+    span.forEach(function (k, oi) {
+      var dash = OVER_DASH[oi % OVER_DASH.length], axis = 'y_' + k, added = false;
+      function line(name, vals, key, def, extra) {
+        var c = addLine(key, name, def);
+        var ds = {label: name, data: vals, borderColor: c, backgroundColor: c, pointRadius: 0, borderWidth: 2, tension: .2, spanGaps: true, yAxisID: axis, borderDash: dash, pmColor: c, pmDec: 1};
+        Object.keys(extra || {}).forEach(function (x) { ds[x] = extra[x]; });
+        datasets.push(ds); added = true;
+      }
+      if (k === 'w' || k === 'a' || k === 'v' || k === 'hz' || k === 'pf') {
+        var dec = k === 'pf' ? 2 : k === 'a' ? 3 : 1, srcs = [];
+        if (last.multi) {
+          last.series.forEach(function (x) { srcs.push({key: 'ch' + x.ch, name: x.name, pts: x.points, col: chColors[x.ch % chColors.length]}); });
+          if (last.total) srcs.push({key: 'total', name: 'Total', pts: last.total.points, col: '#000000'});
+        } else srcs.push({key: 'ch0', name: seriesName[k].replace(/ \(.*/, ''), pts: last.points, col: colors[k]});
+        var seen = {};
+        srcs.forEach(function (x) {
+          var vals = resample(x.pts.map(function (p) { return p.t; }), x.pts.map(function (p) { return p[k]; }), times);
+          if ((k === 'v' || k === 'hz') && last.multi) { var sg = vals.join(','); if (seen[sg]) return; seen[sg] = 1; }   // channels of one board share a voltage line
+          line(x.name + ' (' + OVER_UNIT[k] + ')', vals, 'o:' + k + ':' + x.key, x.col, {pmDec: dec});
+        });
+      } else if (k === 'temp' || k === 'hum') {
+        var tp = last.temps, hum = k === 'hum';
+        (hum ? tp.rh : tp.series).forEach(function (vals, i) {
+          if (hum && !vals.some(function (v) { return v != null; })) return;
+          line(tp.names[i] + (hum ? ' (%RH)' : ' (°C)'), resample(tp.t, vals, times), 'o:t:' + k + tp.names[i], tempColors[i % tempColors.length]);
+        });
+      } else if (k === 'wifi') {
+        line('Wi-Fi signal (dBm)', resample(last.wifi.t, last.wifi.avg, times), 'o:wifi', '#0dcaf0', {pmDec: 0});
+      } else if (k === 'relay') {
+        var R = last.relay, n = R.relays.length;
+        R.relays.forEach(function (r, ri) {   // one lane per relay: the line sits at the lane's base when OFF and 0.8 higher when ON
+          var fr = relayFraction(ri, times);
+          line(r.label + (r.owner ? ' · ' + r.owner : ''), fr.map(function (f) { return ri + 0.8 * f; }), 'o:relay:' + r.n, chColors[(ri + 3) % chColors.length],
+               {stepped: 'after', borderDash: [], borderWidth: 2, pmSkip: true, pmRelay: true, pmLane: ri, tension: 0});
+        });
+        scales[axis] = {position: 'right', min: 0, max: Math.max(1, n), grid: {drawOnChartArea: false}, ticks: {stepSize: 1, callback: function (v) {
+          var i = Math.round(v); return Math.abs(v - i) < 1e-6 && R.relays[i] ? R.relays[i].label.replace('Board ', '').replace(' relay ', '·') : '';
+        }}, title: {display: true, text: 'Relays'}};
+        return;
+      }
+      if (added) {
+        scales[axis] = {position: 'right', grid: {drawOnChartArea: false}, beginAtZero: k === 'w' || k === 'a', title: {display: true, text: OVER_UNIT[k] || ''}};
+        side++;
+      }
+    });
+  }
+  function renderRelayLog() {   // the relay changes of the range, newest first: time, relay, ON / OFF, why
+    var box = $('relayLog');
+    if (!box) return;
+    var R = last.relay;
+    if (!R || !R.ev.length || !item('relaylog', 'Relay log table')) { box.innerHTML = ''; return; }
+    var rows = R.ev.slice(-500).reverse().map(function (e) {
+      var r = e[1] >= 0 ? R.relays[e[1]] : null;
+      var name = r ? esc(r.label) + (r.owner ? ' <span class="text-body-secondary">· ' + esc(r.owner) + '</span>' : '') : '<i>All relays</i>';
+      return '<tr><td class="text-nowrap">' + esc(stamp(e[0]) + ':' + String(e[0] % 60).padStart(2, '0')) + '</td><td>' + name + '</td><td><span class="badge ' + (e[2] ? 'text-bg-success' : 'text-bg-secondary') + '">' + (e[2] ? 'ON' : 'OFF') +
+        '</span></td><td>' + esc(R.reasons[e[3]] || '') + '</td></tr>';
+    }).join('');
+    box.innerHTML = '<div class="fw-semibold small mb-1">Relay log <span class="fw-normal text-body-secondary">(' + R.ev.length + ' change' + (R.ev.length === 1 ? '' : 's') + (R.ev.length > 500 ? ', the newest 500 shown' : '') + (R.truncated ? ', the range has more than the chart can hold' : '') + ')</span></div>' +
+      '<div class="table-responsive" style="max-height:' + (full ? '420' : '240') + 'px;overflow:auto"><table class="table table-sm mb-0"><thead><tr><th>Time</th><th>Relay</th><th></th><th>Reason</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+  }
+  function renderOverMenu() {
+    var m = $('overMenu');
+    if (!m) return;
+    var avail = overAvailable();
+    m.innerHTML = avail.length ? avail.map(function (k) {
+      return '<label class="dropdown-item d-flex align-items-center gap-2 mb-0"><input type="checkbox" class="form-check-input mt-0" data-okey="' + k + '"' + (state.over.indexOf(k) >= 0 ? ' checked' : '') + '>' + esc(OVER_NAME[k]) + '</label>';
+    }).join('') : '<div class="small text-body-secondary px-2">Nothing else to overlay for this meter and range.</div>';
+    var n = state.over.filter(function (k) { return avail.indexOf(k) >= 0; }).length, b = $('overBtn');
+    if (b) b.innerHTML = '<i class="bi bi-layers me-1"></i>Overlay' + (n ? ' (' + n + ')' : '');
+  }
   function finishPanels() {
     $('rangeLabel').textContent = last.start_local + ' → ' + last.end_local + ' (' + SRC_NAME[last.source] + ')';
+    renderRelayLog();
     if (!full) return;
+    renderOverMenu();
     var cp = $('colorPanel');
     if (cp && !keepColorPanel) {   // (not while a colour is being picked: replacing the input would close the browser's colour picker)
       cp.innerHTML = lineInfo.map(function (l) {
@@ -395,6 +522,14 @@ PM.historyCard = function (opt, taredFn) {
       keepColorPanel = true;
       var a = pick.a, b = pick.b; draw(); pick.a = a; pick.b = b; if (chart) chart.update('none'); renderPick();
       keepColorPanel = false;
+    });
+    var om = $('overMenu');
+    if (om) om.addEventListener('change', function (e) {
+      var k = e.target.getAttribute('data-okey');
+      if (!k) return;
+      state.over = state.over.filter(function (x) { return x !== k; });
+      if (e.target.checked) state.over.push(k);
+      pick.a = pick.b = null; draw();
     });
     var hm = $('hideMenu');
     if (hm) hm.addEventListener('change', function (e) {

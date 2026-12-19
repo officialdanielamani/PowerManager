@@ -101,7 +101,9 @@ struct AppState {
   double lastE = 0;            // last known energy (kept while AC is lost)
   SessionState sess;
   bool wantOn = true;          // user's wanted relay state
+  const char *wantSrc = nullptr; // who changed the wish since the relay last switched (relay log); null = nobody
   bool relayOn = false;        // actual output
+  float tripA = 0;             // the current that tripped the over-current latch (relay log)
   const char *block = nullptr; // why relay is off: tripped/quota/expired/offline or null
   bool tripped = false;
   bool disabled = false;       // disabled by the server: relay off, no session (persisted)

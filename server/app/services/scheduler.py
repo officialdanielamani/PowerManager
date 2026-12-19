@@ -63,7 +63,7 @@ def check_tz_offset():
 
 def cleanup():
     """Per-user notification and per-meter data/event auto-delete (each only if enabled)."""
-    from ..models import Event, Measurement, Notification, Rollup, Session, Temperature, User, WifiSample
+    from ..models import Event, Measurement, Notification, RelayLog, Rollup, Session, Temperature, User, WifiSample
     t = now()
     from . import userprefs
     for u, c in userprefs.users_with_cleanup():   # unread and read notifications have their own age limit
@@ -85,6 +85,7 @@ def cleanup():
             Rollup.query.filter(Rollup.device_fk == d.id, Rollup.bucket_start < cut).delete(synchronize_session=False)
             Temperature.query.filter(Temperature.device_fk == d.id, Temperature.ts < cut).delete(synchronize_session=False)
             WifiSample.query.filter(WifiSample.device_fk == d.id, WifiSample.ts < cut).delete(synchronize_session=False)
+            RelayLog.query.filter(RelayLog.device_fk == d.id, RelayLog.ts < cut).delete(synchronize_session=False)
         if d.events_autodel:
             cut = t - d.events_autodel_days * 86400
             Incident.query.filter(Incident.device_fk == d.id, Incident.ended_at.isnot(None),

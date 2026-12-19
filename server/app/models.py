@@ -252,6 +252,25 @@ class WifiSample(db.Model):
     __table_args__ = (db.UniqueConstraint("device_fk", "ts", name="uq_wifi_sample"),)
 
 
+class RelayLog(db.Model):
+    """One real change of a relay output (event "rl" of the meter, docs/protocol.md "Relay log"). relay = number across all
+    relay boards (the label "Board A relay 2" comes from the hardware profile), 0 = every relay went off because the meter
+    restarted; why = a reason number (services/relaylog.WHY). Kept like the raw readings."""
+    id = db.Column(db.Integer, primary_key=True)
+    device_fk = db.Column(db.Integer, db.ForeignKey("device.id"), nullable=False)
+    gen = db.Column(db.Integer, nullable=False, default=1)
+    seq = db.Column(db.Integer, nullable=False)
+    ts = db.Column(db.Integer, nullable=False)
+    relay = db.Column(db.Integer, nullable=False, default=0)
+    state = db.Column(db.Boolean, nullable=False, default=False)
+    why = db.Column(db.Integer, nullable=False, default=0)
+    detail = db.Column(db.String(40))   # the numbers behind the reason, as the meter wrote them: "T1 32.3C >= 30.0C", "ON 14:15-16:00", "3.2kWh"
+    time_estimated = db.Column(db.Boolean, nullable=False, default=False)
+
+    __table_args__ = (db.UniqueConstraint("device_fk", "gen", "seq", name="uq_relay_log_seq"),
+                      db.Index("ix_relay_log_dev_ts", "device_fk", "ts"))
+
+
 class RawMeasurement(db.Model):
     """What the sensor gave before the zero was subtracted (only sent by the meter for channels that have a zero). Admin only."""
     id = db.Column(db.Integer, primary_key=True)

@@ -111,10 +111,12 @@ struct ChState {
   Reading r;
   double e = 0;                // this channel's kWh counter (kept by the meter, saved in NVS)
   bool wantOn = true;          // user's wanted relay state
+  const char *wantSrc = nullptr; // who changed the wish since the relay last switched (relay log); null = nobody
   bool relayOn = false;        // actual output
   bool tripped = false;        // over-current latch
   const char *block = nullptr; // why the relay is off
   uint8_t overReads = 0;
+  float tripA = 0;             // the current that tripped the over-current latch (relay log)
 };
 
 struct AppState {

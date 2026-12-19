@@ -49,6 +49,7 @@ void commit();
 
 // Schedule of the relay of a MEASURED channel (ch[].rsched): the scheduled state now. -1 = this channel has no schedule, -2 = no
 // clock yet, 0 / 1 = OFF / ON. control.cpp turns a change into the channel's wish; session and limits still decide (see ChSched).
+void chSchedDetail(uint8_t ch, char *buf, size_t n);   // "ON 14:15-16:00": the window behind the scheduled state
 int8_t chSchedState(uint8_t ch);
 uint32_t chSchedGen();              // changes when the schedules or the time zone were replaced: apply the state again
 

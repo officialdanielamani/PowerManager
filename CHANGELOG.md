@@ -1,6 +1,16 @@
 # Changelog
 
-Server and firmware share the version number (1.2.13); the server needs firmware 1.2.12 or newer.
+Server and firmware share the version number (1.2.14); the server needs firmware 1.2.12 or newer.
+
+## 1.2.14
+
+- **Relay log.** Every real change of a relay output is sent as a short event `rl` (relay number, ON / OFF, reason number, an optional text of at most 27
+  characters with the numbers behind the reason, about 75 bytes) and kept by the server in the new table `RelayLog`: channel relays (user, schedule,
+  kWh limit, trip, session time, voltage / temperature / sensor / tamper / offline blocks, restart) and AUX relays (manual, schedule window, event rule
+  with the value and the limit: "T1 32.3C >= 30.0C"). Labels as in Update Device I/O ("Board A relay 2 · CH2 Kitchen"). After a restart one entry says
+  "all relays off", then the relays that come back on. Meters send it while offline too (buffered with their own time). Shown as a table in Historical
+  data, as a step line per relay in the new **Overlay** of the Full View (any combination with power, current, temperature, Wi-Fi ...), and merged into the
+  readings CSV (one state column per relay + "Relay changes"). Same retention as the raw readings. Replaces the event `aux_relay`. Meters below 1.2.14 do not send it.
 
 ## 1.2.13
 

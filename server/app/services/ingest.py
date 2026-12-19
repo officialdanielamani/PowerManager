@@ -6,7 +6,7 @@ import math
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from ..extensions import db
-from ..models import Channel, Device, Event, Incident, Measurement, RawMeasurement, RollupDirty, Session, Temperature, WifiSample, now
+from ..models import Channel, Device, Event, Incident, Measurement, RawMeasurement, RelayLog, RollupDirty, Session, Temperature, WifiSample, now
 from . import calib, commands, devconfig, energyguard, hwprofile, incidents, notify, repair, settings
 from . import firmware as firmware_svc
 
@@ -588,12 +588,33 @@ def _session_progress(device, items):
         s.kwh_used = kwh
 
 
+def _relay_log(conn, device, msg, seq):
+    """Event "rl": {"r": relay number (0 = all off after a restart), "s": 0 | 1, "w": reason number}."""
+    try:
+        relay, state, why = int(msg.get("r")), int(msg.get("s")), int(msg.get("w", 0))
+    except (TypeError, ValueError):
+        return   # a malformed entry is acknowledged and dropped (it must not block the meter's queue)
+    if relay < 0 or relay > 255 or state not in (0, 1):
+        return
+    if RelayLog.query.filter_by(device_fk=device.id, gen=device.pair_gen, seq=seq).first() is not None:
+        return
+    ts, est = resolve_ts(conn, msg)
+    detail = "".join(ch for ch in str(msg.get("x") or "") if ch.isprintable())[:40] or None
+    db.session.add(RelayLog(device_fk=device.id, gen=device.pair_gen, seq=seq, ts=ts, relay=relay, state=bool(state),
+                            why=why, detail=detail, time_estimated=est))
+
+
 def h_evt(conn, device, msg):
     if "seq" not in msg:
         return
     try:
         seq = int(msg["seq"])
     except (TypeError, ValueError):
+        return
+    if msg.get("e") == "rl":   # relay log: its own table (a short row per change), not the event list
+        _relay_log(conn, device, msg, seq)
+        _bump_seq(device, seq)
+        conn.send({"t": "ack", "last_seq": device.last_seq, "time": now()})
         return
     exists = Event.query.filter_by(device_fk=device.id, gen=device.pair_gen, seq=seq).first()
     if exists is None:

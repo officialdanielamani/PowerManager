@@ -2,7 +2,7 @@
 from sqlalchemy import text
 
 from ..extensions import db
-from ..models import Measurement, Rollup, RollupDirty, Temperature, WifiSample, now
+from ..models import Measurement, RelayLog, Rollup, RollupDirty, Temperature, WifiSample, now
 from . import settings
 
 SPAN = {"h": 3600, "d": 86400}
@@ -117,6 +117,7 @@ def retention():
     Measurement.query.filter(Measurement.ts < cutoff).delete(synchronize_session=False)
     Temperature.query.filter(Temperature.ts < cutoff).delete(synchronize_session=False)  # kept like raw readings
     WifiSample.query.filter(WifiSample.ts < cutoff).delete(synchronize_session=False)
+    RelayLog.query.filter(RelayLog.ts < cutoff).delete(synchronize_session=False)  # the relay log too
     Rollup.query.filter(Rollup.period == "h", Rollup.bucket_start < now() - 730 * 86400) \
         .delete(synchronize_session=False)
     db.session.commit()

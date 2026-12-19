@@ -14,8 +14,8 @@ from flask_login import current_user, login_required
 from ..extensions import db
 from ..models import (Command, Device, Event, Incident, Measurement, MeterViewer, Notification,
                       NotificationRule, User,
-                      PairingCode, RawMeasurement, Rollup, RollupDirty, Session, Temperature, WifiSample, now)
-from ..services import access, auxcfg, commands, devconfig, mqtt_bridge, history, hub, incidents, ingest, lifecycle, notify, sessmerge, settings, validation
+                      PairingCode, RawMeasurement, RelayLog, Rollup, RollupDirty, Session, Temperature, WifiSample, now)
+from ..services import access, auxcfg, commands, devconfig, mqtt_bridge, history, hub, incidents, ingest, lifecycle, notify, relaylog, sessmerge, settings, validation
 from ..services import calib as calib_svc
 from ..services import nextsession
 from ..services import repair as repair_svc
@@ -687,7 +687,7 @@ def sessions_delete(pk):
 # ------------------------------------------------------------------ actions
 
 def _delete_history(device):
-    for model in (Measurement, Temperature, WifiSample, Rollup, RollupDirty, Session, Incident, Command, Notification,
+    for model in (Measurement, Temperature, WifiSample, RelayLog, Rollup, RollupDirty, Session, Incident, Command, Notification,
                   NotificationRule, MeterViewer):
         model.query.filter_by(device_fk=device.id).delete(synchronize_session=False)
     PairingCode.query.filter_by(device_fk=device.id).update({"device_fk": None})
@@ -1035,6 +1035,7 @@ def history_json(pk):
             data = history.apply_tare(data, tare_svc.offsets(device, ch))
     data["temps"] = history.temps(device.id, start, end)
     data["wifi"] = history.wifi(device.id, start, end)
+    data["relay"] = relaylog.payload(device, start, end, access.allowed_channels(current_user, device))
     data["start_local"] = settings.fmt_ts(start, False)
     data["end_local"] = settings.fmt_ts(end, False)
     data["tz_offset_s"] = _tz_offset_s()
@@ -1207,6 +1208,7 @@ def export_csv(pk):
             source, header, rows = history.csv_wide(device, start, end, allowed)
             header, rows = _csv_wide_tare(device, source, header, rows)
             header, rows = _add_raw(device, source, header, rows, start, end)
+            header, rows = relaylog.csv_columns(device, source, header, rows, start, end, allowed)
             out = (_ts_cols(ts) + [("" if v is None else v) for v in vals] for ts, vals in rows)
             hdr = ["time_utc", f"time_local ({settings.get('timezone')})"] + header
             return _csv_response(f"{device.device_id}_session{sessmerge.shown(device)(sess.sid)}_{_fname_ts(start)}.csv", hdr, out)
@@ -1214,6 +1216,7 @@ def export_csv(pk):
         header, rows = _csv_tare(device, source, header, rows)
         header, rows = _csv_kind(device, header, rows)
         header, rows = _add_raw(device, source, header, rows, start, end, ch)
+        header, rows = relaylog.csv_columns(device, source, header, rows, start, end, allowed)
         out = (_ts_cols(ts) + [ch + 1] + [("" if v is None else v) for v in vals] for ts, vals in rows)
         hdr = ["time_utc", f"time_local ({settings.get('timezone')})", "channel"] + header
         return _csv_response(f"{device.device_id}_session{sessmerge.shown(device)(sess.sid)}_{_fname_ts(start)}.csv", hdr, out)
@@ -1222,6 +1225,7 @@ def export_csv(pk):
         source, header, rows = history.csv_wide(device, start, end, allowed)
         header, rows = _csv_wide_tare(device, source, header, rows)
         header, rows = _add_raw(device, source, header, rows, start, end)
+        header, rows = relaylog.csv_columns(device, source, header, rows, start, end, allowed)
         out = (_ts_cols(ts) + [("" if v is None else v) for v in vals] for ts, vals in rows)
         hdr = ["time_utc", f"time_local ({settings.get('timezone')})"] + header
         return _csv_response(f"{device.device_id}_{_fname_ts(start)}_{_fname_ts(end)}.csv", hdr, out)
@@ -1229,6 +1233,7 @@ def export_csv(pk):
     header, rows = _csv_tare(device, source, header, rows)
     header, rows = _csv_kind(device, header, rows)
     header, rows = _add_raw(device, source, header, rows, start, end, ch)
+    header, rows = relaylog.csv_columns(device, source, header, rows, start, end, allowed)
     out = (_ts_cols(ts) + [ch + 1] + [("" if v is None else v) for v in vals] for ts, vals in rows)
     hdr = ["time_utc", f"time_local ({settings.get('timezone')})", "channel"] + header
     return _csv_response(f"{device.device_id}_{_fname_ts(start)}_{_fname_ts(end)}.csv", hdr, out)

@@ -6,7 +6,9 @@
 LittleFSClass LittleFS;
 uint32_t g_ms = 100000, g_now = 0; float g_temp[4] = {NAN, NAN, NAN, NAN}; SerialT Serial;
 static int events = 0;
-namespace control { void emitEvent(const char *, void (*)(JsonObject, void *), void *) { events++; } void bumpState() {} }
+static uint8_t lastRelay = 99; static bool lastOn = false; static char lastWhy[24] = "", lastDet[32] = "";
+namespace control { void emitEvent(const char *, void (*)(JsonObject, void *), void *) { events++; } void bumpState() {}
+  void relayLog(uint8_t r, bool on, const char *why, const char *det) { events++; lastRelay = r; lastOn = on; snprintf(lastWhy, sizeof lastWhy, "%s", why ? why : ""); snprintf(lastDet, sizeof lastDet, "%s", det ? det : ""); } }
 // 2026-11-07 is a Saturday. Local = UTC+8 (Malaysia).
 static bool on(int i) { return auxrelay::outputMask() & (1u << (hw::auxRelay(i - 1) - 1)); }
 int main() {
@@ -27,7 +29,10 @@ int main() {
   auto step = [&](uint32_t now) { g_now = now; g_ms += 6000; auxrelay::tick(in); };
   // Desk lamp: Saturday 01:30 local -> ON (Saturday window); 03:00 -> OFF; 18:30 -> ON; 23:59 -> still ON till midnight
   step(T(0, 1, 30)); assert(on(1));
+  assert(lastRelay == 6 && lastOn && !strcmp(lastWhy, "schedule"));    // the relay log: AUX1 is relay 6 here: ON by its schedule
+  assert(!strcmp(lastDet, "ON 01:00-02:00"));                          // ... and which window decided
   step(T(0, 3, 0)); assert(!on(1));
+  assert(lastRelay == 6 && !lastOn && !strcmp(lastWhy, "schedule") && !strcmp(lastDet, "else OFF"));
   step(T(0, 18, 30)); assert(on(1));
   step(T(0, 23, 59)); assert(on(1));
   step(T(1, 0, 0)); assert(!on(1));       // Sunday 00:00: off
@@ -35,6 +40,7 @@ int main() {
   // Override: Saturday next week 01:05 user turns it OFF -> stays OFF until the automation changes (02:00 end)
   step(T(7, 1, 0)); assert(on(1));
   assert(auxrelay::set(0, false, "server", err)); step(T(7, 1, 5)); assert(!on(1));
+  assert(lastRelay == 6 && !lastOn && !strcmp(lastWhy, "server"));     // switched by hand from the server
   step(T(7, 1, 50)); assert(!on(1));      // still overridden
   step(T(7, 2, 0)); assert(!on(1));       // automation -> OFF, override ends
   // "Auto": ends an override at once (01:00-02:00 window of the next Saturday, automation says ON)
@@ -48,8 +54,10 @@ int main() {
   assert(!auxrelay::set(1, true, "server", err) && !strcmp(err, "automation"));
   g_temp[1] = 49.5; step(T(8, 12, 0)); assert(!on(2));
   g_temp[1] = 50.0; step(T(8, 12, 1)); assert(on(2));    // >= 50 -> ON
+  assert(lastRelay == 7 && lastOn && !strcmp(lastWhy, "event") && !strcmp(lastDet, "T2 50.0C >= 50.0C"));   // the relay log says why
   g_temp[1] = 49.5; step(T(8, 12, 2)); assert(on(2));    // hysteresis 1 C: stays ON
   g_temp[1] = 48.9; step(T(8, 12, 3)); assert(!on(2));   // below 49 -> OFF
+  assert(!lastOn && !strcmp(lastDet, "T2 48.9C <= 49.0C"));
   g_temp[1] = NAN;  step(T(8, 12, 4)); assert(!on(2));   // sensor lost: keep last state
   // Overnight window Monday 22:00 -> Tuesday 06:00 (days = Monday only)
   step(T(2, 23, 0)); assert(on(3));       // Monday 23:00

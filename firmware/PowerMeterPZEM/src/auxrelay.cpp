@@ -66,6 +66,7 @@ struct Run {
   bool latched[EV_MAX] = {false, false, false};   // event condition currently true (hysteresis), per condition
   uint32_t lastAutoMs = 0;
   const char *src = nullptr;  // who caused the next change (manual commands)
+  char det[28] = "";         // the numbers behind the last automatic change (relay log)
 };
 
 static Blob active, staged;
@@ -324,7 +325,7 @@ static bool dayOn(const Sched &s, int32_t dayNo) {
   return m == s.mon && d == s.day && (!s.year || y == s.year);
 }
 
-static bool evalSchedule(const Sched *sc, uint8_t elseOn, bool &st) {
+static bool evalSchedule(const Sched *sc, uint8_t elseOn, bool &st, char *det = nullptr) {
   if (!timekeep::valid()) return false;  // no clock yet: keep the last state
   int64_t local = (int64_t)timekeep::now() + (int64_t)active.tz * 60;
   int m = (int)((local % 86400 + 86400) % 86400) / 60;
@@ -339,10 +340,15 @@ static bool evalSchedule(const Sched *sc, uint8_t elseOn, bool &st) {
     else hit = (m >= s.start && dayOn(s, d)) || (m < end && dayOn(s, d - 1));  // over midnight
     if (hit) {
       st = s.on;
+      if (det) {  // "ON 14:15-16:00" (the row that decided), "ON all day"
+        if (s.start == end) snprintf(det, 28, "%s all day", s.on ? "ON" : "OFF");
+        else snprintf(det, 28, "%s %02u:%02u-%02u:%02u", s.on ? "ON" : "OFF", s.start / 60, s.start % 60, (end % 1440) / 60, (end % 1440) % 60);
+      }
       return true;
     }
   }
   st = elseOn;
+  if (det) snprintf(det, 28, "else %s", elseOn ? "ON" : "OFF");
   return true;
 }
 
@@ -359,11 +365,40 @@ static bool compare(const Rule &r, bool latched, float v) {
   return r.over ? (latched ? v > r.value - h : v >= r.value) : (latched ? v < r.value + h : v <= r.value);
 }
 
+// "T1 32.3C > 30.0C": the value and the limit that decided (an OFF shows the limit with its hysteresis, the value that cleared it).
+static void ruleText(const Rule &r, bool haveVal, float v, bool cond, char *buf, size_t n) {
+  float h = HYST[r.src % S_COUNT];
+  float thr = cond ? r.value : (r.over ? r.value - h : r.value + h);
+  const char *op = (cond == (bool)r.over) ? ">=" : "<=";
+  char who[10] = "";
+  const char *unit = "";
+  int dec = 1;
+  switch (r.src) {
+    case S_TEMP: snprintf(who, sizeof who, "T%u", r.idx + 1); unit = "C"; break;
+    case S_HUM: snprintf(who, sizeof who, "H%u", r.idx + 1); unit = "%"; break;
+    case S_AMP:
+    case S_WATT:
+    case S_KWH:
+      if (r.idx == TOTAL) snprintf(who, sizeof who, "Total");
+      else if (r.idx == ANY) snprintf(who, sizeof who, "Any");
+      else snprintf(who, sizeof who, "CH%u", r.idx + 1);
+      unit = r.src == S_AMP ? "A" : r.src == S_WATT ? "W" : "kWh";
+      dec = r.src == S_WATT ? 0 : 2;
+      if (r.src == S_KWH) strlcat(who, " left", sizeof who);
+      break;
+    case S_BAT: snprintf(who, sizeof who, "Bat"); unit = "%"; dec = 0; break;
+    default: break;
+  }
+  if (haveVal) snprintf(buf, n, "%s %.*f%s %s %.*f%s", who, dec, (double)v, unit, op, dec, (double)thr, unit);
+  else if (r.src == S_RELAY) snprintf(buf, n, "relay %u %s", r.idx, r.running ? "on" : "off");
+  else snprintf(buf, n, "%s %s", SRC_NAME[r.src % S_COUNT], r.running ? "on" : "off");
+}
+
 static uint32_t relMask_ = 0;   // relays ON now (channels + AUX), set by tick() for the "relay" condition
 static uint8_t selfRelay_ = 0;  // relay number of the AUX relay being evaluated
 
 // One condition. false = no value now (sensor missing, no reading ...): its state is unknown.
-static bool evalRule(const Rule &r, bool latched, const Inputs &in, bool &cond) {
+static bool evalRule(const Rule &r, bool latched, const Inputs &in, bool &cond, float *val = nullptr) {
   cond = false;
   switch (r.src) {
     case S_TEMP:
@@ -371,6 +406,7 @@ static bool evalRule(const Rule &r, bool latched, const Inputs &in, bool &cond) 
       float v = r.src == S_TEMP ? temp::value(r.idx) : temp::humidity(r.idx);
       if (isnan(v)) return false;  // sensor missing: keep the last state
       cond = compare(r, latched, v);
+      if (val) *val = v;
       break;
     }
     case S_AMP:
@@ -388,10 +424,24 @@ static bool evalRule(const Rule &r, bool latched, const Inputs &in, bool &cond) 
         }
         if (!some) return false;
         cond = r.idx == ANY ? any : compare(r, latched, total);
+        if (val) {
+          float best = total;
+          if (r.idx == ANY) {   // the most extreme channel
+            bool first = true;
+            for (uint8_t i = 0; i < in.nch; i++) {
+              float v = channelValue(r.src, i, in);
+              if (isnan(v)) continue;
+              if (first || (r.over ? v > best : v < best)) best = v;
+              first = false;
+            }
+          }
+          *val = best;
+        }
       } else {
         float v = channelValue(r.src, r.idx, in);
         if (isnan(v)) return false;  // no reading / no kWh limit: keep the last state
         cond = compare(r, latched, v);
+        if (val) *val = v;
       }
       break;
     }
@@ -423,6 +473,7 @@ static bool evalRule(const Rule &r, bool latched, const Inputs &in, bool &cond) 
     case S_BAT:
       if (isnan(in.batPct)) return false;  // no battery measurement: keep the last state
       cond = compare(r, latched, in.batPct);
+      if (val) *val = in.batPct;
       break;
     default: return false;
   }
@@ -431,19 +482,33 @@ static bool evalRule(const Rule &r, bool latched, const Inputs &in, bool &cond) 
 
 // All conditions, OR-ed: the relay follows evOn while any condition is true. Unknown conditions count as false, but when
 // nothing is true and one is unknown the last state is kept.
-static bool evalEvent(const Cfg &c, Run &rn, const Inputs &in, bool &st) {
+static bool evalEvent(const Cfg &c, Run &rn, const Inputs &in, bool &st, char *det = nullptr) {
   bool any = false, unknown = false;
+  int8_t decide = -1, firstKnown = -1;   // the first true condition (or, when none is true, the first one with a value)
+  float val[EV_MAX] = {0};
+  bool has[EV_MAX] = {false}, cnd[EV_MAX] = {false};
   for (uint8_t k = 0; k < c.nev && k < EV_MAX; k++) {
     bool cond;
-    if (!evalRule(c.ev[k], rn.latched[k], in, cond)) {
+    float v = NAN;
+    if (!evalRule(c.ev[k], rn.latched[k], in, cond, &v)) {
       unknown = true;
       continue;
     }
     rn.latched[k] = cond;
+    cnd[k] = cond;
+    has[k] = !isnan(v);
+    val[k] = v;
+    if (firstKnown < 0) firstKnown = k;
+    if (cond && decide < 0) decide = k;
     any = any || cond;
   }
   if (!any && unknown) return false;
   st = any ? c.evOn : !c.evOn;
+  if (det) {
+    int8_t k = decide >= 0 ? decide : firstKnown;
+    det[0] = 0;
+    if (k >= 0) ruleText(c.ev[k], has[k], val[k], cnd[k], det, 28);
+  }
   return true;
 }
 
@@ -463,7 +528,8 @@ void tick(const Inputs &in) {
     }
     if (c.mode != M_MANUAL) {
       bool st = rn.autoState;
-      bool ok = c.mode == M_SCHEDULE ? evalSchedule(c.s, c.elseOn, st) : evalEvent(c, rn, in, st);
+      char det[28] = "";
+      bool ok = c.mode == M_SCHEDULE ? evalSchedule(c.s, c.elseOn, st, det) : evalEvent(c, rn, in, st, det);
       if (ok && (!rn.autoKnown || st != rn.autoState)) {
         if (c.mode == M_EVENT && rn.autoKnown && rn.lastAutoMs && now - rn.lastAutoMs < MIN_SWITCH_MS) {
           // anti-chatter: wait
@@ -472,6 +538,7 @@ void tick(const Inputs &in) {
           rn.autoState = st;
           rn.autoKnown = true;
           rn.lastAutoMs = now;
+          memcpy(rn.det, det, sizeof rn.det);
           if (!why) why = MODE_NAME[c.mode];
         }
       }
@@ -485,18 +552,21 @@ void tick(const Inputs &in) {
         bool on;
         const char *src;
       } ctx = {i, hw::auxRelay(i), out, why ? why : MODE_NAME[c.mode]};
-      control::emitEvent("aux_relay", [](JsonObject o, void *p) {
-        Ctx *x = (Ctx *)p;
-        o["i"] = x->i;
-        o["relay"] = x->relay;
-        o["on"] = x->on;
-        o["src"] = x->src;
-      }, &ctx);
+      control::relayLog(ctx.relay, out, ctx.src, (!rn.src && c.mode != M_MANUAL && !rn.ovr && !in.disabled) ? rn.det : nullptr);  // the relay log (replaces the event "aux_relay")
       Serial.printf("[relay] AUX%u (relay %u) %s - %s\n", i + 1, ctx.relay, out ? "ON" : "OFF", ctx.src);
       control::bumpState();
     }
     rn.src = nullptr;
   }
+}
+
+// The window that decided a channel's scheduled state ("ON 14:15-16:00"), for the relay log.
+void chSchedDetail(uint8_t ch, char *buf, size_t n) {
+  StateLock l;
+  char det[28] = "";
+  bool st;
+  if (ch < MAX_CH && active.ch[ch].used) evalSchedule(active.ch[ch].s, active.ch[ch].elseOn, st, det);
+  snprintf(buf, n, "%s", det);
 }
 
 int8_t chSchedState(uint8_t ch) {

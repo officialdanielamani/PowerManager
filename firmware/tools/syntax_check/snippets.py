@@ -51,7 +51,7 @@ static WifiT WiFi;
 namespace rbamp { bool isRbamp(uint8_t) { return true; } void applyClamps() {} }
 namespace i2cbus { bool probe(uint8_t) { return true; } bool present(uint8_t) { return true; } }
 namespace control { void emitEvent(const char *, void (*)(JsonObject, void *) = nullptr, void * = nullptr) {}
-                    void prepareRestart(bool = false) {} void bumpState() {} }
+                    void prepareRestart(bool = false) {} void bumpState() {} void relayLog(uint8_t, bool, const char *, const char * = nullptr) {} }
 namespace sys { void reboot(uint32_t) {} }
 namespace outbox { void freeRam() {} }
 ''' + glue)

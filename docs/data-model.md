@@ -187,6 +187,14 @@ CSV export covers **exactly the range selected** in the history view (1 week sho
 Shown as "Wi-Fi signal (dBm)" in Historical data (average, strongest, weakest per bucket). Kept like the raw readings
 (retention, the meter's "Historical Data" clean-up, Delete Historical Data); not moved to an archive on a hardware change.
 
+## RelayLog (relay log, 1.2.14)
+
+`device_fk, gen, seq, ts, relay, state, why, detail, time_estimated`. One row per `rl` event of the meter (docs/protocol.md): `relay` = relay
+number across all boards (0 = all off after a restart), `state` ON / OFF, `why` = reason number, `detail` = the meter's short text with the numbers
+("T1 32.3C >= 30.0C", "ON 14:15-16:00", "3.2kWh"); unique per `(device_fk, gen, seq)`. The labels ("Board A relay 2 · CH2 Kitchen") and the reason texts
+(`services/relaylog.py`) are made from the hardware profile when shown. Kept like the raw readings (retention, the meter's "Historical Data" clean-up,
+Delete Historical Data) and moved to the archive on a hardware change. A new table: no migration needed.
+
 ## UserPref (per-user settings)
 
 `user_fk`, `key`, `value` (JSON). Keys: `notif_cleanup` (clean-up options), `notif_view` (notifications page filter and sort). A new table: no migration needed.

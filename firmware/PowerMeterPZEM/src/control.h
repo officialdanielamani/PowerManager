@@ -24,6 +24,9 @@ bool takeSendRequest();     // net: true once when it is time to send the buffer
 
 // Event into the outbox. `fill` adds extra fields.
 void emitEvent(const char *e, void (*fill)(JsonObject, void *) = nullptr, void *ctx = nullptr);
+// Relay log: one short event per real change of a relay output (relaylog.h). relay = number across all relay boards (1-based),
+// 0 = every relay is off because the meter restarted. why = the word of the cause (relaylog::code).
+void relayLog(uint8_t relay, bool on, const char *why, const char *detail = nullptr);   // detail: a short text (<= 27 chars) of the numbers behind the reason
 
 uint32_t nextReset();      // epoch of the next session reset, 0 = none / unknown
 double sessionKwh();       // raw (as measured)

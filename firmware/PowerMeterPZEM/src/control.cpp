@@ -5,6 +5,7 @@
 
 #include "../config.h"
 #include "outbox.h"
+#include "relaylog.h"
 #include "sensorcheck.h"
 #include "storage.h"
 #include "system.h"
@@ -71,6 +72,22 @@ void emitEvent(const char *e, void (*fill)(JsonObject, void *), void *ctx) {
   queueItem(outbox::EVT, doc, s);
   sendReq_ = true;  // events go out right away (with any readings queued before them)
   Serial.printf("[event] %s\n", s.c_str());
+}
+
+void relayLog(uint8_t relay, bool on, const char *why, const char *detail) {
+  struct Ctx {
+    uint8_t r;
+    bool on;
+    uint8_t w;
+    const char *x;
+  } ctx = {relay, on, relaylog::code(why), detail};
+  emitEvent("rl", [](JsonObject o, void *p) {
+    Ctx *c = (Ctx *)p;
+    o["r"] = c->r;
+    o["s"] = c->on ? 1 : 0;
+    o["w"] = c->w;
+    if (c->x && *c->x) o["x"] = c->x;   // e.g. "T1 32.3C > 30.0C", "ON 14:15-16:00", "3.2kWh"
+  }, &ctx);
 }
 
 // Temperatures ("t": [T1, T2 ...] degC, null = not readable) with the first reading after each new round.
@@ -348,6 +365,7 @@ bool setRelay(bool on, const char *src, const char *&err) {
   err = nullptr;
   if (g.wantOn != on) {
     g.wantOn = on;
+    g.wantSrc = src;
     store::saveFlags(g.wantOn, g.tripped);
     struct Ctx {
       bool on;
@@ -767,6 +785,7 @@ static void applyChannelSchedules() {
   chSched_ = st;
   if (g.disabled || g.wantOn == (st == 1)) return;
   g.wantOn = st == 1;
+  g.wantSrc = "schedule";
   store::saveFlags(g.wantOn, g.tripped);
   SchedCtx ctx = {0, st == 1};
   emitEvent("ch_schedule", [](JsonObject o, void *p) {
@@ -775,6 +794,35 @@ static void applyChannelSchedules() {
   }, &ctx);
   Serial.printf("[relay] scheduled %s (the session and limits still decide)\n", st == 1 ? "ON" : "OFF");
   bump();
+}
+
+// The numbers behind a relay block, for the relay log (see the same function of the rbAmp firmware). Caller holds StateLock.
+static void blockDetail(const char *block, char *buf, size_t n) {
+  buf[0] = 0;
+  if (!block) return;
+  if (!strcmp(block, "quota")) {
+    snprintf(buf, n, "%.3gkWh", (double)g.cfg.kwh_max);
+  } else if (!strcmp(block, "tripped")) {
+    snprintf(buf, n, "%.1fA>%.1fA", (double)g.tripA, (double)g.cfg.amp_max);
+  } else if (!strcmp(block, "expired")) {
+    if (g.cfg.sess_mode == SESS_DURATION) {
+      if (g.cfg.dur_min % 60 == 0) snprintf(buf, n, "%uh", (unsigned)(g.cfg.dur_min / 60));
+      else snprintf(buf, n, "%umin", (unsigned)g.cfg.dur_min);
+    }
+  } else if (!strcmp(block, "voltage")) {
+    bool low = g.cfg.volt_min > 0 && g.reading.v < g.cfg.volt_min;
+    snprintf(buf, n, low ? "%.0fV<%.0fV" : "%.0fV>%.0fV", (double)g.reading.v, (double)(low ? g.cfg.volt_min : g.cfg.volt_max));
+  } else if (!strcmp(block, "temp")) {
+    float hottest = NAN;
+    uint8_t which = 0;
+    for (uint8_t k = 0; k < temp::count(); k++) {
+      float c = temp::value(k);
+      if (!isnan(c) && (isnan(hottest) || c > hottest)) hottest = c, which = k;
+    }
+    if (!isnan(hottest)) snprintf(buf, n, "T%u %.1fC>%.1fC", which + 1, (double)hottest, (double)g.cfg.temp_max);
+  } else if (!strcmp(block, "offline")) {
+    snprintf(buf, n, "%umin", (unsigned)g.cfg.offline_off_min);
+  }
 }
 
 static void checkRules(bool firstPass) {
@@ -789,6 +837,7 @@ static void checkRules(bool firstPass) {
   if (!g.tripped && g.cfg.amp_max > 0 && g.reading.ok && ampNow > g.cfg.amp_max) {
     if (++overReads_ >= TRIP_CONFIRM_READS) {
       g.tripped = true;
+      g.tripA = ampNow;
       store::saveFlags(g.wantOn, g.tripped);
       struct Ctx {
         float a, limit;
@@ -883,6 +932,7 @@ static void checkRules(bool firstPass) {
     offlineEventSent_ = true;
   }
   if (!block || strcmp(block, "offline") != 0) offlineEventSent_ = false;
+  if (firstPass) relayLog(0, false, "restart");  // every relay was off during the restart
 
   bool on = g.wantOn && block == nullptr;
   // Anti-chatter: OFF is immediate, but ON again only after RELAY_MIN_OFF_MS off. A condition that
@@ -898,6 +948,14 @@ static void checkRules(bool firstPass) {
       Serial.printf("[relay] %s%s%s\n", on ? "ON" : "OFF", block ? " - " : "", block ? block : "");
       if (!on) offSinceMs = millis();
       noteRelaySwitch(block);
+      if (on != g.relayOn && CHANNEL_RELAY) {  // relay log: what the output really did and why
+        const char *why = firstPass ? "restart" : on ? (g.wantSrc ? g.wantSrc : "released") : block ? block : (g.wantSrc ? g.wantSrc : "server");
+        char det[28];
+        blockDetail(!on && !firstPass ? block : nullptr, det, sizeof det);
+        if (!det[0] && !block && g.wantSrc && !strcmp(g.wantSrc, "schedule")) auxrelay::chSchedDetail(0, det, sizeof det);
+        relayLog(CHANNEL_RELAY, on, why, det);
+      }
+      g.wantSrc = nullptr;
     }
     g.relayOn = on;
     g.block = block;

@@ -5,6 +5,7 @@
 
 #include "../config.h"
 #include "outbox.h"
+#include "relaylog.h"
 #include "rbamp.h"
 #include "sensorcheck.h"
 #include "hwprofile.h"
@@ -75,6 +76,22 @@ void emitEvent(const char *e, void (*fill)(JsonObject, void *), void *ctx) {
   queueItem(outbox::EVT, doc, s);
   sendReq_ = true;  // events go out right away (with any readings queued before them)
   Serial.printf("[event] %s\n", s.c_str());
+}
+
+void relayLog(uint8_t relay, bool on, const char *why, const char *detail) {
+  struct Ctx {
+    uint8_t r;
+    bool on;
+    uint8_t w;
+    const char *x;
+  } ctx = {relay, on, relaylog::code(why), detail};
+  emitEvent("rl", [](JsonObject o, void *p) {
+    Ctx *c = (Ctx *)p;
+    o["r"] = c->r;
+    o["s"] = c->on ? 1 : 0;
+    o["w"] = c->w;
+    if (c->x && *c->x) o["x"] = c->x;   // e.g. "T1 32.3C > 30.0C", "ON 14:15-16:00", "3.2kWh"
+  }, &ctx);
 }
 
 // ------------------------------------------------------------------ energy / sessions
@@ -449,6 +466,7 @@ bool setRelay(uint8_t ch, bool on, const char *src, const char *&err) {
   }
   if (g.ch[ch].wantOn != on) {
     g.ch[ch].wantOn = on;
+    g.ch[ch].wantSrc = src;
     saveFlags();
     struct Ctx {
       uint8_t ch;
@@ -1089,6 +1107,7 @@ static void readSensor() {
     if (!c.tripped && lim > 0 && aNow > lim) {
       if (++c.overReads >= TRIP_CONFIRM_READS) {
         c.tripped = true;
+        c.tripA = aNow;
         saveFlags();
         struct Ctx {
           uint8_t ch;
@@ -1280,6 +1299,7 @@ static void applyChannelSchedules() {
     chSched_[i] = st;
     if (g.disabled || g.cfg.ch[i].disabled || g.ch[i].wantOn == (st == 1)) continue;  // a disabled channel keeps its relay off
     g.ch[i].wantOn = st == 1;
+    g.ch[i].wantSrc = "schedule";
     saveFlags();
     SchedCtx ctx = {(int8_t)i, st == 1};
     emitEvent("ch_schedule", [](JsonObject o, void *p) {
@@ -1288,6 +1308,37 @@ static void applyChannelSchedules() {
     }, &ctx);
     Serial.printf("[relay] CH%u scheduled %s (the session and limits still decide)\n", i + 1, st == 1 ? "ON" : "OFF");
     bump();
+  }
+}
+
+// The numbers behind a relay block, for the relay log: "3.2kWh" (limit), "12.3A>10.0A" (trip), "2h" (session time), "251V>250V",
+// "T1 51.2C>50.0C", "30min". Empty when there is nothing to say. Caller holds StateLock.
+static void blockDetail(uint8_t i, const char *block, char *buf, size_t n) {
+  buf[0] = 0;
+  if (!block) return;
+  if (!strcmp(block, "quota")) {
+    snprintf(buf, n, "%.3gkWh", (double)slotKwhMax(slotOf(i)));
+  } else if (!strcmp(block, "tripped")) {
+    snprintf(buf, n, "%.1fA>%.1fA", (double)g.ch[i].tripA, (double)g.cfg.ch[i].amp_max);
+  } else if (!strcmp(block, "expired")) {
+    const SessConfig &c = slotSessCfg(slotOf(i));
+    if (c.mode == SESS_DURATION) {
+      if (c.dur_min % 60 == 0) snprintf(buf, n, "%uh", (unsigned)(c.dur_min / 60));
+      else snprintf(buf, n, "%umin", (unsigned)c.dur_min);
+    }
+  } else if (!strcmp(block, "voltage")) {
+    bool low = g.cfg.volt_min > 0 && g.v < g.cfg.volt_min;
+    snprintf(buf, n, low ? "%.0fV<%.0fV" : "%.0fV>%.0fV", (double)g.v, (double)(low ? g.cfg.volt_min : g.cfg.volt_max));
+  } else if (!strcmp(block, "temp")) {
+    float hottest = NAN;
+    uint8_t which = 0;
+    for (uint8_t k = 0; k < temp::count(); k++) {
+      float c = temp::value(k);
+      if (!isnan(c) && (isnan(hottest) || c > hottest)) hottest = c, which = k;
+    }
+    if (!isnan(hottest)) snprintf(buf, n, "T%u %.1fC>%.1fC", which + 1, (double)hottest, (double)g.cfg.temp_max);
+  } else if (!strcmp(block, "offline")) {
+    snprintf(buf, n, "%umin", (unsigned)g.cfg.offline_off_min);
   }
 }
 
@@ -1385,6 +1436,7 @@ static void checkRules(bool firstPass) {
   static uint32_t lastWriteMs = 0;
   static bool relayErrSent = false;
   bool changed = firstPass;
+  if (firstPass) relayLog(0, false, "restart");  // every relay was off during the restart
   for (uint8_t i = 0; i < g.nch; i++) {
     ChState &c = g.ch[i];
     SessStatus st = g.sess[slotOf(i)].status;
@@ -1408,6 +1460,13 @@ static void checkRules(bool firstPass) {
         Serial.printf("[relay] CH%u %s%s%s\n", i + 1, on ? "ON" : "OFF", block ? " - " : "", block ? block : "");
         if (!on) offSince[i] = millis();
         noteRelaySwitch(i, block);
+        // relay log: what the output really did and why (a block, else who asked, else a block that ended)
+        const char *why = firstPass ? "restart" : on ? (c.wantSrc ? c.wantSrc : "released") : block ? block : (c.wantSrc ? c.wantSrc : "server");
+        char det[28];
+        blockDetail(i, !on && !firstPass ? block : nullptr, det, sizeof det);
+        if (!det[0] && !block && c.wantSrc && !strcmp(c.wantSrc, "schedule")) auxrelay::chSchedDetail(i, det, sizeof det);
+        if (i < hw::NCH && hw::CHANNEL[i].relay) relayLog(hw::CHANNEL[i].relay, on, why, det);
+        c.wantSrc = nullptr;
       }
       c.relayOn = on;
       c.block = block;
