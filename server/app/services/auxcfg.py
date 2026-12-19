@@ -298,8 +298,9 @@ def tz_minutes():
     return int(datetime.now(timezone.utc).astimezone(settings.tz()).utcoffset().total_seconds() // 60)
 
 
-def describe(a, device=None):
-    """One line for the Info page: 'Schedule: ON Every day 18:00-23:59; ON Sat 01:00-02:00'."""
+def describe(a, device=None, live=False):
+    """One line for the Info page: 'Schedule: ON Every day 18:00-23:59; ON Sat 01:00-02:00'. live: an event condition shows the latest
+    value of what it watches: 'Event: ON while Temperature T1 27.3 °C ≥ 28.0 °C'."""
     a = norm(a)
     if a["mode"] == "schedule":
         parts = []
@@ -313,12 +314,42 @@ def describe(a, device=None):
         return "Schedule: " + "; ".join(parts) + f" (otherwise {a.get('else', 'off').upper()})"
     if a["mode"] == "event" and a.get("events"):
         what = "ON" if a.get("ev_on", True) else "OFF"
-        return "Event: " + f"{what} while " + " OR ".join(_describe_event(e, device) for e in a["events"])
+        return "Event: " + f"{what} while " + " OR ".join(_describe_event(e, device, live) for e in a["events"])
     return "Manual"
 
 
-def _describe_event(ev, device=None):
-    """One condition: 'Tamper', 'the session is running', 'Temperature T1 ≥ 50 °C' ..."""
+def live_value(ev, device):
+    """The latest value of what a numeric condition watches (the meter's last reading), None when there is none."""
+    if device is None:
+        return None
+    src, idx = ev.get("src"), int(ev.get("idx") or 0)
+    rd = device.last_reading or {}
+    try:
+        if src in ("temp", "hum"):
+            vals = rd.get("t" if src == "temp" else "rh") or []
+            return vals[idx] if idx < len(vals) and vals[idx] is not None else None
+        if src == "bat":
+            v = (device.last_state or {}).get("bat_pct")
+            return v if isinstance(v, (int, float)) else None
+        if src in ("amp", "watt"):
+            f = "a" if src == "amp" else "w"
+            chs = [c for c in rd.get("ch") or [] if isinstance(c.get(f), (int, float))]
+            if not chs:
+                return None
+            if idx == TOTAL:
+                return sum(c[f] for c in chs)
+            if idx == ANY:   # the channel closest to tripping the condition
+                return (max if ev.get("cmp", "over") == "over" else min)(c[f] for c in chs)
+            one = [c for c in chs if c.get("i") == idx]
+            return one[0][f] if one else None
+    except (TypeError, ValueError, IndexError):
+        return None
+    return None
+
+
+def _describe_event(ev, device=None, live=False):
+    """One condition: 'Tamper', 'the session is running', 'Temperature T1 ≥ 50 °C' ... With live, the latest value is in it:
+    'Temperature T1 27.3 °C ≥ 50.0 °C'."""
     mc = bool(device and device.is_mc)
     src = ev.get("src")
     if src == "relay":
@@ -345,4 +376,13 @@ def _describe_event(ev, device=None):
         who = "the session" if not device or not device.is_mc or device.mc_mode != "independent" else \
             ("any session" if ev.get("idx") == ANY else device.channel_name(ev.get("idx", 0)))
     cmp = "≥" if ev.get("cmp", "over") == "over" else "≤"
-    return " ".join(f"{SOURCES.get(src, src)} {who} {cmp} {ev.get('value')} {UNITS.get(src, '')}".split())
+    unit = UNITS.get(src, "")
+    now_txt = ""
+    if live and src in ("temp", "hum", "amp", "watt", "bat"):
+        v = live_value(ev, device)
+        dec = {"temp": 1, "hum": 1, "amp": 2, "watt": 0, "bat": 0}[src]
+        now_txt = f"{v:.{dec}f} {unit}" if v is not None else "– (no value)"
+    thr = ev.get("value")
+    if isinstance(thr, (int, float)) and src in ("temp", "hum"):
+        thr = f"{thr:.1f}"
+    return " ".join(f"{SOURCES.get(src, src)} {who} {now_txt} {cmp} {thr} {unit}".split())

@@ -328,3 +328,23 @@ def test_aux_auto_button_ends_override(app, admin):
         from app.models import Command
         cmd = Command.query.filter_by(device_fk=pk, c="aux").order_by(Command.id.desc()).first()
         assert cmd.params == {"i": 1, "auto": True}
+
+
+def test_event_description_shows_the_latest_value():
+    """The Info page line of an event relay carries the live value: 'Temperature T1 27.3 °C ≥ 28.0 °C'."""
+    from app.services import auxcfg
+
+    class D:
+        is_mc = False
+        mc_mode = "shared"
+        caps = {}
+        hw_current = {}
+        last_reading = {"t": [27.34], "ch": [{"i": 0, "a": 1.234, "w": 283.0}]}
+        last_state = {}
+
+    a = {"mode": "event", "ev_on": True, "events": [{"src": "temp", "idx": 0, "cmp": "over", "value": 28},
+                                                    {"src": "watt", "idx": 0, "cmp": "under", "value": 100}]}
+    assert auxcfg.describe(a, D(), live=True) == "Event: ON while Temperature T1 27.3 °C ≥ 28.0 °C OR Power (W) the line 283 W ≤ 100 W"
+    assert "27.3" not in auxcfg.describe(a, D())                      # the configuration page text has no live value
+    D.last_reading = {}
+    assert "– (no value) ≥ 28.0 °C" in auxcfg.describe(a, D(), live=True)

@@ -160,7 +160,7 @@ def _aux_summary(d, st):
                     "name": f"AUX{a['i'] + 1}" + (f" {c.get('name')}" if c.get("name") else ""),
                     "mode": mode, "override": bool(a.get("override")),
                     "can_override": mode == "manual" or bool(c.get("override", a.get("can_override"))),
-                    "desc": auxcfg.describe(c, d) if c else ""})
+                    "desc": auxcfg.describe(c, d, live=True) if c else ""})
     return out
 
 
