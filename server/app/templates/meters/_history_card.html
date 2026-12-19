@@ -57,6 +57,8 @@
   {% endif %}
   <div class="card-body">
     <div class="d-flex flex-wrap gap-2 mb-2 small" id="seriesBtns">
+      {% if not hist_full %}<div class="dropdown pm-nocap"><button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="dropdown" data-bs-auto-close="outside" title="Shortcut option: choose which graph buttons show here (kept in this browser)"><i class="bi bi-gear"></i></button>
+        <div class="dropdown-menu p-2" style="min-width:240px" id="shortMenu"></div></div>{% endif %}
       <button class="btn btn-sm btn-outline-secondary active pm-nocap" data-series="w">Power (W)</button>
       <button class="btn btn-sm btn-outline-secondary pm-nocap" data-series="a">Current (A)</button>
       <button class="btn btn-sm btn-outline-secondary pm-nocap" data-series="v">Voltage (V)</button>
@@ -68,8 +70,6 @@
       {% if (d.last_state or {}).get('wifi') %}<button class="btn btn-sm btn-outline-secondary pm-nocap" data-series="wifi">Wi-Fi signal (dBm)</button>{% endif %}
       <button class="btn btn-sm btn-outline-secondary pm-nocap d-none" data-series="relaych">Relay (Channel)</button>
       <button class="btn btn-sm btn-outline-secondary pm-nocap d-none" data-series="relayaux">Relay (AUX)</button>
-      {% if not hist_full %}<div class="dropdown pm-nocap"><button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="dropdown" data-bs-auto-close="outside" title="Shortcut option: choose which graph buttons show here (kept in this browser)"><i class="bi bi-gear"></i></button>
-        <div class="dropdown-menu p-2" style="min-width:240px" id="shortMenu"></div></div>{% endif %}
       <span class="ms-auto text-body-secondary" id="rangeLabel"></span>
     </div>
     <div class="pm-chart {{ 'pm-chart-full' if hist_full }}"><canvas id="chart"></canvas></div>
