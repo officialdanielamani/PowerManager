@@ -222,7 +222,7 @@ def test_history_full_view_page_and_buttons(app, admin):
     for text in ("Pick two points", "Colours", "Show / hide", "Download Graph", "Reset Option", "Save Option", "history.js", "html2canvas"):
         assert text in page
     assert "Full View" not in page and "Delete data..." not in page and "Delete data…" in page   # a manager (admin) can delete / repair here
-    for text in ("Relays", "Shortcut option", "Relay (Channel)", "Relay (AUX)"):
+    for text in ("Relays", "Relay (Channel)", "Relay (AUX)"):
         assert text in page
     t = _login(app, "tenant1")
     tp = t.get(f"/meters/{a}/history/view")

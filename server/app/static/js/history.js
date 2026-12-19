@@ -360,16 +360,16 @@ PM.historyCard = function (opt, taredFn) {
   function renderShortMenu() {
     var m = $('shortMenu');
     if (!m) return;
-    m.innerHTML = '<div class="small text-body-secondary px-2 pb-1">Graph buttons of the Meter page (kept with [Save Option])</div>' + seriesKeys().map(function (k) {
+    m.innerHTML = '<div class="small text-body-secondary px-2 pb-1">Graph buttons shown on the Meter page</div>' + seriesKeys().filter(function (k) { return !isRelaySeries(k) || hasRelays(k === 'relayaux' ? 'aux' : 'ch'); }).map(function (k) {
       return '<label class="dropdown-item d-flex align-items-center gap-2 mb-0"><input type="checkbox" class="form-check-input mt-0" data-skey="' + k + '"' + (state.short.indexOf(k) >= 0 ? ' checked' : '') + '>' + esc(seriesName[k] || k) + '</label>';
     }).join('');
   }
   function finishPanels() {
     $('rangeLabel').textContent = last.start_local + ' → ' + last.end_local + ' (' + SRC_NAME[last.source] + ')';
     renderRelayLog();
-    syncSeriesBtns();
+    syncSeriesBtns(); renderShortMenu();
     if (!full) return;
-    renderOverMenu(); renderRelMenu(); renderShortMenu();
+    renderOverMenu(); renderRelMenu();
     var cp = $('colorPanel');
     if (cp && !keepColorPanel) {   // (not while a colour is being picked: replacing the input would close the browser's colour picker)
       cp.innerHTML = lineInfo.map(function (l) {
@@ -588,6 +588,16 @@ PM.historyCard = function (opt, taredFn) {
     }).catch(function () { toast('The picture could not be made.', 'danger'); }).then(function () { b.disabled = false; });
   });
 
+  var sm = $('shortMenu');
+    if (sm) sm.addEventListener('change', function (e) {
+      var k = e.target.getAttribute('data-skey');
+      if (!k) return;
+      state.short = state.short.filter(function (x) { return x !== k; });
+      if (e.target.checked) state.short.push(k);
+      if (!state.short.length) { state.short = DEF_SHORT.slice(); renderShortMenu(); toast('At least one shortcut stays: back to Power, Current, Voltage.', 'info'); }
+      var old = state.series; fixSeries(); if (state.series !== old) { pick.a = pick.b = null; draw(); }
+      try { var sv = readSaved() || {}; sv.short = state.short; localStorage.setItem(KEY, JSON.stringify(sv)); } catch (er) {}   // a change of the shortcuts is kept at once
+    });
   if (full) {   // colours, show / hide, two-point picker
     var cp = $('colorPanel');
     if (cp) cp.addEventListener('input', function (e) {
@@ -624,14 +634,6 @@ PM.historyCard = function (opt, taredFn) {
         pick.a = pick.b = null; draw();
       });
     }
-    var sm = $('shortMenu');
-    if (sm) sm.addEventListener('change', function (e) {
-      var k = e.target.getAttribute('data-skey');
-      if (!k) return;
-      state.short = state.short.filter(function (x) { return x !== k; });
-      if (e.target.checked) state.short.push(k);
-      if (!state.short.length) { state.short = DEF_SHORT.slice(); renderShortMenu(); toast('At least one shortcut stays: back to Power, Current, Voltage.', 'info'); }
-    });
     var hm = $('hideMenu');
     if (hm) hm.addEventListener('change', function (e) {
       var k = e.target.getAttribute('data-hkey');

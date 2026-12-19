@@ -52,8 +52,6 @@
       <div class="dropdown-menu p-2" style="min-width:220px" id="colorPanel"></div></div>
     <div class="dropdown"><button class="btn btn-sm btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" data-bs-auto-close="outside"><i class="bi bi-eye me-1"></i>Show / hide</button>
       <div class="dropdown-menu p-2" style="min-width:260px" id="hideMenu"></div></div>
-    <div class="dropdown"><button class="btn btn-sm btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" data-bs-auto-close="outside" title="Which graph buttons the Meter page shows (a short list there)"><i class="bi bi-lightning me-1"></i>Shortcut option</button>
-      <div class="dropdown-menu p-2" style="min-width:240px" id="shortMenu"></div></div>
     <button type="button" class="btn btn-sm btn-outline-secondary ms-auto" id="dlGraph" title="Download the card as a picture (PNG), without its buttons"><i class="bi bi-image me-1"></i>Download Graph</button>
   </div>
   {% endif %}
@@ -70,6 +68,8 @@
       {% if (d.last_state or {}).get('wifi') %}<button class="btn btn-sm btn-outline-secondary pm-nocap" data-series="wifi">Wi-Fi signal (dBm)</button>{% endif %}
       <button class="btn btn-sm btn-outline-secondary pm-nocap d-none" data-series="relaych">Relay (Channel)</button>
       <button class="btn btn-sm btn-outline-secondary pm-nocap d-none" data-series="relayaux">Relay (AUX)</button>
+      {% if not hist_full %}<div class="dropdown pm-nocap"><button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="dropdown" data-bs-auto-close="outside" title="Shortcut option: choose which graph buttons show here (kept in this browser)"><i class="bi bi-gear"></i></button>
+        <div class="dropdown-menu p-2" style="min-width:240px" id="shortMenu"></div></div>{% endif %}
       <span class="ms-auto text-body-secondary" id="rangeLabel"></span>
     </div>
     <div class="pm-chart {{ 'pm-chart-full' if hist_full }}"><canvas id="chart"></canvas></div>
