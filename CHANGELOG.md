@@ -1,6 +1,17 @@
 # Changelog
 
-Server and firmware share the version number (1.2.12); the server needs firmware 1.2.12 or newer.
+Server and firmware share the version number (1.2.13); the server needs firmware 1.2.12 or newer.
+
+## 1.2.13
+
+- **Firmware: no more crash loop after a long time offline.** A 12-channel meter that had been without Wi-Fi for hours came back with
+  "CRASH (task watchdog) - SAFE MODE" and restarted every few seconds. The offline buffer (`outbox.cpp`) read ALL its files again for
+  every acknowledgement and every send round (a backlog of 3000 readings = about 1.6 MB read per round, and 3 times that when the
+  acknowledged number was ahead), which kept the network task from letting other tasks run for more than the 5 s watchdog allows.
+  Now the buffer keeps the smallest / largest number and the item count of each file in RAM: an acknowledgement or a send round reads
+  at most the one file at the border (about 20 times less in the host test: 83 KB instead of 1.6 MB per round); the one full read at
+  start-up (and the border file) gives other tasks a turn every 16 lines. Nothing changes in the files or in what is sent.
+  Host test: a 3000-item backlog drains in order, a count after a restart, numbers far ahead of the backlog.
 
 ## 1.2.12
 

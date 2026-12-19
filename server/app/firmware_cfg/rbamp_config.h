@@ -4,7 +4,7 @@
 #pragma once
 
 // ================================================================ [1] BOARD INFO
-#define FW_VERSION "1.2.12"
+#define FW_VERSION "1.2.13"
 #define HW_NAME "esp32s3-n16r8"
 #define PROTO_VERSION 1
 #define METER_KIND "ac"

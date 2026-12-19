@@ -54,28 +54,58 @@ static bool parseLine(const String &line, Item &it) {
   return it.seq > 0;
 }
 
-static uint32_t segLastSeq(uint32_t n, uint16_t *items, uint16_t *unacked) {
+// What is known about each segment file, kept in RAM so a big backlog is never read again just to count it: the smallest and
+// largest number in it and how many items it holds. Segment n lives in slot n % OUTBOX_SEGMENTS (the range of numbers in use is
+// always shorter than that). Without this every acknowledgement and every send round read ALL files again (up to ~3.5 MB of flash
+// after hours offline), which kept the network task busy for longer than the 5 s task watchdog allows.
+struct SegMeta {
+  uint32_t minSeq, maxSeq;
+  uint16_t items;
+};
+static SegMeta meta[OUTBOX_SEGMENTS];
+static SegMeta &metaOf(uint32_t n) { return meta[n % OUTBOX_SEGMENTS]; }
+
+// Reads one segment file completely (the only place that does). The loop lets other tasks run now and then.
+static void scanSeg(uint32_t n, SegMeta &m, uint16_t *unacked) {
   File f = LittleFS.open(segPath(n), "r");
-  uint32_t last = 0;
-  uint16_t cnt = 0, un = 0;
+  m = SegMeta{0, 0, 0};
+  uint16_t un = 0, lines = 0;
   while (f && f.available()) {
     String line = f.readStringUntil('\n');
+    if (!(++lines & 15)) vTaskDelay(1);  // do not hold the CPU for the whole file
     Item it;
     if (!parseLine(line, it)) continue;
-    last = it.seq;
-    cnt++;
+    if (!m.items || it.seq < m.minSeq) m.minSeq = it.seq;
+    if (it.seq > m.maxSeq) m.maxSeq = it.seq;
+    m.items++;
     if (it.seq > acked) un++;
   }
   if (f) f.close();
-  if (items) *items = cnt;
   if (unacked) *unacked = un;
-  return last;
+}
+
+// Unacknowledged items of a segment: from the numbers alone when the whole file is on one side of the acknowledged number,
+// otherwise (one file at the border) by reading it.
+static uint16_t unackedOf(uint32_t n) {
+  SegMeta &m = metaOf(n);
+  if (!m.items || m.maxSeq <= acked) return 0;
+  if (m.minSeq > acked) return m.items;
+  uint16_t un = 0;
+  SegMeta tmp;
+  scanSeg(n, tmp, &un);
+  return un;
+}
+
+static void recountPending() {
+  pending = 0;
+  for (uint32_t n = firstSeg; n && n <= lastSeg; n++) pending += unackedOf(n);
 }
 
 static void rescan() {
   firstSeg = 0;
   lastSeg = 0;
   pending = 0;
+  memset(meta, 0, sizeof(meta));
   File dir = LittleFS.open(DIR);
   while (dir) {
     File e = dir.openNextFile();
@@ -87,12 +117,16 @@ static void rescan() {
     if (n > lastSeg) lastSeg = n;
   }
   if (!firstSeg) firstSeg = lastSeg = 0;
+  while (firstSeg && lastSeg - firstSeg >= OUTBOX_SEGMENTS) {  // more files than a full buffer holds: the oldest go
+    LittleFS.remove(segPath(firstSeg));
+    firstSeg++;
+  }
   for (uint32_t n = firstSeg; n && n <= lastSeg; n++) {
     if (!LittleFS.exists(segPath(n))) continue;
-    uint16_t items = 0, un = 0;
-    segLastSeq(n, &items, &un);
+    uint16_t un = 0;
+    scanSeg(n, metaOf(n), &un);
     pending += un;
-    if (n == lastSeg) lastSegItems = items;
+    if (n == lastSeg) lastSegItems = metaOf(n).items;
   }
 }
 
@@ -114,9 +148,9 @@ bool begin() {
 static void dropOldestSegment() {
   for (; firstSeg && firstSeg <= lastSeg; firstSeg++) {
     if (LittleFS.exists(segPath(firstSeg))) {
-      uint16_t un = 0;
-      segLastSeq(firstSeg, nullptr, &un);
+      uint16_t un = unackedOf(firstSeg);
       LittleFS.remove(segPath(firstSeg));
+      metaOf(firstSeg).items = 0;
       pending -= min(pending, un);
       Serial.printf("[outbox] full: dropped %u oldest item(s)\n", un);
       firstSeg++;
@@ -132,6 +166,7 @@ static void flashAppend(Kind kind, uint32_t seq, const String &json) {
     if (!firstSeg) firstSeg = lastSeg;
     lastSegItems = 0;
     while (lastSeg - firstSeg >= OUTBOX_SEGMENTS) dropOldestSegment();
+    metaOf(lastSeg) = SegMeta{0, 0, 0};  // (after the drop: with 100 segments the oldest shares this slot)
   }
   File f = LittleFS.open(segPath(lastSeg), "a");
   if (f) {
@@ -139,6 +174,10 @@ static void flashAppend(Kind kind, uint32_t seq, const String &json) {
     f.print(json);
     f.print('\n');
     f.close();
+    SegMeta &m = metaOf(lastSeg);
+    if (!m.items || seq < m.minSeq) m.minSeq = seq;
+    if (seq > m.maxSeq) m.maxSeq = seq;
+    m.items++;
     lastSegItems++;
     pending++;
   }
@@ -195,6 +234,7 @@ void nextBatch(std::vector<Item> &out, uint16_t max, size_t maxBytes) {
   auto full = [&](size_t add) { return out.size() >= max || (maxBytes && !out.empty() && bytes + add > maxBytes); };
   xSemaphoreTake(lock, portMAX_DELAY);
   for (uint32_t n = firstSeg; n && n <= lastSeg && !full(0) && !stop; n++) {
+    if (metaOf(n).maxSeq <= acked) continue;  // nothing in it is left to send (also an empty or missing file)
     File f = LittleFS.open(segPath(n), "r");
     while (f && f.available() && !full(0)) {
       Item it;
@@ -228,6 +268,17 @@ uint32_t ackedSeq() { return acked; }
 
 // Items at or below the acknowledged number are done (a stored "ack" can be ahead of the items after a reset of the counter):
 // they stay in RAM and in "Waiting to send" but are never sent, which stops the whole queue.
+// Segments that are completely acknowledged are deleted (never the one being appended to).
+static void pruneAcked() {
+  while (firstSeg && firstSeg < lastSeg) {
+    SegMeta &m = metaOf(firstSeg);
+    if (m.items && m.maxSeq > acked && LittleFS.exists(segPath(firstSeg))) break;
+    LittleFS.remove(segPath(firstSeg));
+    m.items = 0;
+    firstSeg++;
+  }
+}
+
 bool dropAcked() {
   if (!ok) return false;
   bool any = false;
@@ -236,13 +287,8 @@ bool dropAcked() {
     popRam();
     any = true;
   }
-  uint16_t un = 0;
-  pending = 0;
-  for (uint32_t n = firstSeg; n && n <= lastSeg; n++) {
-    if (!LittleFS.exists(segPath(n))) continue;
-    segLastSeq(n, nullptr, &un);
-    pending += un;
-  }
+  pruneAcked();
+  recountPending();
   xSemaphoreGive(lock);
   return any;
 }
@@ -253,19 +299,8 @@ void ackUpTo(uint32_t seq) {
   acked = seq;
   prefs.putUInt("ack", acked);
   while (!ram.empty() && ram.front().it.seq <= acked) popRam();
-  // delete segments that are fully acknowledged (never the one being appended to)
-  while (firstSeg && firstSeg < lastSeg) {
-    if (LittleFS.exists(segPath(firstSeg)) && segLastSeq(firstSeg, nullptr, nullptr) > acked) break;
-    LittleFS.remove(segPath(firstSeg));
-    firstSeg++;
-  }
-  uint16_t un = 0;
-  pending = 0;
-  for (uint32_t n = firstSeg; n && n <= lastSeg; n++) {
-    if (!LittleFS.exists(segPath(n))) continue;
-    segLastSeq(n, nullptr, &un);
-    pending += un;
-  }
+  pruneAcked();
+  recountPending();
   xSemaphoreGive(lock);
 }
 
@@ -277,6 +312,7 @@ void clear() {
   ramBytes = 0;
   firstSeg = lastSeg = 0;
   lastSegItems = pending = 0;
+  memset(meta, 0, sizeof(meta));
   acked = 0;
   prefs.putUInt("ack", 0);
   xSemaphoreGive(lock);

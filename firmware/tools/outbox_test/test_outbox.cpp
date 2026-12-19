@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <vector>
 #include "outbox.h"
+#include <LittleFS.h>
 
 SerialT Serial;
 static int fails = 0;
@@ -79,6 +80,53 @@ int main() {
   outbox::nextBatch(b, 50, 8192);
   CHECK(b.empty(), "items at or below the acknowledged number are not sent ...");
   CHECK(outbox::dropAcked() && outbox::count() == 0, "... and dropAcked() forgets them, the queue is free again");
+
+  // A big backlog (hours offline): acknowledging and sending must not read all the files again. That kept the network task
+  // busy for seconds and tripped the task watchdog (crash loop, safe mode).
+  {
+    outbox::clear();
+    for (int i = 1; i <= 3000; i++) { outbox::push(outbox::TEL, 1000 + i, item(1000 + i, 1000)); }
+    outbox::setLowMem(true); outbox::push(outbox::TEL, 4001, item(4001, 1000)); outbox::setLowMem(false);   // everything to flash
+    unsigned long b0 = g_readBytes;
+    uint32_t n0 = outbox::count();
+    uint32_t expect2 = 1001; int rounds = 0; bool ok2 = true;
+    while (outbox::count() && rounds++ < 2000) {
+      outbox::nextBatch(b, 50, 8192);
+      if (b.empty()) break;
+      for (auto &x : b) { if (x.seq != expect2) ok2 = false; expect2 = x.seq + 1; }
+      outbox::ackUpTo(b.back().seq);
+    }
+    unsigned long per = (g_readBytes - b0) / (rounds ? rounds : 1);
+    printf("      %u items, %d rounds, %lu bytes read in total, %lu per round\n", (unsigned)n0, rounds, g_readBytes - b0, per);
+    CHECK(ok2 && expect2 == 4002 && outbox::count() == 0, "a 3000-item backlog drains completely, in order");
+    CHECK(per < 100000, "a round reads about one batch and the border file, not the whole backlog");
+  }
+  // the acknowledged number far ahead of a big backlog: no endless reading either
+  {
+    outbox::clear();
+    outbox::push(outbox::TEL, 5000, item(5000, 10));
+    outbox::ackUpTo(5000);
+    outbox::setLowMem(true);
+    for (int i = 1; i <= 2000; i++) outbox::push(outbox::TEL, i, item(i, 1000));   // numbers below the acknowledged one
+    outbox::setLowMem(false);
+    unsigned long b1 = g_readBytes;
+    outbox::nextBatch(b, 50, 8192);
+    bool dropped = outbox::dropAcked();
+    printf("      %lu bytes read\n", g_readBytes - b1);
+    CHECK(b.empty() && (dropped || outbox::count() == 0) && outbox::count() == 0, "items below the acknowledged number are forgotten");
+    CHECK(g_readBytes - b1 < 300000, "... without reading the backlog three times over");
+  }
+  // restart: the files are the truth
+  {
+    outbox::clear();
+    outbox::setLowMem(true);
+    for (int i = 1; i <= 120; i++) outbox::push(outbox::TEL, i, item(i, 200));
+    outbox::setLowMem(false);
+    outbox::ackUpTo(70);
+    CHECK(outbox::begin() && outbox::count() == 50, "after a restart the count is right (50 of 120 not acknowledged)");
+    outbox::nextBatch(b, 50, 0);
+    CHECK(!b.empty() && b.front().seq == 71 && b.size() == 50, "and the queue continues at 71");
+  }
   printf(fails ? "OUTBOX TEST FAILED\n" : "OUTBOX TEST PASSED\n");
   return fails ? 1 : 0;
 }

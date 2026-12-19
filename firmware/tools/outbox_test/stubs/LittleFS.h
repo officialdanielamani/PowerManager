@@ -7,6 +7,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include <dirent.h>
+inline unsigned long g_readBytes = 0;   // bytes read through File (the test checks that a backlog is not read again and again)
 struct File {
   FILE *fp = nullptr;
   DIR *dp = nullptr;
@@ -38,7 +39,7 @@ struct File {
   String readStringUntil(char t) {
     std::string out;
     int c;
-    while ((c = fgetc(fp)) != EOF && c != t) out += (char)c;
+    while ((c = fgetc(fp)) != EOF && c != t) { out += (char)c; g_readBytes++; }
     return String(out);
   }
   size_t print(const String &s) { return fwrite(s.c_str(), 1, s.length(), fp); }
