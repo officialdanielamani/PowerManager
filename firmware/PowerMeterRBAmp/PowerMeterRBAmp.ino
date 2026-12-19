@@ -103,6 +103,8 @@ static void loadState() {
     g.cfg = MeterConfig();
     g.cfg.report_s = DEFAULT_REPORT_S;
     g.cfg.read_s = DEFAULT_READ_S;
+    uint8_t m;
+    if (store::loadSavedMode(m)) g.cfg.mode = m;  // keep Independent / Shared: the running sessions stay valid until the server's config arrives
   }
   for (uint8_t i = 0; i < MC_MAX_CH; i++) store::loadSession(i, g.sess[i]);
   g.sidCounter = store::loadSidCounter();

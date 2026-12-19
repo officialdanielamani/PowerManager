@@ -170,6 +170,19 @@ bool loadConfig(MeterConfig &c) {
   c = b.c;
   return true;
 }
+// A firmware update that changes the layout of MeterConfig makes loadConfig() fail (defaults, the server re-sends the config).
+// The mode (Shared / Independent) sits near the start of the blob, at the same place in every version: take it from there, so the
+// meter does not boot in the wrong mode and end its sessions with "Mode changed" when the server's config arrives.
+bool loadSavedMode(uint8_t &mode) {
+  CfgBlob probe;
+  const size_t off = (size_t)((const uint8_t *)&probe.c.mode - (const uint8_t *)&probe);
+  if (pm.getBytesLength("cfg") <= off) return false;
+  uint8_t raw[off + 1];
+  if (pm.getBytes("cfg", raw, off + 1) != off + 1) return false;
+  if (raw[off] != MODE_SHARED && raw[off] != MODE_INDEPENDENT) return false;
+  mode = raw[off];
+  return true;
+}
 void saveConfig(const MeterConfig &c) {
   CfgBlob b;
   b.version = 108;

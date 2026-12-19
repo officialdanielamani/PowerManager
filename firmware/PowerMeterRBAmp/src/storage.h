@@ -38,6 +38,7 @@ void saveServer(const Server &s);
 void clearSecret();
 
 bool loadConfig(MeterConfig &c);
+bool loadSavedMode(uint8_t &mode);  // the mode of an old config blob whose layout loadConfig() does not know
 void saveConfig(const MeterConfig &c);
 
 // Session slot i (0 in shared mode, one per channel in independent mode).
