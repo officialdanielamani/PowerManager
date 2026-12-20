@@ -4,6 +4,8 @@ Server and firmware share the version number (1.2.15); the server needs firmware
 
 ## 1.2.15
 
+- **Historical data:** a relay line is not drawn where its state is not known (before its first relay log entry, e.g. while the meter ran an older firmware); it showed as OFF before. Server only.
+
 - **Meter page:** the [Relays] picker (which relays the relay graph and the relay log show) is also there, kept in the browser at once. Server only.
 
 - **Info page, AUX event rules:** an (i) after the rule text explains the built-in hysteresis ("Built-in hysteresis 1 °C gap for Temperature"), so an event relay that stays ON just under its limit is not mistaken for a fault. Server only.

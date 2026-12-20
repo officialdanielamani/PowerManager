@@ -188,7 +188,7 @@ PM.historyCard = function (opt, taredFn) {
                 plugins: {legend: {display: true, labels: {boxWidth: 12}},
                           tooltip: {callbacks: {label: function (c) {
                             var ds = c.dataset;
-                            if (ds.pmRelay) return ds.label + ': ' + (c.parsed.y - ds.pmLane >= 0.4 ? 'ON' : 'OFF');
+                            if (ds.pmRelay) return ds.label + ': ' + (c.parsed.y == null ? 'no data' : c.parsed.y - ds.pmLane >= 0.4 ? 'ON' : 'OFF');
                             return ds.label + ': ' + c.formattedValue;
                           }}}}}
     });
@@ -215,17 +215,21 @@ PM.historyCard = function (opt, taredFn) {
     }
     return out;
   }
-  function relayFraction(ri, tt) {   // share of each interval [t_i, t_i+1) the relay was ON (1 = all of it): a step line on the chart's own times
-    var R = last.relay, T = [last.start], S = [R.init[ri] ? 1 : 0];
+  function relayFraction(ri, tt) {   // share of each interval [t_i, t_i+1) the relay was ON (1 = all of it); null where its state is not known (before its first log entry)
+    var R = last.relay, T = [last.start], S = [R.init[ri] == null ? -1 : R.init[ri] ? 1 : 0];
     R.ev.forEach(function (e) { if (e[1] === ri || e[1] === -1) { T.push(e[0]); S.push(e[1] === -1 ? 0 : e[2]); } });
     var out = [], p = 0;
     function segEnd(k) { return k + 1 < T.length ? T[k + 1] : Infinity; }
     for (var i = 0; i < tt.length; i++) {
       var a = tt[i], b = i + 1 < tt.length ? tt[i + 1] : Math.max(last.end, a + 1);
       while (p < T.length && segEnd(p) <= a) p++;
-      var sum = 0;
-      for (var q = p; q < T.length && T[q] < b; q++) if (S[q]) sum += Math.min(b, segEnd(q)) - Math.max(a, T[q]);
-      out.push(b > a ? Math.min(1, sum / (b - a)) : 0);
+      var on = 0, known = 0;
+      for (var q = p; q < T.length && T[q] < b; q++) {
+        if (S[q] < 0) continue;
+        var len = Math.min(b, segEnd(q)) - Math.max(a, T[q]);
+        if (len > 0) { known += len; if (S[q]) on += len; }
+      }
+      out.push(known > 0 ? Math.min(1, on / known) : null);
     }
     return out;
   }
@@ -241,8 +245,8 @@ PM.historyCard = function (opt, taredFn) {
     R.relays.forEach(function (r, ri) { if (relayShown(r, type)) vis.push(ri); });
     vis.forEach(function (ri, lane) {
       var r = R.relays[ri], c = addLine('o:relay:' + r.n, relayName(r), chColors[(ri + 3) % chColors.length]);
-      datasets.push({label: relayName(r), data: relayFraction(ri, times).map(function (f) { return lane + 0.8 * f; }), borderColor: c, backgroundColor: c, pointRadius: 0, borderWidth: 2,
-                     spanGaps: true, yAxisID: axis, pmColor: c, pmDec: 1, stepped: 'after', pmSkip: true, pmRelay: true, pmLane: lane, tension: 0});
+      datasets.push({label: relayName(r), data: relayFraction(ri, times).map(function (f) { return f == null ? null : lane + 0.8 * f; }), borderColor: c, backgroundColor: c, pointRadius: 0, borderWidth: 2,
+                     spanGaps: false, yAxisID: axis, pmColor: c, pmDec: 1, stepped: 'after', pmSkip: true, pmRelay: true, pmLane: lane, tension: 0});
     });
     if (!vis.length) return;
     scales[axis] = {position: axis === 'y' ? 'left' : 'right', min: 0, max: Math.max(1, vis.length), grid: {drawOnChartArea: axis === 'y'}, ticks: {stepSize: 1, callback: function (v) {
@@ -443,7 +447,7 @@ PM.historyCard = function (opt, taredFn) {
     R.relays.forEach(function (r, ri) {
       if (!relayShown(r, type)) return;
       var fr = relayFraction(ri, times), on = 0, sw = 0;
-      for (var j = 0; j < N; j++) on += fr[j] * (times[j + 1] - times[j]);
+      for (var j = 0; j < N; j++) if (fr[j] != null) on += fr[j] * (times[j + 1] - times[j]);
       R.ev.forEach(function (e) { if (e[1] === ri) sw++; });
       if (!item('relay:' + r.n, relayName(r))) return;
       html += '<div class="col-6 col-md-3"><div class="pm-stat"><div class="text-body-secondary">' + esc(relayName(r)) + '</div><div>ON <b>' + esc(dur(on)) + '</b> (' + Math.round(100 * on / Math.max(1, last.end - last.start)) + ' %) · <b>' + sw + '</b> change' + (sw === 1 ? '' : 's') + '</div></div></div>';
