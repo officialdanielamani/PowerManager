@@ -348,3 +348,6 @@ def test_event_description_shows_the_latest_value():
     assert "27.3" not in auxcfg.describe(a, D())                      # the configuration page text has no live value
     D.last_reading = {}
     assert "– (no value) ≥ 28.0 °C" in auxcfg.describe(a, D(), live=True)
+    assert auxcfg.hysteresis_notes(a) == ["Built-in hysteresis 1 °C gap for Temperature", "Built-in hysteresis 10 W gap for Power"]
+    assert auxcfg.hysteresis_notes({"mode": "event", "events": [{"src": "tamper"}]}) == []      # a flag has no gap
+    assert auxcfg.hysteresis_notes({"mode": "manual", "events": [{"src": "temp"}]}) == []

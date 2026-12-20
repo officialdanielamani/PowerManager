@@ -347,6 +347,25 @@ def live_value(ev, device):
     return None
 
 
+# The meter releases a condition this far back from its limit (firmware auxrelay.cpp HYST): temperature, humidity, current, power, energy, battery.
+HYSTERESIS = {"temp": (1.0, "°C", "Temperature"), "hum": (2.0, "%RH", "Humidity"), "amp": (0.1, "A", "Current"),
+              "watt": (10.0, "W", "Power"), "kwh": (0.01, "kWh", "Energy"), "bat": (2.0, "%", "Battery")}
+
+
+def hysteresis_notes(a):
+    """The explanation lines of an event rule: 'Built-in hysteresis 1 °C gap for Temperature' (one per kind of value used)."""
+    if not a or a.get("mode") != "event":
+        return []
+    out = []
+    for ev in a.get("events") or []:
+        h = HYSTERESIS.get(ev.get("src"))
+        if h:
+            text = f"Built-in hysteresis {h[0]:g} {h[1]} gap for {h[2]}"
+            if text not in out:
+                out.append(text)
+    return out
+
+
 def _describe_event(ev, device=None, live=False):
     """One condition: 'Tamper', 'the session is running', 'Temperature T1 ≥ 50 °C' ... With live, the latest value is in it:
     'Temperature T1 27.3 °C ≥ 50.0 °C'."""

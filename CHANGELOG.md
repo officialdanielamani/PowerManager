@@ -4,6 +4,8 @@ Server and firmware share the version number (1.2.15); the server needs firmware
 
 ## 1.2.15
 
+- **Info page, AUX event rules:** an (i) after the rule text explains the built-in hysteresis ("Built-in hysteresis 1 °C gap for Temperature"), so an event relay that stays ON just under its limit is not mistaken for a fault. Server only.
+
 - **Update no longer ends a running session with "Mode changed" (rbAmp).** When a firmware update changes the layout of the stored configuration, the meter
   booted with default settings, which are Shared mode, and the server's configuration (Independent) then arrived as a "mode change" that ended the running
   sessions. The meter now reads the Shared / Independent mode from the old stored configuration even when it cannot read the rest, so it comes up in the

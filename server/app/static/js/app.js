@@ -138,6 +138,16 @@ var PM = (function () {
     if (!box) return;
     box.closest('.card').classList.toggle('d-none', !(m.aux && m.aux.length));
     if (!m.aux || !m.aux.length) return;
+    if (!box._hyst) {   // (i) after an event rule: what the built-in hysteresis is (the choice stays open while the box refreshes)
+      box._hyst = {};
+      box.addEventListener('click', function (e) {
+        var b = e.target.closest('[data-aux-hyst]');
+        if (!b) return;
+        var i = b.getAttribute('data-aux-hyst'), t = box.querySelector('[data-aux-hyst-text="' + i + '"]');
+        box._hyst[i] = !box._hyst[i];
+        if (t) t.classList.toggle('d-none', !box._hyst[i]);
+      });
+    }
     box.innerHTML = '<div class="row g-2">' + m.aux.map(function (a) {
       var modeBadge = a.mode && a.mode !== 'manual' ? '<span class="badge text-bg-light border ms-1">' + esc(a.mode) + '</span>' +
         (a.override ? '<span class="badge text-bg-warning ms-1" title="Switched by hand: the automation takes over again at its next change">overridden</span>' : '') : '';
@@ -145,7 +155,9 @@ var PM = (function () {
       return '<div class="col-12 col-md-6 col-xl-4"><div class="border rounded p-2 h-100"><div class="d-flex align-items-center gap-2">' +
         '<span class="fw-semibold">' + esc(a.name) + '</span><span class="small text-body-secondary text-nowrap">' + esc(a.relay_label || 'relay ' + a.relay) + '</span>' + modeBadge +
         '<span class="ms-auto">' + chBadge({relay_on: a.on}) + '</span></div>' +
-        (a.desc && a.desc !== 'Manual' ? '<div class="small text-body-secondary mt-1">' + esc(a.desc) + '</div>' : '') +
+        (a.desc && a.desc !== 'Manual' ? '<div class="small text-body-secondary mt-1">' + esc(a.desc) +
+          (a.hyst && a.hyst.length ? ' <button type="button" class="btn btn-link btn-sm p-0 align-baseline" data-aux-hyst="' + a.i + '" title="What is hysteresis?" aria-label="Hysteresis"><i class="bi bi-info-circle"></i></button>' : '') + '</div>' +
+          (a.hyst && a.hyst.length ? '<div class="small text-body-secondary fst-italic' + (box._hyst[a.i] ? '' : ' d-none') + '" data-aux-hyst-text="' + a.i + '">' + a.hyst.map(esc).join('<br>') + '</div>' : '') : '') +
         (canSwitch ? '<div class="d-flex flex-wrap align-items-center gap-2 mt-2">' + toggleHtml('aux' + a.i, !!a.on, 'data-i="' + a.i + '"', false, 'Switch this relay by hand') +
                      (a.mode && a.mode !== 'manual'
                        ? (a.override   // overridden: Auto (outline) returns to the schedule / event; in auto mode it is the solid, current state

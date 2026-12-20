@@ -185,7 +185,7 @@ them off. Each one is set on the server (Configuration → AUX relays):
 - **Event**: ON (or OFF) while a condition holds, the opposite otherwise: Temperature / Humidity of a sensor
   (T1 …), Current / Power of a channel (any channel, or all channels together), kWh balance of a session
   (≥ / ≤ a value), a session running / ended, or Tamper / Over-current trip / Voltage protection / No Wi-Fi /
-  No server active or not. Small hysteresis (1 °C, 2 %RH, 0.1 A, 10 W, 0.01 kWh) and at most one change per
+  No server active or not. Small built-in hysteresis (1 °C, 2 %RH, 0.1 A, 10 W, 0.01 kWh; the Info page explains it with an (i) next to the rule) and at most one change per
   5 s; a missing value (sensor unplugged) keeps the last state.
 - **Hide**: the relay is not shown on the meter's Info page (server side; it still works).
 - **Enable override**: with an automation, the ON / OFF buttons still work and win until the automation
