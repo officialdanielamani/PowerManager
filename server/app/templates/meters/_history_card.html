@@ -58,7 +58,9 @@
   <div class="card-body">
     <div class="d-flex flex-wrap gap-2 mb-2 small" id="seriesBtns">
       {% if not hist_full %}<div class="dropdown pm-nocap"><button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="dropdown" data-bs-auto-close="outside" title="Shortcut option: choose which graph buttons show here (kept in this browser)"><i class="bi bi-gear"></i></button>
-        <div class="dropdown-menu p-2" style="min-width:240px" id="shortMenu"></div></div>{% endif %}
+        <div class="dropdown-menu p-2" style="min-width:240px" id="shortMenu"></div></div>
+      <div class="dropdown pm-nocap d-none" id="relPick"><button class="btn btn-sm btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" data-bs-auto-close="outside" id="relBtn" title="Which relays the graph and the relay log show (kept in this browser)"><i class="bi bi-toggles me-1"></i>Relays</button>
+        <div class="dropdown-menu p-2" style="min-width:260px" id="relMenu"></div></div>{% endif %}
       <button class="btn btn-sm btn-outline-secondary active pm-nocap" data-series="w">Power (W)</button>
       <button class="btn btn-sm btn-outline-secondary pm-nocap" data-series="a">Current (A)</button>
       <button class="btn btn-sm btn-outline-secondary pm-nocap" data-series="v">Voltage (V)</button>

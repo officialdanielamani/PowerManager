@@ -367,9 +367,9 @@ PM.historyCard = function (opt, taredFn) {
   function finishPanels() {
     $('rangeLabel').textContent = last.start_local + ' → ' + last.end_local + ' (' + SRC_NAME[last.source] + ')';
     renderRelayLog();
-    syncSeriesBtns(); renderShortMenu();
+    syncSeriesBtns(); renderShortMenu(); renderRelMenu();
     if (!full) return;
-    renderOverMenu(); renderRelMenu();
+    renderOverMenu();
     var cp = $('colorPanel');
     if (cp && !keepColorPanel) {   // (not while a colour is being picked: replacing the input would close the browser's colour picker)
       cp.innerHTML = lineInfo.map(function (l) {
@@ -588,6 +588,28 @@ PM.historyCard = function (opt, taredFn) {
     }).catch(function () { toast('The picture could not be made.', 'danger'); }).then(function () { b.disabled = false; });
   });
 
+  function keepRel() {   // Meter page: the choice of relays is kept at once (Full View: with Save Option)
+    if (full) return;
+    try { var sv = readSaved() || {}; sv.rel = state.rel; localStorage.setItem(KEY, JSON.stringify(sv)); } catch (er) {}
+  }
+  var rm = $('relMenu');
+  if (rm) {
+    rm.addEventListener('change', function (e) {
+      var k = e.target.getAttribute('data-rkey');
+      if (k == null || !last || !last.relay) return;
+      var all = last.relay.relays.map(function (r) { return r.n; }), cur = state.rel || all, n = +k;
+      cur = cur.filter(function (x) { return x !== n; });
+      if (e.target.checked) cur.push(n);
+      state.rel = cur.length === all.length ? null : cur;
+      pick.a = pick.b = null; draw(); keepRel();
+    });
+    rm.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-rall]');
+      if (!b || !last || !last.relay) return;
+      state.rel = b.dataset.rall === '1' ? null : [];
+      pick.a = pick.b = null; draw(); keepRel();
+    });
+  }
   var sm = $('shortMenu');
     if (sm) sm.addEventListener('change', function (e) {
       var k = e.target.getAttribute('data-skey');
@@ -616,24 +638,6 @@ PM.historyCard = function (opt, taredFn) {
       if (e.target.checked) state.over.push(k);
       pick.a = pick.b = null; draw();
     });
-    var rm = $('relMenu');
-    if (rm) {
-      rm.addEventListener('change', function (e) {
-        var k = e.target.getAttribute('data-rkey');
-        if (k == null || !last || !last.relay) return;
-        var all = last.relay.relays.map(function (r) { return r.n; }), cur = state.rel || all, n = +k;
-        cur = cur.filter(function (x) { return x !== n; });
-        if (e.target.checked) cur.push(n);
-        state.rel = cur.length === all.length ? null : cur;
-        pick.a = pick.b = null; draw();
-      });
-      rm.addEventListener('click', function (e) {
-        var b = e.target.closest('[data-rall]');
-        if (!b || !last || !last.relay) return;
-        state.rel = b.dataset.rall === '1' ? null : [];
-        pick.a = pick.b = null; draw();
-      });
-    }
     var hm = $('hideMenu');
     if (hm) hm.addEventListener('change', function (e) {
       var k = e.target.getAttribute('data-hkey');

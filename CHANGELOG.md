@@ -4,6 +4,8 @@ Server and firmware share the version number (1.2.15); the server needs firmware
 
 ## 1.2.15
 
+- **Meter page:** the [Relays] picker (which relays the relay graph and the relay log show) is also there, kept in the browser at once. Server only.
+
 - **Info page, AUX event rules:** an (i) after the rule text explains the built-in hysteresis ("Built-in hysteresis 1 °C gap for Temperature"), so an event relay that stays ON just under its limit is not mistaken for a fault. Server only.
 
 - **Update no longer ends a running session with "Mode changed" (rbAmp).** When a firmware update changes the layout of the stored configuration, the meter
