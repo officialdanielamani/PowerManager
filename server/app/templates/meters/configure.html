@@ -131,7 +131,7 @@
   {% if d.is_mc %}<li class="nav-item"><button type="button" class="nav-link text-nowrap" data-tab="channels"><i class="bi bi-diagram-3 me-1"></i>Channels</button></li>{% endif %}
   <li class="nav-item"><button type="button" class="nav-link text-nowrap" data-tab="tune"><i class="bi bi-bullseye me-1"></i>Tune</button></li>
   {% if aux_cfg %}<li class="nav-item"><button type="button" class="nav-link text-nowrap" data-tab="aux"><i class="bi bi-toggles me-1"></i>AUX relays</button></li>{% endif %}
-  <li class="nav-item"><button type="button" class="nav-link text-nowrap" data-tab="data"><i class="bi bi-database me-1"></i>Data</button></li>
+  <li class="nav-item"><button type="button" class="nav-link text-nowrap" data-tab="data"><i class="bi bi-hdd-stack me-1"></i>Storage</button></li>
   <li class="nav-item"><button type="button" class="nav-link text-nowrap" data-tab="users"><i class="bi bi-people me-1"></i>Users</button></li>
   <li class="nav-item"><button type="button" class="nav-link text-nowrap" data-tab="connection"><i class="bi bi-wifi me-1"></i>Connection</button></li>
 </ul>
@@ -174,11 +174,17 @@
           <label class="btn btn-outline-primary" for="dir_{{ k }}">{{ label }}{% if k == 'positive' %} <span class="small">(default)</span>{% endif %}{% if k == 'bidir' %} <span class="small">(later)</span>{% endif %}</label>
           {% endfor %}
         </div>
-        <div class="form-text"><strong>Positive watt only</strong>: a negative power is saved as 0 W.
-          <strong>Positive &amp; negative as positive</strong>: a negative power or current is saved as positive (-2.3 A as 2.3 A).
-          <strong>No change value</strong>: saved as the meter measured it (-2.3 A stays -2.3 A).
-          <strong>Bi-directional</strong>: import and export counted separately; not available yet.
-          The meter always sends the readings as measured (with their sign); the server applies this setting when it stores them, so it also works for older readings still waiting in the meter. A clamp fitted the wrong way round is still reported whatever you choose.</div></div>
+        <ul class="form-text small mb-2 ps-3">
+          <li><strong>Positive Watt:</strong> a negative power is saved as 0 W.</li>
+          <li><strong>Positive &amp; negative as positive:</strong> a negative power or current is saved as positive (-2.3 A is saved as 2.3 A).</li>
+          <li><strong>No change value:</strong> saved as the meter measured it (-2.3 A stays -2.3 A).</li>
+          <li><strong>Bi-directional:</strong> import and export counted separately; not available yet.</li>
+        </ul>
+        <div class="form-text">The meter always sends the readings as measured (with their sign); the server applies this setting when it stores them, so it also works for readings still waiting in the meter.</div></div>
+      <div class="mb-3"><label class="form-label d-block">Wrong-way clamp</label>
+        <div class="form-check"><input class="form-check-input" type="checkbox" name="clamp_warn" id="clamp_warn" {{ 'checked' if val('clamp_warn', 'on' if clamp_warn else '') == 'on' }}>
+          <label class="form-check-label" for="clamp_warn">Enable if the value (power or ampere) is negative <span class="text-body-secondary">(default off)</span></label></div>
+        <div class="form-text">When a channel stays at negative power with real current for about a minute, the server shows "clamp reversed?" and sends one Meter status notification (the current clamp may be fitted the wrong way round; the rbAmp counts no kWh for it). Works with every Direction mode.</div></div>
       <div class="mb-3"><label class="form-label">Pricing &amp; Currency</label>
         <div class="input-group" style="max-width:340px">
           <input class="form-control" name="currency" maxlength="8" placeholder="MYR" value="{{ val('currency', d.currency) }}" style="max-width:100px">

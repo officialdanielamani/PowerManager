@@ -147,7 +147,7 @@ def parse_form(form, current=None):
 
 
 def cleanup():
-    """Daily (services/scheduler.cleanup): delete the entries older than the days chosen in Configuration -> Data."""
+    """Daily (services/scheduler.cleanup): delete the entries older than the days chosen in Configuration -> Storage."""
     t = now()
     for row in Setting.query.filter(Setting.key.like("debug.%")).all():
         try:

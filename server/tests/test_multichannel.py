@@ -262,6 +262,9 @@ def test_reversed_clamp_warning(app, admin, mc):
     with app.app_context():
         d = db.session.get(Device, mc)
         t = now() - 300
+        from app.services import direction
+        assert not direction.clamp_warn(d)   # default off
+        direction.save_clamp_warn(d, True)
 
         def tel(seq, ts, w, a=2.8, ch=1):
             ingest.handle(FakeConn(), d, {"t": "tel", "items": [{"seq": seq, "ts": ts, "tv": 1,
@@ -463,3 +466,13 @@ def test_bulk_merge_admin_only(app, admin, mc):
     with app.app_context():
         assert Session.query.count() == 2 and all(s.ended_at is None for s in Session.query.all())
     assert admin.get(f"/meters/{mc}").status_code == 200
+
+
+def test_reversed_clamp_warning_default_off(app, admin, mc):
+    with app.app_context():
+        d = db.session.get(Device, mc)
+        t = now() - 300
+        for i, ts in enumerate((t, t + 40, t + 80)):
+            ingest.handle(FakeConn(), d, {"t": "tel", "items": [{"seq": 200 + i, "ts": ts, "tv": 1,
+                                          "ch": [{"i": 1, "v": 230, "a": 2.8, "w": -660}]}]})
+        assert not (d.last_state or {}).get("clamp_rev")

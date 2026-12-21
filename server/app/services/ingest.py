@@ -459,9 +459,14 @@ REV_W, REV_A, REV_S = -30.0, 0.3, 60
 def _check_reversed(device, rows):
     """A clamp fitted the wrong way round reads negative power (e.g. -660 W) and the rbAmp counts no kWh
     for it, so its kWh limit never triggers. Flag the channel (dashboard / Info badge + one Meter status
-    notification) whatever "Positive watt only" says; clear positive power clears the flag. Small
+    notification) whatever Direction says, when the option "Wrong-way clamp" is on; clear positive power clears the flag. Small
     negatives with no load (noise) are ignored."""
     st = dict(device.last_state or {})
+    if not direction.clamp_warn(device):   # Configuration -> General -> Wrong-way clamp (default off)
+        if st.get("clamp_rev"):
+            st.pop("clamp_rev")
+            device.last_state = st
+        return
     rev = {k: dict(v) for k, v in (st.get("clamp_rev") or {}).items()}
     changed = False
     for r in sorted(rows, key=lambda x: (x["ts"], x.get("ms") or 0)):
@@ -470,7 +475,7 @@ def _check_reversed(device, rows):
             continue
         key = str(r["ch"])
         cur = rev.get(key) or {}
-        if w <= REV_W and (a is None or a >= REV_A):
+        if w <= REV_W and (a is None or abs(a) >= REV_A):
             if cur.get("since") is None:
                 cur["since"] = r["ts"]
             cur["w"] = round(w, 1)

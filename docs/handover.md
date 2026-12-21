@@ -128,6 +128,13 @@ Firmware is not released as binaries: each meter is compiled with its own `confi
 
 Not built (everything else in `CHANGELOG.md` is implemented):
 
+- **Flash wear level in Get Meter Info:** the ESP32 has no readable wear counter. Idea: the firmware counts the bytes / erase cycles it writes to flash
+  (NVS, outbox, sessions), keeps the total in NVS, and Get Meter Info shows an estimate (% of ~100k erase cycles, writes per day, a warning near the limit);
+  the server shows it in Get Meter Info and the Meter Info tab. Needs a firmware change (new version, OTA).
+- **Third-party integration (e.g. Home Assistant):** on hold. Candidate design: the server publishes meter readings and state to an MQTT broker with Home Assistant
+  discovery topics (read-only first; relay / AUX control later, with the same permission checks as the web pages); alternatives: a read-only REST API with a token,
+  or webhooks for events. Today only the meter-to-server MQTT link (`services/mqtt_bridge.py`) exists.
+
 - **Calibration** with known loads (Tune tab, greyed out; design in `protocol.md` §13.7).
 - **Bulk firmware update** of several meters one after another (`protocol.md` §14.6). One meter at a time, now or
   scheduled, works.

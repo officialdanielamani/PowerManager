@@ -92,7 +92,7 @@ def cleanup():
                                   Incident.ended_at < cut).delete(synchronize_session=False)
             Event.query.filter(Event.device_fk == d.id, Event.ts < cut).delete(synchronize_session=False)
     db.session.commit()
-    infolog.cleanup()   # Configuration -> Data: Get Meter Info Data older than N days
+    infolog.cleanup()   # Configuration -> Storage: Get Meter Info Data older than N days
 
 
 def run_rollups():

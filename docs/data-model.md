@@ -60,7 +60,7 @@ SQLite (WAL mode) through SQLAlchemy. All `*_at` / `ts` columns are **UTC epoch 
 | tare_a, tare_w | own-consumption offsets (A, W) for tared views; raw data is never changed |
 | owner_fk | manager that owns the meter (null = the admin); set from the pairing code's creator, changed by the admin |
 | currency, price_per_kwh | electricity price of this meter (default `""`, 0.25; null price = no cost shown) |
-| positive_only | default true: mirrors the Direction "Positive watt only" (the Direction mode itself is in the settings table, key `direction.<id>`) |
+| positive_only | default true: mirrors the Direction "Positive watt only" (the Direction mode itself is in the settings table, key `direction.<id>`; the Wrong-way clamp option is `clampwarn.<id>`) |
 
 ### `channel`
 | Column | Notes |
@@ -191,7 +191,7 @@ Shown as "Wi-Fi signal (dBm)" in Historical data (average, strongest, weakest pe
 
 `id`, `device_fk`, `ts`, `source` (manual | periodic | reconnect), `ok`, `tries`, `info` (JSON: what the meter sent, as `Device.last_info`), `error` (why it failed). Index
 (`device_fk`, `ts`). Up to 5000 rows per meter (the oldest go). Moves to the archive with a hardware change and is deleted with the meter. The Debug Mode settings are in the
-settings table, key `debug.<meter id>` (JSON, also `del_on` / `del_days` of the Data tab clean-up).
+settings table, key `debug.<meter id>` (JSON, also `del_on` / `del_days` of the Storage tab clean-up).
 
 ## RelayLog (relay log, 1.2.14)
 

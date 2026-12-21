@@ -42,3 +42,16 @@ def apply(mode, rows):
                 r[f] = 0.0 if mode == "positive" else -v
         if mode == "abs" and r.get("pf") is not None and r["pf"] < 0:
             r["pf"] = -r["pf"]
+
+
+def clamp_key(device):
+    return f"clampwarn.{device.id}"
+
+
+def clamp_warn(device):
+    """Wrong-way clamp warning (default off): flag a channel whose power / current stays negative."""
+    return settings.get(clamp_key(device)) == "1"
+
+
+def save_clamp_warn(device, on):
+    settings.set_many({clamp_key(device): "1" if on else "0"})
