@@ -41,7 +41,7 @@ void setPending(uint8_t kind, const char *note) {
   pendMs = millis();
 }
 static void commitPending() {  // written to flash only now, just before the restart (a cancelled / failed request leaves nothing)
-  if (!pendKind || millis() - pendMs > 3600000UL) return;
+  if (!pendKind || millis() - pendMs > (pendKind == 1 ? 21600000UL : 7200000UL)) return;  // a note older than this (6 h update, 2 h reboot) is no longer about this restart
   Preferences p;
   if (!p.begin("rst", false)) return;
   p.putUChar("rk", pendKind);
@@ -89,7 +89,7 @@ void checkHeartbeats() {
       {  // a restart the meter chose itself because of a problem: it stays in "Last reset" like a crash (the reset reason alone is just "restart")
         Preferences p;
         if (p.begin("rst", false)) {
-          p.putString("err", String("Soft watchdog: task ") + (i == HB_NET ? "net" : "web") + " stuck for " + String((unsigned long)((now - beats[i]) / 1000)) + " s, the meter restarted itself");
+          p.putString("err", String("LR:") + (unsigned long)store::bootCount() + " Soft watchdog: task " + (i == HB_NET ? "net" : "web") + " stuck for " + String((unsigned long)((now - beats[i]) / 1000)) + " s, the meter restarted itself");
           p.end();
         }
       }
@@ -195,10 +195,21 @@ void bootCheck() {
         p.remove("rn");
       }
       if (crashed) {
-        String e = String(resetReason()) + (crashTxt[0] ? String(" [") + crashTxt + "]" : String());
+        uint32_t prevBoot = 0;  // boot number of the run that crashed (store::begin() has not counted this boot yet)
+        Preferences q;
+        if (q.begin("pm", true)) {
+          prevBoot = q.getUInt("boot", 0);
+          q.end();
+        }
+        String e = (prevBoot ? String("LR:") + prevBoot + " " : String()) + resetReason() + (crashTxt[0] ? String(" [") + crashTxt + "]" : String());
         if (e.length() > 230) e = e.substring(0, 230);
-        p.putString("err", e);
-        stickyErr = e;
+        String keep = p.getString("err", "");
+        if (crash.streak > 3 && keep.length()) {
+          stickyErr = keep;  // a crash loop: keep the first error, no flash write at every boot
+        } else {
+          p.putString("err", e);
+          stickyErr = e;
+        }
       } else {
         stickyErr = p.getString("err", "");
       }
