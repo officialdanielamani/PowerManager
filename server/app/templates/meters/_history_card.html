@@ -21,7 +21,9 @@
         {% for c in channels %}<label class="dropdown-item d-flex align-items-center gap-2 mb-0"><input type="checkbox" class="form-check-input mt-0 ch-cb" value="{{ c.idx }}" {{ 'checked' if loop.first }}>{{ d.channel_name(c.idx) }}</label>{% endfor %}
         <div class="d-flex gap-1 px-2 py-1"><button type="button" class="btn btn-sm btn-outline-secondary py-0" id="chAll">All</button><button type="button" class="btn btn-sm btn-outline-secondary py-0" id="chNone">Clear</button></div>
         <hr class="dropdown-divider">
-        <label class="dropdown-item d-flex align-items-center gap-2 mb-0"><input type="checkbox" class="form-check-input mt-0" id="chTotal">Total of the selected channels</label>
+        <label class="dropdown-item d-flex align-items-center gap-2 mb-0"><input type="radio" class="form-check-input mt-0" name="chMode" id="chModeSel" value="sel" checked>Just selected channels</label>
+        <label class="dropdown-item d-flex align-items-center gap-2 mb-0"><input type="radio" class="form-check-input mt-0" name="chMode" id="chModeBoth" value="both">Total with selected channels</label>
+        <label class="dropdown-item d-flex align-items-center gap-2 mb-0"><input type="radio" class="form-check-input mt-0" name="chMode" id="chModeOnly" value="only">Total of selected channels only</label>
       </div>
     </div>
     {% endif %}

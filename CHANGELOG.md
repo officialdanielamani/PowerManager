@@ -7,6 +7,7 @@ Server and firmware share the version number (1.2.15); the server needs firmware
 - **Meter Configuration → General** is in three sections: Meter Information, Data Option (Direction, Pricing & Currency, read / send, Core data) and Debug Mode.
 - **Direction** replaces the "Positive watt only" checkbox: Positive watt only (default) / Positive & negative as positive / No change value / Bi-directional (greyed out, later). Server side: the meter sends the readings as measured.
 - Configuration tab **Data** is now **Storage** (the Data Option section of General is unchanged). Direction help is a list. New option **Wrong-way clamp** (default off; minimum power / current / time are settable, with a Reset button): the "clamp reversed?" warning is only active when it is ticked.
+- **Historical data:** a period without readings (meter offline) is a visible gap, no line across it. Channel selection: three exclusive options (Just selected channels / Total with selected channels / Total of selected channels only). Server only.
 - **Debug Mode:** *Save Get Meter Info on [hh:mm] every [Mon … Sun]* (scheduled save, source "Scheduled").
 - **Debug Mode** (Meter Configuration → General, server only): save "Get Meter Info" every N seconds / minutes / hours (30 s - 1 day) and / or N seconds after a reconnect (1 - 1800 s), with
   retries (0 - 10 times, 10 - 900 s apart) and a "Get Meter Info failed" entry when the meter never answers; **[Save the Get Meter Info Now]**. The saved entries are in the new

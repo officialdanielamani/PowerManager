@@ -22,10 +22,10 @@ PM.historyCard = function (opt, taredFn) {
   function presetIdx(k) { return /^p[0-4]$/.test(k || '') ? +k.charAt(1) : -1; }
   var DEF_SHORT = ['w', 'a', 'v'];   // the graph buttons of the Meter page (Full View: [Shortcut option])
   var tempColors = ['#dc3545', '#20c997', '#6610f2', '#fd7e14', '#0dcaf0', '#d63384', '#6c757d', '#198754'];
-  var chPick = $('chPick'), cbs = chPick ? chPick.querySelectorAll('.ch-cb') : [], tot = $('chTotal');
+  var chPick = $('chPick'), cbs = chPick ? chPick.querySelectorAll('.ch-cb') : [], tmodes = chPick ? chPick.querySelectorAll('[name=chMode]') : [];
   var firstCh = cbs.length ? +cbs[0].value : 0;
 
-  var state = {range: 'p1', series: 'w', from: '', to: '', chs: [firstCh], total: false, over: [], rel: null, short: DEF_SHORT.slice()};   // over: overlay keys (Full View); rel: relay numbers shown (null = all); short: the Meter page's graph buttons
+  var state = {range: 'p1', series: 'w', from: '', to: '', chs: [firstCh], total: false, tmode: 'sel', over: [], rel: null, short: DEF_SHORT.slice()};   // over: overlay keys (Full View); rel: relay numbers shown (null = all); short: the Meter page's graph buttons
   var custom = {};   // saved with "Save Option": line colours {key: '#rrggbb'} and hidden cards / columns {key: true}
   custom.colors = {}; custom.hide = {};
   var chart = null, last = null;
@@ -50,7 +50,7 @@ PM.historyCard = function (opt, taredFn) {
     if (o.range === 'all' || (presetIdx(o.range) >= 0 && ranges[presetIdx(o.range)].on)) state.range = o.range;
     if (o.series && document.querySelector('#seriesBtns [data-series="' + o.series + '"]')) state.series = o.series;   // (a relay series is checked again once the data is there)
     if (Array.isArray(o.chs)) state.chs = validChs(o.chs);
-    state.total = !!o.total && !!tot;
+    setMode(['sel', 'both', 'only'].indexOf(o.tmode) >= 0 ? o.tmode : (o.total ? 'both' : 'sel'));
     state.rel = Array.isArray(o.rel) ? o.rel.filter(function (n) { return typeof n === 'number'; }).slice(0, 64) : null;
     if (Array.isArray(o.short)) { var sh = o.short.filter(function (k) { return typeof k === 'string'; }).slice(0, 20); if (sh.length) state.short = sh; }
     state.over = Array.isArray(o.over) ? o.over.filter(function (k) { return typeof k === 'string'; }).slice(0, 12) : [];
@@ -68,7 +68,7 @@ PM.historyCard = function (opt, taredFn) {
     var sb = document.querySelector('#seriesBtns [data-series="' + state.series + '"]');
     if (sb) sb.classList.add('active');
     cbs.forEach(function (c) { c.checked = state.chs.indexOf(+c.value) >= 0; });
-    if (tot) tot.checked = state.total;
+    Array.prototype.forEach.call(tmodes, function (r) { r.checked = r.value === state.tmode; });
     chLabel();
   }
   function syncRangeBtns() {   // the five buttons of the gear: label, shown or not
@@ -97,21 +97,25 @@ PM.historyCard = function (opt, taredFn) {
   function keepRanges() {
     try { var sv = readSaved() || {}; sv.ranges = ranges; localStorage.setItem(KEY, JSON.stringify(sv)); } catch (e) {}
   }
+  function setMode(m) {   // channel selection: 'sel' = the selected channels, 'both' = them + their total, 'only' = just the total
+    state.tmode = tmodes.length ? m : 'sel';
+    state.total = state.tmode !== 'sel';
+  }
   function chLabel() {
     if (!chPick) return;
     var names = Array.prototype.filter.call(cbs, function (c) { return c.checked; }).map(function (c) { return c.parentNode.textContent.trim(); });
-    $('chPickBtn').textContent = (names.length > 2 ? names.length + ' channels' : names.join(', ')) + (state.total ? ' + total' : '');
+    $('chPickBtn').textContent = (state.tmode === 'only' ? 'Total of ' : '') + (names.length > 2 ? names.length + ' channels' : names.join(', ')) + (state.tmode === 'both' ? ' + total' : '');
   }
   function saveOptions() {
     try {
-      localStorage.setItem(KEY, JSON.stringify({range: state.range === 'custom' ? 'p1' : state.range, ranges: ranges, series: state.series, chs: state.chs, total: state.total, over: full ? state.over : [], rel: state.rel, short: state.short,
+      localStorage.setItem(KEY, JSON.stringify({range: state.range === 'custom' ? 'p1' : state.range, ranges: ranges, series: state.series, chs: state.chs, total: state.total, tmode: state.tmode, over: full ? state.over : [], rel: state.rel, short: state.short,
                                                 colors: custom.colors, hide: custom.hide}));
       toast('Options saved in this browser: they are used the next time this meter\'s Historical data opens.', 'success');
     } catch (e) { toast('This browser does not allow saving (private mode?).', 'danger'); }
   }
   function resetOptions() {
     try { localStorage.removeItem(KEY); } catch (e) {}
-    state = {range: 'p1', series: 'w', from: '', to: '', chs: [firstCh], total: false, over: [], rel: null, short: DEF_SHORT.slice()};
+    state = {range: 'p1', series: 'w', from: '', to: '', chs: [firstCh], total: false, tmode: 'sel', over: [], rel: null, short: DEF_SHORT.slice()};
     ranges = DEF_RANGES.map(function (r) { return Object.assign({}, r); }); renderRangeMenu();
     custom.colors = {}; custom.hide = {};
     resetPick();
@@ -218,18 +222,40 @@ PM.historyCard = function (opt, taredFn) {
   }
 
   // ------------------------------------------------------------ the chart
+  // A time without readings (the meter was offline) is a gap in the line: the x axis lists the readings, not the clock, so
+  // empty points are added where the distance between two readings is much more than usual (the axis then gets that width).
+  function addGaps(labels, datasets, times) {
+    var st = step(times), lim = st * 2.5, span = last.end - last.start, off = last.tz_offset_s, budget = 6000;
+    var src = [], nt = [], nl = [], isGap = [], any = false;
+    for (var i = 0; i < times.length; i++) {
+      if (i > 0 && times[i] - times[i - 1] > lim && budget > 0) {
+        var n = Math.min(Math.max(Math.floor((times[i] - times[i - 1]) / st) - 1, 3), 300, budget), dt = (times[i] - times[i - 1]) / (n + 1);
+        for (var j = 1; j <= n; j++) { var t = times[i - 1] + j * dt; src.push(-1); nt.push(t); nl.push(label(t, span, off)); isGap.push(1); }
+        budget -= n; any = any || n > 0;
+      }
+      src.push(i); nt.push(times[i]); nl.push(labels[i]); isGap.push(0);
+    }
+    if (!any) return null;
+    datasets.forEach(function (ds) { var d = ds.data; ds.data = src.map(function (k) { return k < 0 ? null : d[k]; }); });
+    var gc = [], c = 0;
+    isGap.forEach(function (g) { c += g; gc.push(c); });
+    return {labels: nl, times: nt, gc: gc};
+  }
   function build(labels, datasets, s, times) {
+    var gaps = isRelaySeries(s) || !last ? null : addGaps(labels, datasets, times);
+    if (gaps) { labels = gaps.labels; times = gaps.times; }
     curTimes = times;
     var scales = {x: {ticks: {maxTicksLimit: 10, autoSkip: true}}, y: {beginAtZero: ['v', 'hz', 'pf', 'temp', 'hum', 'wifi'].indexOf(s) < 0}};
     if (isRelaySeries(s)) relayLines(datasets, scales, times, 'y', s === 'relayaux' ? 'aux' : 'ch');
     if (full) addOverlays(datasets, scales, times, s);
+    if (gaps) datasets.forEach(function (ds) { if (ds.spanGaps === true) ds.spanGaps = 3; });   // lines bridge a point or two with no value, never a gap (3 or more empty points)
     if (chart) chart.destroy();
     chart = new Chart($('chart'), {
       type: 'line', data: {labels: labels, datasets: datasets}, plugins: [pickPlugin],
       options: {responsive: true, maintainAspectRatio: false, animation: false, interaction: {mode: 'index', intersect: false}, onClick: onChartClick,
                 scales: scales,
                 plugins: {legend: {display: true, labels: {boxWidth: 12}},
-                          tooltip: {callbacks: {label: function (c) {
+                          tooltip: {filter: function (it) { return it.raw != null || it.dataset.pmRelay; }, callbacks: {label: function (c) {
                             var ds = c.dataset;
                             if (ds.pmRelay) return ds.label + ': ' + (c.parsed.y == null ? 'no data' : c.parsed.y - ds.pmLane >= 0.4 ? 'ON' : 'OFF');
                             return ds.label + ': ' + c.formattedValue;
@@ -319,7 +345,7 @@ PM.historyCard = function (opt, taredFn) {
       if (k === 'w' || k === 'a' || k === 'v' || k === 'hz' || k === 'pf') {
         var dec = k === 'pf' ? 2 : k === 'a' ? 3 : 1, srcs = [];
         if (last.multi) {
-          last.series.forEach(function (x) { srcs.push({key: 'ch' + x.ch, name: x.name, pts: x.points, col: chColors[x.ch % chColors.length]}); });
+          (state.tmode === 'only' && last.total ? [] : last.series).forEach(function (x) { srcs.push({key: 'ch' + x.ch, name: x.name, pts: x.points, col: chColors[x.ch % chColors.length]}); });
           if (last.total) srcs.push({key: 'total', name: 'Total', pts: last.total.points, col: '#000000'});
         } else srcs.push({key: 'ch0', name: seriesName[k].replace(/ \(.*/, ''), pts: last.points, col: colors[k]});
         var seen = {};
@@ -432,7 +458,7 @@ PM.historyCard = function (opt, taredFn) {
   }
   function drawMulti() {   // several channels and / or their total
     var s = state.series, span = last.end - last.start, off = last.tz_offset_s;
-    var lines = last.series.map(function (x) { return {key: 'ch' + x.ch, name: x.name, pts: x.points, stats: x.stats, cost: x.cost, color: addLine('ch' + x.ch, x.name, chColors[x.ch % chColors.length])}; });
+    var lines = (state.tmode === 'only' && last.total ? [] : last.series).map(function (x) { return {key: 'ch' + x.ch, name: x.name, pts: x.points, stats: x.stats, cost: x.cost, color: addLine('ch' + x.ch, x.name, chColors[x.ch % chColors.length])}; });
     if (last.total) lines.push({key: 'total', name: 'Total', pts: last.total.points, stats: last.total.stats, cost: last.cost, color: addLine('total', 'Total', '#000000'), total: true});
     var all = {};
     lines.forEach(function (l) { l.pts.forEach(function (p) { all[Math.round(p.t * 10) / 10] = p.t; }); });
@@ -606,14 +632,15 @@ PM.historyCard = function (opt, taredFn) {
     var apply = function () {
       state.chs = Array.prototype.filter.call(cbs, function (c) { return c.checked; }).map(function (c) { return +c.value; });
       if (!state.chs.length) { state.chs = [+cbs[0].value]; cbs[0].checked = true; }
-      state.total = tot.checked;
+      var mr = Array.prototype.filter.call(tmodes, function (r) { return r.checked; })[0];
+      setMode(mr ? mr.value : 'sel');
       chLabel();
       load();
     };
     cbs.forEach(function (c) { c.addEventListener('change', apply); });
-    tot.addEventListener('change', apply);
+    Array.prototype.forEach.call(tmodes, function (r) { r.addEventListener('change', apply); });
     $('chAll').addEventListener('click', function () { cbs.forEach(function (c) { c.checked = true; }); apply(); });
-    $('chNone').addEventListener('click', function () { cbs.forEach(function (c, i) { c.checked = i === 0; }); tot.checked = false; apply(); });
+    $('chNone').addEventListener('click', function () { cbs.forEach(function (c, i) { c.checked = i === 0; }); Array.prototype.forEach.call(tmodes, function (r) { r.checked = r.value === 'sel'; }); apply(); });
   }
   $('optSave').addEventListener('click', saveOptions);
   $('optReset').addEventListener('click', resetOptions);
@@ -638,7 +665,7 @@ PM.historyCard = function (opt, taredFn) {
         var sub = doc.createElement('div');
         sub.className = 'small text-body-secondary';
         sub.style.flexBasis = '100%';
-        sub.textContent = (chn.length ? 'Channels: ' + chn.join(', ') + (state.total ? ' + total' : '') + ' · ' : '') + 'Range: ' + rn + ' (' + last.start_local + ' → ' + last.end_local + ', ' + (SRC_NAME[last.source] || last.source) + ')';
+        sub.textContent = (chn.length ? (state.tmode === 'only' ? 'Total of: ' : 'Channels: ') + chn.join(', ') + (state.tmode === 'both' ? ' + total' : '') + ' · ' : '') + 'Range: ' + rn + ' (' + last.start_local + ' → ' + last.end_local + ', ' + (SRC_NAME[last.source] || last.source) + ')';
         h.appendChild(sub);
       }
     }}).then(function (cv) {
