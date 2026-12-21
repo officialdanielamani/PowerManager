@@ -111,6 +111,7 @@
     <ul class="nav nav-tabs card-header-tabs">
       <li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tabEvents">Historical Events</button></li>
       <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabSessions">Sessions</button></li>
+      {% if manage %}<li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabInfoLog" id="infoLogTabBtn">Meter Info</button></li>{% endif %}
     </ul>
   </div>
   <div class="card-body tab-content">
@@ -135,7 +136,7 @@
       {% endif %}
       <div class="table-responsive">
       <table class="table table-sm align-middle">
-        <thead><tr>{% if pick %}<th style="width:1%"><input class="form-check-input" type="checkbox" id="incAll" title="Select all on this page"></th>{% endif %}<th>Type</th><th>Started</th><th>Ended</th><th>Duration</th><th>Details</th></tr></thead>
+        <thead><tr>{% if pick %}<th style="width:1%"><input class="form-check-input" type="checkbox" id="incAll" title="Select all on this page"></th>{% endif %}<th>Type</th><th>Started</th><th>Ended</th><th>Duration</th><th>Details</th><th></th></tr></thead>
         <tbody>
         {% for inc in pagination.items %}
           {% set est = '~' if inc.time_estimated else '' %}
@@ -146,9 +147,12 @@
             <td class="text-nowrap">{% if inc.ended_at %}{{ est }}{{ inc.ended_at|dt }}{% else %}<strong>Ongoing</strong>{% endif %}</td>
             <td class="text-nowrap">{{ (inc.duration_s if inc.ended_at else now - inc.started_at)|duration }}</td>
             <td class="small text-body-secondary">{{ detail_text(inc) }}</td>
+            <td class="text-end text-nowrap">{% set e_from = inc.started_at %}{% set e_to = inc.ended_at or now %}{% set pad = 300 if (e_to - e_from) < 600 else 0 %}
+              <button type="button" class="btn btn-sm btn-outline-primary py-0" data-hist-from="{{ e_from - pad }}" data-hist-to="{{ e_to + pad }}"
+                data-hist-label="Event {{ inc.type }}{{ ' (±5 min)' if pad }}" title="Show the time of this event in the Historical data chart{{ ' (5 minutes before and after, the event is short)' if pad }}"><i class="bi bi-graph-up"></i> Historical</button></td>
           </tr>
         {% else %}
-          <tr><td colspan="6" class="text-body-secondary">No events.</td></tr>
+          <tr><td colspan="7" class="text-body-secondary">No events.</td></tr>
         {% endfor %}
         </tbody>
       </table>
@@ -210,6 +214,7 @@
       </table>
       </div>
     </div>
+    {% if manage %}{% include "meters/_infolog_tab.html" %}{% endif %}
   </div>
 </div>
 {% if manage and not d.removed_at %}
@@ -224,6 +229,8 @@
 <script src="{{ url_for('static', filename='vendor/chartjs/chart.umd.js') }}"></script>
 <script src="{{ url_for('static', filename='vendor/html2canvas/html2canvas.min.js') }}"></script>
 <script src="{{ url_for('static', filename='js/history.js', v=asset_v) }}"></script>
+{% if manage %}<script>window.PM_TZ_OFFSET_S = {{ (tz_offset_s if tz_offset_s is defined else 0)|tojson }};</script>
+<script src="{{ url_for('static', filename='js/infolog.js', v=asset_v) }}"></script>{% endif %}
 <script>
 (function () {   // Sessions filter (in the browser: the list is already loaded)
   var bar = document.getElementById('sesFilter');

@@ -147,6 +147,8 @@ def flush_pending_offline():
 
 def on_connect(device, conn):
     t = now()
+    from . import infolog
+    infolog.on_connect(device)   # Debug Mode: save the meter info some time after a reconnect
     if device.disabled_at:  # read-only meter: no incidents
         device.online, device.last_seen_at = True, t
         db.session.commit()

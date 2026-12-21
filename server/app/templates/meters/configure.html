@@ -164,6 +164,24 @@
           <button type="button" class="btn btn-sm btn-outline-secondary" id="btnRebootCancel">Cancel reboot</button>
         </div>
         <div class="form-text">Restarts the meter after the countdown (the Reboot notification and the AUX relay event "Wait for Reboot" run during it). Sessions and kWh counters continue after the restart. The meter must be online.</div></div>
+      <div class="mb-3"><label class="form-label">Debug Mode</label>
+        <div class="border rounded p-2">
+          <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+            <div class="form-check mb-0"><input class="form-check-input" type="checkbox" name="dbg_periodic" id="dbgPeriodic" {{ 'checked' if debug.periodic }}><label class="form-check-label" for="dbgPeriodic">Save Get Meter Info every</label></div>
+            <input class="form-control form-control-sm" style="width:90px" type="number" min="1" max="86400" name="dbg_every_n" value="{{ debug_every[0] }}">
+            <select class="form-select form-select-sm w-auto" name="dbg_every_unit">{% for u in ['sec', 'min', 'hours'] %}<option value="{{ u }}" {{ 'selected' if debug_every[1] == u }}>{{ u }}</option>{% endfor %}</select>
+            <span class="small text-body-secondary">30 s - 1 day, while the meter is online</span></div>
+          <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+            <div class="form-check mb-0"><input class="form-check-input" type="checkbox" name="dbg_recon" id="dbgRecon" {{ 'checked' if debug.recon }}><label class="form-check-label" for="dbgRecon">Save Get Meter Info when the device reconnects, after</label></div>
+            <input class="form-control form-control-sm" style="width:90px" type="number" min="1" max="1800" name="dbg_recon_n" value="{{ debug.recon_s }}"><span class="small">s</span>
+            <span class="small text-body-secondary">1 - 1800 s</span></div>
+          <div class="d-flex flex-wrap align-items-center gap-2 mb-2"><span>Retry</span>
+            <input class="form-control form-control-sm" style="width:70px" type="number" min="0" max="10" name="dbg_retries" value="{{ debug.retries }}"><span>times with interval</span>
+            <input class="form-control form-control-sm" style="width:90px" type="number" min="10" max="900" name="dbg_retry_n" value="{{ debug.retry_s }}"><span>s</span>
+            <span class="small text-body-secondary">0 - 10 times, 10 - 900 s. A meter that does not answer is logged as "Get Meter Info failed".</span></div>
+          <button type="button" class="btn btn-sm btn-outline-secondary" id="btnSaveInfo"><i class="bi bi-journal-arrow-down me-1"></i>Save the Get Meter Info Now</button>
+        </div>
+        <div class="form-text">Server side only (nothing is sent to the meter). The saved info is in the tab <em>Meter Info</em> of the Info page (time, what the meter reported, download). The Info page button <em>Get meter info</em> only shows the details; it does not save them. The settings are kept with Save at the bottom.</div></div>
       <div class="mb-3"><label class="form-label">Electricity price</label>
         <div class="input-group" style="max-width:340px">
           <input class="form-control" name="currency" maxlength="8" placeholder="MYR" value="{{ val('currency', d.currency) }}" style="max-width:100px">
@@ -1005,6 +1023,15 @@
   document.querySelectorAll('input[name=sess_mode]').forEach(function (r) { r.addEventListener('change', syncMode); });
   syncMode();
   PM.bindActions(actionUrl);
+  (function () {   // Debug Mode: save the meter info now
+    var b = document.getElementById('btnSaveInfo');
+    if (!b) return;
+    b.addEventListener('click', function () {
+      b.disabled = true;
+      PM.toast('Asking the meter…', 'info');
+      PM.post("{{ url_for('meters.infolog_save', pk=d.id) }}", {}).then(function (r) { PM.toast(r.message || (r.ok ? 'Saved' : r.error), r.ok ? 'success' : 'danger'); }).finally(function () { b.disabled = false; });
+    });
+  })();
   (function () {   // Reboot (General)
     var go = document.getElementById('btnReboot'), cancel = document.getElementById('btnRebootCancel'), delay = document.getElementById('rebootDelay');
     if (!go) return;

@@ -6,9 +6,13 @@
     <span class="fw-semibold me-2">{{ d.name }}</span>
     {% else %}<span class="fw-semibold me-2">Historical data</span>{% endif %}
     <div class="btn-group btn-group-sm pm-nocap" role="group" id="rangeBtns">
-      {% for r, label in [('1h','1 Hour'),('1d','1 Day'),('1w','1 Week'),('1m','1 Month'),('all','All time'),('custom','Custom')] %}
-      <button type="button" class="btn btn-outline-secondary {{ 'active' if r == '1d' }}" data-range="{{ r }}">{{ label }}</button>
+      <div class="btn-group btn-group-sm" role="group"><button type="button" class="btn btn-outline-secondary" data-bs-toggle="dropdown" data-bs-auto-close="outside" title="Choose the five time buttons (duration past of ...)" aria-label="Time buttons"><i class="bi bi-gear"></i></button>
+        <div class="dropdown-menu p-2" style="min-width:300px" id="rangeMenu"></div></div>
+      {% for r, label in [('p0','1 Hour'),('p1','1 Day'),('p2','1 Week'),('p3','30 Days'),('p4','')] %}
+      <button type="button" class="btn btn-outline-secondary {{ 'active' if r == 'p1' }} {{ 'd-none' if r == 'p4' }}" data-range="{{ r }}">{{ label }}</button>
       {% endfor %}
+      <button type="button" class="btn btn-outline-secondary" data-range="all">All time</button>
+      <button type="button" class="btn btn-outline-secondary" data-range="custom">Custom</button>
     </div>
     {% if channels|length > 1 %}
     <div class="dropdown pm-nocap" id="chPick">

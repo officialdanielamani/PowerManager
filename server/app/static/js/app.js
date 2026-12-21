@@ -573,6 +573,7 @@ var PM = (function () {
         .map(function (r) { return '<tr><th class="text-body-secondary fw-normal">' + r[0] + '</th><td>' + esc(r[1]) + '</td></tr>'; }).join('') +
         '</table><div class="small text-body-secondary">Received ' + esc(d.at_local) + '</div>';
     }
+    PM.infoTable = infoTable;   // (the Meter Info tab shows a saved entry with it)
     if (mi) mi.addEventListener('click', function () {
       var body = document.getElementById('infoBody'), modal = bootstrap.Modal.getOrCreateInstance('#infoModal');
       body.innerHTML = '<div class="text-center py-4"><span class="spinner-border"></span><div class="mt-2">Asking the meter…</div></div>';

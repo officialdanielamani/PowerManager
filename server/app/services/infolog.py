@@ -1,0 +1,218 @@
+"""Debug Mode: save "Get Meter Info" into the log of the meter (tab "Meter Info" of the Info page). Server side only.
+
+Settings (Meter Configuration -> General -> Debug Mode), one JSON per meter in the settings table (key "debug.<meter id>"):
+  periodic / every_s       save the info every N seconds (30 s .. 1 day) while the meter is online
+  recon / recon_s          save it N seconds (1 .. 1800) after the meter reconnected
+  retries / retry_s        an answer that does not come: try again this many times (0 .. 10), this many seconds apart (10 .. 900)
+A try that fails every time is logged as "Get Meter Info failed". The jobs live in memory (the server is one process, like the hub)."""
+import json
+import logging
+import time
+
+from ..extensions import db
+from ..models import Command, Device, InfoLog, Setting, now
+from . import commands, hub, settings
+
+log = logging.getLogger(__name__)
+
+DEFAULTS = {"periodic": False, "every_s": 60, "recon": False, "recon_s": 30, "retries": 3, "retry_s": 30}
+EVERY_MIN, EVERY_MAX = 30, 86400
+RECON_MIN, RECON_MAX = 1, 1800
+RETRIES_MAX = 10
+RETRY_MIN, RETRY_MAX = 10, 900
+ANSWER_WAIT_S = 20          # how long the meter gets to answer one try
+MAX_ENTRIES = 5000          # per meter: the oldest go
+UNITS = {"sec": 1, "min": 60, "hours": 3600}
+SOURCES = {"manual": "Manual", "periodic": "Every N", "reconnect": "Reconnect"}
+
+JOBS = {}                   # (device pk, source) -> {"due", "left", "tries", "sent_at", "before"}
+_last_periodic = {}         # device pk -> when the last periodic round started
+
+
+def key(device):
+    return f"debug.{device.id}"
+
+
+def get(device):
+    try:
+        raw = json.loads(settings.get(key(device)) or "{}")
+    except ValueError:
+        raw = {}
+    out = dict(DEFAULTS)
+    if isinstance(raw, dict):
+        for k, dv in DEFAULTS.items():
+            v = raw.get(k)
+            if isinstance(dv, bool):
+                out[k] = bool(v) if v is not None else dv
+            elif isinstance(v, int) and not isinstance(v, bool):
+                out[k] = v
+    return out
+
+
+def save(device, cfg):
+    settings.set_many({key(device): json.dumps(cfg)})
+
+
+def split_every(seconds):
+    """30 -> (30, 'sec'), 120 -> (2, 'min'), 7200 -> (2, 'hours'): the largest unit that divides it."""
+    for unit in ("hours", "min", "sec"):
+        if seconds % UNITS[unit] == 0:
+            return seconds // UNITS[unit], unit
+    return seconds, "sec"
+
+
+def _int(form, name, label, lo, hi, errors, unit="s"):
+    raw = (form.get(name) or "").strip()
+    try:
+        v = int(raw)
+    except ValueError:
+        errors.append(f"Debug Mode: {label} must be a whole number")
+        return None
+    if not lo <= v <= hi:
+        errors.append(f"Debug Mode: {label} must be {lo}-{hi} {unit}")
+        return None
+    return v
+
+
+def parse_form(form, current=None):
+    """(settings, errors) from the form of Meter Configuration -> General. A form without the Debug Mode fields keeps `current`."""
+    if current is not None and not any(k.startswith("dbg_") for k in form):
+        return dict(current), []
+    errors, out = [], dict(DEFAULTS)
+    out["periodic"] = form.get("dbg_periodic") == "on"
+    out["recon"] = form.get("dbg_recon") == "on"
+    unit = form.get("dbg_every_unit", "min")
+    if unit not in UNITS:
+        unit = "min"
+    n = _int(form, "dbg_every_n", "the time between two saves", 1, EVERY_MAX, errors, unit)
+    if n is not None:
+        secs = n * UNITS[unit]
+        if not EVERY_MIN <= secs <= EVERY_MAX:
+            errors.append("Debug Mode: save every 30 seconds to 1 day")
+        else:
+            out["every_s"] = secs
+    r = _int(form, "dbg_recon_n", "the wait after a reconnect", RECON_MIN, RECON_MAX, errors)
+    if r is not None:
+        out["recon_s"] = r
+    t = _int(form, "dbg_retries", "the number of retries", 0, RETRIES_MAX, errors, "times")
+    if t is not None:
+        out["retries"] = t
+    i = _int(form, "dbg_retry_n", "the retry interval", RETRY_MIN, RETRY_MAX, errors)
+    if i is not None:
+        out["retry_s"] = i
+    return out, errors
+
+
+# ---------------------------------------------------------------- the log
+def record(device, source, ok, tries=1, error=None):
+    """One entry: the info the meter sent last (ok) or the reason there is none."""
+    row = InfoLog(device_fk=device.id, ts=now(), source=source, ok=ok, tries=tries,
+                  info=dict(device.last_info or {}) if ok else {}, error=None if ok else (error or "Get Meter Info failed")[:200])
+    db.session.add(row)
+    db.session.flush()
+    Command.query.filter(Command.device_fk == device.id, Command.c == "get_info", Command.created_at < now() - 3600).delete(synchronize_session=False)   # (one per save would pile up)
+    extra = InfoLog.query.filter_by(device_fk=device.id).count() - MAX_ENTRIES
+    if extra > 0:
+        old = (InfoLog.query.filter_by(device_fk=device.id).order_by(InfoLog.ts, InfoLog.id).limit(extra).all())
+        for r in old:
+            db.session.delete(r)
+    db.session.commit()
+    return row
+
+
+def save_now(device, wait_s=10.0):
+    """[Save the Get Meter Info Now]: ask the meter, wait for its answer, store it. -> (ok, message)"""
+    if not hub.is_online(device.id):
+        record(device, "manual", False, 1, "The meter is offline")
+        return False, "The meter is offline: Get Meter Info failed (saved in the log)."
+    before = device.last_info_at
+    cmd, err = commands.issue(device, "get_info", {}, None)
+    if err is not None:
+        record(device, "manual", False, 1, f"The command was refused ({err})")
+        return False, f"Get Meter Info failed ({err}); saved in the log."
+    end = time.time() + wait_s
+    while time.time() < end:
+        time.sleep(0.4)
+        db.session.rollback()   # see what the connection thread of the meter committed
+        db.session.refresh(device)
+        if device.last_info_at != before:
+            record(device, "manual", True)
+            return True, "Get Meter Info saved in the log (tab Meter Info)."
+    record(device, "manual", False, 1, "The meter did not answer")
+    return False, "The meter did not answer: Get Meter Info failed (saved in the log)."
+
+
+# ---------------------------------------------------------------- the jobs (every 5 s, services/scheduler.py)
+def on_connect(device):
+    """The meter is back: save its info after the wait the user chose."""
+    cfg = get(device)
+    if cfg["recon"]:
+        JOBS[(device.id, "reconnect")] = {"due": now() + cfg["recon_s"], "left": 1 + cfg["retries"], "tries": 0, "sent_at": None, "before": None}
+
+
+def _fail_try(device, source, job, cfg, why):
+    job["sent_at"] = None
+    job["left"] -= 1
+    if job["left"] > 0:
+        job["due"] = now() + cfg["retry_s"]
+        return
+    JOBS.pop((device.id, source), None)
+    record(device, source, False, job["tries"], f"Get Meter Info failed: {why}")
+    log.info("Get Meter Info of %s failed after %d tries (%s): %s", device.device_id, job["tries"], source, why)
+
+
+def _work(device, source, job, cfg):
+    t = now()
+    if job["sent_at"] is not None:   # waiting for the answer
+        db.session.refresh(device)
+        if device.last_info_at != job["before"]:
+            JOBS.pop((device.id, source), None)
+            if source == "periodic":
+                _last_periodic[device.id] = t
+            record(device, source, True, job["tries"])
+        elif t - job["sent_at"] >= ANSWER_WAIT_S:
+            _fail_try(device, source, job, cfg, "the meter did not answer")
+        return
+    if job["due"] > t:
+        return
+    job["tries"] += 1
+    if not hub.is_online(device.id):
+        _fail_try(device, source, job, cfg, "the meter is offline")
+        return
+    job["before"] = device.last_info_at
+    cmd, err = commands.issue(device, "get_info", {}, None)
+    if err is not None:
+        _fail_try(device, source, job, cfg, f"the command was refused ({err})")
+        return
+    job["sent_at"] = t
+
+
+def run():
+    """Start the periodic rounds that are due and carry every running job one step on."""
+    rows = Setting.query.filter(Setting.key.like("debug.%")).all()
+    wanted = {}
+    for row in rows:
+        try:
+            pk = int(row.key.split(".", 1)[1])
+        except ValueError:
+            continue
+        wanted[pk] = row
+    for pk in list(wanted):
+        device = db.session.get(Device, pk)
+        if device is None or device.removed_at or device.purged:
+            continue
+        cfg = get(device)
+        t = now()
+        if cfg["periodic"] and (pk, "periodic") not in JOBS and hub.is_online(pk) and t - _last_periodic.get(pk, 0) >= cfg["every_s"]:
+            _last_periodic[pk] = t
+            JOBS[(pk, "periodic")] = {"due": t, "left": 1 + cfg["retries"], "tries": 0, "sent_at": None, "before": None}
+        for source in ("periodic", "reconnect"):
+            job = JOBS.get((pk, source))
+            if job is None:
+                continue
+            if (source == "periodic" and not cfg["periodic"]) or (source == "reconnect" and not cfg["recon"]):
+                JOBS.pop((pk, source), None)
+                continue
+            _work(device, source, job, cfg)
+    for k in [k for k in JOBS if k[0] not in wanted]:   # settings gone (meter removed)
+        JOBS.pop(k, None)

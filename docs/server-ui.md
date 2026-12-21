@@ -197,6 +197,33 @@ Detected from the meter firmware at pairing (`caps.mc`); see [multichannel.md](m
 - Every section has its own **Save** (it saves the whole page).
 - **Data clean-up** (server only, runs daily), three separate options: delete finished **Sessions**, **Historical Events**, **Historical Data** (power readings + hourly / daily summaries) older than N days.
 
+## Debug Mode and the Meter Info tab (server only, 1.2.15)
+
+**Meter Configuration → General → Debug Mode** (nothing is sent to the meter; the settings are saved with the form):
+
+| Setting | Range | Default |
+|---|---|---|
+| Save Get Meter Info every *N* sec / min / hours | 30 s - 1 day, only while the meter is online | off, 1 minute |
+| Save Get Meter Info when the device reconnects, after *N* s | 1 - 1800 s | off, 30 s |
+| Retry *N* times with interval *N* s | 0 - 10 times, 10 - 900 s | 3 times, 30 s |
+| **[Save the Get Meter Info Now]** | button: asks the meter and saves the answer | |
+
+The server asks the meter ("get_info", the same as the Info page button) and saves what it answers. A try that gets no answer within 20 s (or finds the meter offline) is repeated
+with the retry interval; when every try failed an entry **"Get Meter Info failed"** is saved (with the number of tries). The Info page button **Get meter info** only shows the
+details; it does not save them. The saved entries are in the new tab **Meter Info** of the Info page (after Historical Events and Sessions; admin and managers):
+time, source (Manual / Every N / Reconnect), result (Saved / Failed), firmware, signal, free and lowest heap, uptime, **last reset** (a CRASH or brownout is in red), waiting to send;
+**Details** shows the whole info of that entry. Like the Sessions tab: **filter** (source, result, last reset, time range, lowest heap, signal, text), **sort** (click a column head:
+ascending, descending, default), **multiple select** with *Download selected* (JSON = everything the meter sent, or CSV = the main fields plus the whole info as JSON),
+*Download shown* (CSV) and *Delete selected*. The newest 1000 entries are listed; the log keeps up to 5000 per meter (the oldest go). Table `InfoLog` (docs/data-model.md).
+
+## Historical data: time buttons and Historical Events
+
+- The **gear** at the left of the time buttons opens five rows "Duration past of [on] [number] [days / hours / minutes / seconds]". Each ticked row is a button
+  (default: 1 Hour, 1 Day, 1 Week = 7 days, 30 Days, and a fifth that is off); *All time* and *Custom* stay. A change is kept in this browser at once;
+  **Reset Option** brings back the default. The server gets `range=last&secs=N` (10 s - 3650 days).
+- **Historical Events** have a **Historical** button like the Sessions: it opens the Historical data chart on the time of that event (an ongoing event until now; an event shorter
+  than 10 minutes with 5 minutes before and after).
+
 ## Delete Historical Data (Info page, admin)
 
 **Delete data…** next to Export CSV in the Full View (not on the Meter page): a date range, the past N minutes / hours / days, or (Danger zone, with a confirmation tick) all Historical Data of the meter. Sessions and Historical Events are not touched; summaries are rebuilt from the readings that remain.

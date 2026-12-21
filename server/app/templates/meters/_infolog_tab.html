@@ -1,0 +1,61 @@
+{# Tab "Meter Info": the Get Meter Info answers saved by Debug Mode (Meter Configuration -> General). Filter, sort and select in the browser
+   (static/js/infolog.js), like the Sessions tab. #}
+<div class="tab-pane fade" id="tabInfoLog">
+  <div class="d-flex flex-wrap gap-2 align-items-center mb-3" id="ilFilter">
+    <select class="form-select form-select-sm w-auto" id="ilSrc"><option value="">Any source</option>{% for k, v in info_sources.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select>
+    <select class="form-select form-select-sm w-auto" id="ilOk"><option value="">Saved + failed</option><option value="1">Saved</option><option value="0">Failed</option></select>
+    <select class="form-select form-select-sm w-auto" id="ilReset"><option value="">Any last reset</option><option value="crash">CRASH</option><option value="restart">restart</option><option value="power on">power on</option><option value="brownout">brownout</option></select>
+    <span class="d-flex align-items-center gap-1 small">time <input type="datetime-local" class="form-control form-control-sm w-auto" id="ilFrom"> – <input type="datetime-local" class="form-control form-control-sm w-auto" id="ilTo"></span>
+    <span class="d-flex align-items-center gap-1 small">lowest heap (KB) <input type="number" min="0" class="form-control form-control-sm" style="width:80px" id="ilHmin" placeholder="min"> – <input type="number" min="0" class="form-control form-control-sm" style="width:80px" id="ilHmax" placeholder="max"></span>
+    <span class="d-flex align-items-center gap-1 small">signal (dBm) <input type="number" class="form-control form-control-sm" style="width:80px" id="ilRmin" placeholder="min"> – <input type="number" class="form-control form-control-sm" style="width:80px" id="ilRmax" placeholder="max"></span>
+    <input type="search" class="form-control form-control-sm w-auto" id="ilText" placeholder="Search text">
+    <button type="button" class="btn btn-sm btn-outline-secondary" id="ilClear">Clear</button>
+    <span class="small text-body-secondary ms-auto" id="ilCount"></span>
+  </div>
+  <div class="d-flex flex-wrap align-items-center gap-2 mb-2" id="ilBar">
+    <span class="small fw-semibold me-1"><span id="ilSel">0</span> selected</span>
+    <div class="btn-group btn-group-sm"><button class="btn btn-outline-primary" id="ilDlJson" disabled><i class="bi bi-filetype-json me-1"></i>Download selected (JSON)</button>
+      <button class="btn btn-outline-primary" id="ilDlCsv" disabled><i class="bi bi-filetype-csv me-1"></i>CSV</button></div>
+    <button class="btn btn-sm btn-outline-secondary" id="ilDlAll" title="All the entries shown by the filter"><i class="bi bi-download me-1"></i>Download shown</button>
+    <button class="btn btn-sm btn-outline-danger" id="ilDelete" disabled><i class="bi bi-trash me-1"></i>Delete selected</button>
+    <span class="small text-body-secondary">Turn the saving on in Meter Configuration → General → Debug Mode.</span>
+  </div>
+  <div class="table-responsive">
+  <table class="table table-sm align-middle" id="ilTable" data-url="{{ url_for('meters.infolog_download', pk=d.id) }}" data-del="{{ url_for('meters.infolog_delete', pk=d.id) }}" data-one="{{ url_for('meters.infolog_one', pk=d.id, eid=0) }}">
+    <thead><tr><th style="width:1%"><input class="form-check-input" type="checkbox" id="ilAll" title="Select all shown"></th>
+      <th class="pm-ilsort" data-key="ts">Time</th><th class="pm-ilsort" data-key="src">Source</th><th class="pm-ilsort" data-key="ok">Result</th><th class="pm-ilsort" data-key="fw">Firmware</th>
+      <th class="pm-ilsort" data-key="rssi">Signal</th><th class="pm-ilsort" data-key="heap">Free heap</th><th class="pm-ilsort" data-key="hmin">Lowest heap</th>
+      <th class="pm-ilsort" data-key="up">Uptime</th><th class="pm-ilsort" data-key="reset">Last reset</th><th class="pm-ilsort" data-key="outbox">Waiting</th><th></th></tr></thead>
+    <tbody>
+    {% for r in info_rows %}{% set i = r.info or {} %}
+      <tr class="pm-ilrow" data-id="{{ r.id }}" data-ts="{{ r.ts }}" data-src="{{ r.source }}" data-ok="{{ 1 if r.ok else 0 }}" data-fw="{{ i.get('fw') or '' }}"
+          data-rssi="{{ i.get('rssi') if i.get('rssi') is not none else '' }}" data-heap="{{ i.get('heap') if i.get('heap') is not none else '' }}" data-hmin="{{ i.get('heap_min') if i.get('heap_min') is not none else '' }}"
+          data-up="{{ i.get('uptime') if i.get('uptime') is not none else '' }}" data-reset="{{ (i.get('reset') or '')|lower }}" data-outbox="{{ i.get('outbox') if i.get('outbox') is not none else '' }}"
+          data-text="{{ ((i.get('reset') or '') ~ ' ' ~ (i.get('ssid') or '') ~ ' ' ~ (i.get('ip') or '') ~ ' ' ~ (r.error or ''))|lower }}">
+        <td><input class="form-check-input pm-il" type="checkbox" value="{{ r.id }}"></td>
+        <td class="text-nowrap">{{ r.ts|dt }}</td>
+        <td>{{ info_sources.get(r.source, r.source) }}</td>
+        <td>{% if r.ok %}<span class="badge text-bg-success">Saved</span>{% else %}<span class="badge text-bg-danger" title="{{ r.error }}">Failed</span>{% endif %}{% if r.tries > 1 %} <span class="small text-body-secondary">{{ r.tries }} tries</span>{% endif %}</td>
+        {% if r.ok %}
+        <td>{{ i.get('fw') or '–' }}</td>
+        <td class="text-nowrap">{% if i.get('rssi') is not none %}{{ i.get('rssi') }} dBm{% else %}–{% endif %}</td>
+        <td class="text-nowrap">{% if i.get('heap') is not none %}{{ (i.get('heap') / 1024)|round|int }} KB{% else %}–{% endif %}</td>
+        <td class="text-nowrap">{% if i.get('heap_min') is not none %}{{ (i.get('heap_min') / 1024)|round|int }} KB{% else %}–{% endif %}</td>
+        <td class="text-nowrap">{% if i.get('uptime') is not none %}{{ i.get('uptime')|duration }}{% else %}–{% endif %}</td>
+        <td class="small">{% set rs = i.get('reset') or '' %}{% if rs.startswith('CRASH') or rs.startswith('brownout') %}<span class="text-danger">{{ rs }}</span>{% else %}{{ rs or '–' }}{% endif %}</td>
+        <td>{% if i.get('outbox') is not none %}{{ i.get('outbox') }}{% else %}–{% endif %}</td>
+        {% else %}<td colspan="7" class="small text-danger">{{ r.error }}</td>{% endif %}
+        <td class="text-end text-nowrap">{% if r.ok %}<button type="button" class="btn btn-sm btn-outline-primary py-0 pm-ildetail" data-id="{{ r.id }}"><i class="bi bi-list-ul"></i> Details</button>{% endif %}</td>
+      </tr>
+    {% else %}
+      <tr class="pm-ilempty"><td colspan="12" class="text-body-secondary">Nothing saved yet. Turn on Debug Mode in Meter Configuration → General, or use [Save the Get Meter Info Now] there.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <div class="small text-body-tertiary">Times in {{ tz_label() }}. The newest 1000 entries are listed; the log keeps up to 5000 per meter.</div>
+  <div class="modal fade" id="ilModal" tabindex="-1"><div class="modal-dialog modal-dialog-scrollable"><div class="modal-content">
+    <div class="modal-header"><h5 class="modal-title"><i class="bi bi-cpu me-1"></i>Meter info <span class="small text-body-secondary" id="ilModalAt"></span></h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+    <div class="modal-body" id="ilModalBody"></div>
+  </div></div></div>
+</div>

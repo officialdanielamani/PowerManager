@@ -187,6 +187,12 @@ CSV export covers **exactly the range selected** in the history view (1 week sho
 Shown as "Wi-Fi signal (dBm)" in Historical data (average, strongest, weakest per bucket). Kept like the raw readings
 (retention, the meter's "Historical Data" clean-up, Delete Historical Data); not moved to an archive on a hardware change.
 
+## InfoLog (saved Get Meter Info, 1.2.15)
+
+`id`, `device_fk`, `ts`, `source` (manual | periodic | reconnect), `ok`, `tries`, `info` (JSON: what the meter sent, as `Device.last_info`), `error` (why it failed). Index
+(`device_fk`, `ts`). Up to 5000 rows per meter (the oldest go). Moves to the archive with a hardware change and is deleted with the meter. The Debug Mode settings are in the
+settings table, key `debug.<meter id>` (JSON).
+
 ## RelayLog (relay log, 1.2.14)
 
 `device_fk, gen, seq, ts, relay, state, why, detail, time_estimated`. One row per `rl` event of the meter (docs/protocol.md): `relay` = relay

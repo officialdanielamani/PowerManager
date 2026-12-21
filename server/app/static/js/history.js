@@ -10,12 +10,22 @@ PM.historyCard = function (opt, taredFn) {
   var colors = {w: '#0d6efd', a: '#fd7e14', v: '#198754', hz: '#d63384', pf: '#20c997', kwh: '#6f42c1'};
   var units = {w: 'W', a: 'A', v: 'V', hz: 'Hz', pf: 'PF', kwh: 'kWh'};
   var seriesName = {w: 'Power (W)', a: 'Current (A)', v: 'Voltage (V)', hz: 'Frequency (Hz)', pf: 'Power factor', kwh: 'Energy (kWh)', temp: 'Temperature (°C)', hum: 'Humidity (%RH)', wifi: 'Wi-Fi signal (dBm)', relaych: 'Relay (Channel)', relayaux: 'Relay (AUX)'};
+  var UNIT_SEC = {day: 86400, hour: 3600, minute: 60, second: 1};
+  var DEF_RANGES = [{on: true, n: 1, unit: 'hour'}, {on: true, n: 1, unit: 'day'}, {on: true, n: 7, unit: 'day'}, {on: true, n: 30, unit: 'day'}, {on: false, n: 1, unit: 'day'}];   // the five buttons of the gear
+  var ranges = DEF_RANGES.map(function (r) { return Object.assign({}, r); });
+  function rangeSecs(r) { return Math.max(10, Math.min(3650 * 86400, r.n * UNIT_SEC[r.unit])); }
+  function rangeLabel(r) {
+    if (r.unit === 'day' && r.n % 7 === 0) { var w = r.n / 7; return w + (w === 1 ? ' Week' : ' Weeks'); }
+    var u = r.unit.charAt(0).toUpperCase() + r.unit.slice(1);
+    return r.n + ' ' + u + (r.n === 1 ? '' : 's');
+  }
+  function presetIdx(k) { return /^p[0-4]$/.test(k || '') ? +k.charAt(1) : -1; }
   var DEF_SHORT = ['w', 'a', 'v'];   // the graph buttons of the Meter page (Full View: [Shortcut option])
   var tempColors = ['#dc3545', '#20c997', '#6610f2', '#fd7e14', '#0dcaf0', '#d63384', '#6c757d', '#198754'];
   var chPick = $('chPick'), cbs = chPick ? chPick.querySelectorAll('.ch-cb') : [], tot = $('chTotal');
   var firstCh = cbs.length ? +cbs[0].value : 0;
 
-  var state = {range: '1d', series: 'w', from: '', to: '', chs: [firstCh], total: false, over: [], rel: null, short: DEF_SHORT.slice()};   // over: overlay keys (Full View); rel: relay numbers shown (null = all); short: the Meter page's graph buttons
+  var state = {range: 'p1', series: 'w', from: '', to: '', chs: [firstCh], total: false, over: [], rel: null, short: DEF_SHORT.slice()};   // over: overlay keys (Full View); rel: relay numbers shown (null = all); short: the Meter page's graph buttons
   var custom = {};   // saved with "Save Option": line colours {key: '#rrggbb'} and hidden cards / columns {key: true}
   custom.colors = {}; custom.hide = {};
   var chart = null, last = null;
@@ -32,7 +42,12 @@ PM.historyCard = function (opt, taredFn) {
   }
   function applySaved(o) {
     if (!o || typeof o !== 'object') return;
-    if (['1h', '1d', '1w', '1m', 'all'].indexOf(o.range) >= 0) state.range = o.range;
+    if (Array.isArray(o.ranges)) o.ranges.slice(0, 5).forEach(function (r, i) {
+      if (r && typeof r === 'object' && UNIT_SEC[r.unit] && +r.n >= 1 && +r.n <= 99999) ranges[i] = {on: !!r.on, n: Math.floor(+r.n), unit: r.unit};
+    });
+    var oldMap = {'1h': 'p0', '1d': 'p1', '1w': 'p2', '1m': 'p3'};
+    if (oldMap[o.range]) o.range = oldMap[o.range];
+    if (o.range === 'all' || (presetIdx(o.range) >= 0 && ranges[presetIdx(o.range)].on)) state.range = o.range;
     if (o.series && document.querySelector('#seriesBtns [data-series="' + o.series + '"]')) state.series = o.series;   // (a relay series is checked again once the data is there)
     if (Array.isArray(o.chs)) state.chs = validChs(o.chs);
     state.total = !!o.total && !!tot;
@@ -44,6 +59,7 @@ PM.historyCard = function (opt, taredFn) {
   }
   function syncUi() {   // the buttons show the state
     document.querySelectorAll('#rangeBtns .active').forEach(function (x) { x.classList.remove('active'); });
+    syncRangeBtns();
     var rb = document.querySelector('#rangeBtns [data-range="' + state.range + '"]');
     if (rb) rb.classList.add('active');
     var cr = $('customRange');
@@ -55,6 +71,32 @@ PM.historyCard = function (opt, taredFn) {
     if (tot) tot.checked = state.total;
     chLabel();
   }
+  function syncRangeBtns() {   // the five buttons of the gear: label, shown or not
+    document.querySelectorAll('#rangeBtns [data-range^="p"]').forEach(function (b) {
+      var i = presetIdx(b.dataset.range);
+      if (i < 0) return;
+      b.textContent = rangeLabel(ranges[i]);
+      b.classList.toggle('d-none', !ranges[i].on);
+    });
+    var pi = presetIdx(state.range);
+    if (pi >= 0 && !ranges[pi].on) {   // the chosen button was switched off: the first one that is on (else All time)
+      var f = ranges.findIndex(function (r) { return r.on; });
+      state.range = f >= 0 ? 'p' + f : 'all';
+    }
+  }
+  function renderRangeMenu() {
+    var m = $('rangeMenu');
+    if (!m) return;
+    m.innerHTML = '<div class="small text-body-secondary px-1 pb-1">Duration past of (a button each; kept in this browser at once, [Reset Option] brings back the default)</div>' + ranges.map(function (r, i) {
+      return '<div class="d-flex align-items-center gap-1 mb-1"><input type="checkbox" class="form-check-input mt-0" data-ri="' + i + '" data-f="on"' + (r.on ? ' checked' : '') + '>' +
+        '<input type="number" min="1" max="99999" class="form-control form-control-sm" style="width:80px" data-ri="' + i + '" data-f="n" value="' + r.n + '">' +
+        '<select class="form-select form-select-sm w-auto" data-ri="' + i + '" data-f="unit">' + ['day', 'hour', 'minute', 'second'].map(function (u) {
+          return '<option value="' + u + '"' + (r.unit === u ? ' selected' : '') + '>' + u + 's</option>'; }).join('') + '</select></div>';
+    }).join('');
+  }
+  function keepRanges() {
+    try { var sv = readSaved() || {}; sv.ranges = ranges; localStorage.setItem(KEY, JSON.stringify(sv)); } catch (e) {}
+  }
   function chLabel() {
     if (!chPick) return;
     var names = Array.prototype.filter.call(cbs, function (c) { return c.checked; }).map(function (c) { return c.parentNode.textContent.trim(); });
@@ -62,14 +104,15 @@ PM.historyCard = function (opt, taredFn) {
   }
   function saveOptions() {
     try {
-      localStorage.setItem(KEY, JSON.stringify({range: state.range === 'custom' ? '1d' : state.range, series: state.series, chs: state.chs, total: state.total, over: full ? state.over : [], rel: state.rel, short: state.short,
+      localStorage.setItem(KEY, JSON.stringify({range: state.range === 'custom' ? 'p1' : state.range, ranges: ranges, series: state.series, chs: state.chs, total: state.total, over: full ? state.over : [], rel: state.rel, short: state.short,
                                                 colors: custom.colors, hide: custom.hide}));
       toast('Options saved in this browser: they are used the next time this meter\'s Historical data opens.', 'success');
     } catch (e) { toast('This browser does not allow saving (private mode?).', 'danger'); }
   }
   function resetOptions() {
     try { localStorage.removeItem(KEY); } catch (e) {}
-    state = {range: '1d', series: 'w', from: '', to: '', chs: [firstCh], total: false, over: [], rel: null, short: DEF_SHORT.slice()};
+    state = {range: 'p1', series: 'w', from: '', to: '', chs: [firstCh], total: false, over: [], rel: null, short: DEF_SHORT.slice()};
+    ranges = DEF_RANGES.map(function (r) { return Object.assign({}, r); }); renderRangeMenu();
     custom.colors = {}; custom.hide = {};
     resetPick();
     syncUi(); load();
@@ -78,7 +121,7 @@ PM.historyCard = function (opt, taredFn) {
 
   // ------------------------------------------------------------ data
   function query() {
-    var q = 'range=' + state.range + '&ch=' + state.chs.join(',') + (state.total ? '&total=1' : '') + (taredFn() ? '&tared=1' : '');
+    var pi = presetIdx(state.range), q = 'range=' + (pi >= 0 ? 'last&secs=' + rangeSecs(ranges[pi]) : state.range) + '&ch=' + state.chs.join(',') + (state.total ? '&total=1' : '') + (taredFn() ? '&tared=1' : '');
     if (state.range === 'custom') {
       q += '&from=' + encodeURIComponent(state.from) + '&to=' + encodeURIComponent(state.to);
       if (state.startTs && state.endTs) q += '&start_ts=' + state.startTs + '&end_ts=' + state.endTs;
@@ -535,6 +578,20 @@ PM.historyCard = function (opt, taredFn) {
       if (!isCustom) { state.range = b.dataset.range; state.startTs = state.endTs = null; load(); }
     });
   });
+  var rmenu = $('rangeMenu');
+  if (rmenu) rmenu.addEventListener('change', function (e) {
+    var i = +e.target.getAttribute('data-ri'), f = e.target.getAttribute('data-f');
+    if (isNaN(i) || !f) return;
+    var before = presetIdx(state.range) === i ? rangeSecs(ranges[i]) : null, wasOn = ranges[i].on;
+    if (f === 'on') ranges[i].on = e.target.checked;
+    else if (f === 'n') { var n = Math.floor(+e.target.value); ranges[i].n = n >= 1 && n <= 99999 ? n : ranges[i].n; e.target.value = ranges[i].n; }
+    else if (UNIT_SEC[e.target.value]) ranges[i].unit = e.target.value;
+    var cur = state.range;
+    syncRangeBtns(); keepRanges();
+    document.querySelectorAll('#rangeBtns .active').forEach(function (x) { x.classList.remove('active'); });
+    var nb = document.querySelector('#rangeBtns [data-range="' + state.range + '"]'); if (nb) nb.classList.add('active');
+    if (state.range !== cur || (before !== null && before !== rangeSecs(ranges[i]))) load();
+  });
   $('applyCustom').addEventListener('click', function () {
     state.range = 'custom'; state.startTs = state.endTs = null;
     state.from = $('fromIn').value; state.to = $('toIn').value; load();
@@ -577,7 +634,7 @@ PM.historyCard = function (opt, taredFn) {
       var h = doc.querySelector('#historyCard .card-header');
       if (h) {   // what the picture shows: channels and the range (the buttons are not in it)
         var chn = Array.prototype.filter.call(cbs, function (c) { return c.checked; }).map(function (c) { return c.parentNode.textContent.trim(); });
-        var rn = {'1h': '1 Hour', '1d': '1 Day', '1w': '1 Week', '1m': '1 Month', all: 'All time', custom: 'Custom range'}[state.range] || state.range;
+        var rn = presetIdx(state.range) >= 0 ? rangeLabel(ranges[presetIdx(state.range)]) : ({all: 'All time', custom: 'Custom range'}[state.range] || state.range);
         var sub = doc.createElement('div');
         sub.className = 'small text-body-secondary';
         sub.style.flexBasis = '100%';
@@ -661,8 +718,9 @@ PM.historyCard = function (opt, taredFn) {
   }
 
   applySaved(readSaved());
+  renderRangeMenu();
   syncUi();
   load();
-  setInterval(function () { if (state.range === '1h' || state.range === '1d') load(); }, 60000);
+  setInterval(function () { var pi = presetIdx(state.range); if (pi >= 0 && rangeSecs(ranges[pi]) <= 86400) load(); }, 60000);
   return {load: load};
 };

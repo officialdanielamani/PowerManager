@@ -252,6 +252,21 @@ class WifiSample(db.Model):
     __table_args__ = (db.UniqueConstraint("device_fk", "ts", name="uq_wifi_sample"),)
 
 
+class InfoLog(db.Model):
+    """A saved "Get Meter Info" (Meter Configuration -> General -> Debug Mode; the tab "Meter Info" of the Info page).
+    source: manual (button), periodic (every N), reconnect (after the meter came back). ok = False: the meter did not answer
+    (error says why, tries = how many attempts were made)."""
+    id = db.Column(db.Integer, primary_key=True)
+    device_fk = db.Column(db.Integer, db.ForeignKey("device.id"), nullable=False)
+    ts = db.Column(db.Integer, nullable=False, default=now)
+    source = db.Column(db.String(12), nullable=False, default="manual")
+    ok = db.Column(db.Boolean, nullable=False, default=True)
+    tries = db.Column(db.Integer, nullable=False, default=1)
+    info = db.Column(db.JSON, nullable=False, default=dict)
+    error = db.Column(db.String(200))
+    __table_args__ = (db.Index("ix_infolog_dev_ts", "device_fk", "ts"),)
+
+
 class RelayLog(db.Model):
     """One real change of a relay output (event "rl" of the meter, docs/protocol.md "Relay log"). relay = number across all
     relay boards (the label "Board A relay 2" comes from the hardware profile), 0 = every relay went off because the meter

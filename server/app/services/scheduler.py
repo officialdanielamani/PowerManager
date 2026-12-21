@@ -5,7 +5,7 @@ from apscheduler.schedulers.background import BackgroundScheduler
 
 from ..extensions import db
 from ..models import Device, Incident, now
-from . import devconfig, fwschedule, ingest, notify, notify_limits, rollup
+from . import devconfig, fwschedule, infolog, ingest, notify, notify_limits, rollup
 
 log = logging.getLogger(__name__)
 _scheduler = None
@@ -123,6 +123,7 @@ def start(app):
     sch.add_job(wrap(ingest.flush_pending_offline), "interval", seconds=5, id="offline_grace")
     sch.add_job(wrap(check_disconnected), "interval", seconds=60, id="disconnected")
     sch.add_job(wrap(notify_limits.run), "interval", seconds=30, id="notify_limits")
+    sch.add_job(wrap(infolog.run), "interval", seconds=5, id="debug_info")
     sch.add_job(wrap(fwschedule.run), "interval", seconds=30, id="fw_schedule")
     sch.add_job(wrap(run_rollups), "interval", minutes=5, id="rollups")
     sch.add_job(wrap(rollup.retention), "cron", hour=3, minute=17, id="retention")

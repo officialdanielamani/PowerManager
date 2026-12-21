@@ -12,10 +12,10 @@ from flask import (Blueprint, Response, abort, flash, jsonify, redirect, render_
 from flask_login import current_user, login_required
 
 from ..extensions import db
-from ..models import (Command, Device, Event, Incident, Measurement, MeterViewer, Notification,
+from ..models import (Command, Device, Event, Incident, InfoLog, Measurement, MeterViewer, Notification,
                       NotificationRule, User,
                       PairingCode, RawMeasurement, RelayLog, Rollup, RollupDirty, Session, Temperature, WifiSample, now)
-from ..services import access, auxcfg, commands, devconfig, mqtt_bridge, history, hub, incidents, ingest, lifecycle, notify, relaylog, sessmerge, settings, validation
+from ..services import access, auxcfg, commands, devconfig, infolog, mqtt_bridge, history, hub, incidents, ingest, lifecycle, notify, relaylog, sessmerge, settings, validation
 from ..services import calib as calib_svc
 from ..services import nextsession
 from ..services import repair as repair_svc
@@ -345,6 +345,8 @@ def configure(pk):
         errors += cfg_errors
         currency, price, err = _parse_price(form)
         errors += [err] if err else []
+        debug_cfg, debug_errors = infolog.parse_form(form, infolog.get(device))
+        errors += debug_errors
         owner = device.owner_fk
         if current_user.is_admin and "owner" in form:
             oid = form.get("owner", type=int)
@@ -360,6 +362,7 @@ def configure(pk):
             else:
                 retention[key] = (form.get(f"{key}_autodel") == "on", int(raw))
         if not errors:
+            infolog.save(device, debug_cfg)
             device.data_autodel, device.data_autodel_days = retention["data"]
             device.sessions_autodel, device.sessions_autodel_days = retention["sessions"]
             device.events_autodel, device.events_autodel_days = retention["events"]
@@ -397,7 +400,10 @@ def configure(pk):
                 return redirect(url_for("meters.configure", pk=device.id))   # stay on the configuration (same tab)
     cfg = device.cfg or devconfig.default_for(device)
     dur = int(cfg.get("dur_min", 1440))
+    debug_cfg = debug_cfg if errors and request.method == "POST" else infolog.get(device)
+    every_n, every_unit = infolog.split_every(debug_cfg["every_s"])
     return render_template("meters/configure.html", d=device, cfg=cfg, errors=errors,
+                           debug=debug_cfg, debug_every=(every_n, every_unit), debug_limits=infolog,
                            waiting=waiting, online=hub.is_online(device.id), kwh_actions=devconfig.KWH_ACTIONS,
                            protect_actions=devconfig.PROTECT_ACTIONS, kwh_action_of=devconfig.kwh_action,
                            viewers=_viewers(), linked={v.user_fk: v for v in MeterViewer.query.filter_by(device_fk=device.id)},
@@ -595,13 +601,79 @@ def resync(pk):
 @staff_required
 def device_info(pk):
     d = _device(pk)
-    info = dict(d.last_info or {})
-    # Meter clock / DS3231 time, shown in the server's display time zone.
+    return jsonify(at=d.last_info_at, at_local=settings.fmt_ts(d.last_info_at), info=_info_view(d.last_info), online=hub.is_online(d.id))
+
+
+def _info_view(raw):
+    """The info of a meter for the page: the meter clock / DS3231 time are also shown in the server's display time zone."""
+    info = dict(raw or {})
     for k in ("clock", "rtc"):
         if isinstance(info.get(k), int):
             info[k + "_local"] = settings.fmt_ts(info[k]) if info[k] else None
-    return jsonify(at=d.last_info_at, at_local=settings.fmt_ts(d.last_info_at), info=info,
-                   online=hub.is_online(d.id))
+    return info
+
+
+@bp.post("/<int:pk>/infolog/save")
+@staff_required
+def infolog_save(pk):
+    """Meter Configuration -> General -> Debug Mode -> [Save the Get Meter Info Now]."""
+    device = _device(pk)
+    ok, message = infolog.save_now(device)
+    return jsonify(ok=ok, message=message), 200
+
+
+def _infolog_rows(device, ids=None):
+    q = InfoLog.query.filter(InfoLog.device_fk == device.id)
+    if ids is not None:
+        q = q.filter(InfoLog.id.in_(ids or [-1]))
+    return q.order_by(InfoLog.ts.desc(), InfoLog.id.desc())
+
+
+@bp.get("/<int:pk>/infolog/<int:eid>")
+@staff_required
+def infolog_one(pk, eid):
+    device = _device(pk, allow_removed=True)
+    row = InfoLog.query.filter_by(id=eid, device_fk=device.id).first_or_404()
+    return jsonify(at=row.ts, at_local=settings.fmt_ts(row.ts), source=row.source, ok=row.ok, tries=row.tries, error=row.error, info=_info_view(row.info))
+
+
+@bp.post("/<int:pk>/infolog/delete")
+@staff_required
+def infolog_delete(pk):
+    device = _device(pk, allow_removed=True)
+    body = request.get_json(silent=True) or {}
+    ids = [int(i) for i in body.get("ids", []) if str(i).isdigit()]
+    n = InfoLog.query.filter(InfoLog.device_fk == device.id, InfoLog.id.in_(ids or [-1])).delete(synchronize_session=False)
+    db.session.commit()
+    return jsonify(ok=True, deleted=n, message=f"Deleted {n} saved Meter Info entr{'y' if n == 1 else 'ies'}")
+
+
+CSV_INFO = [("fw", "Firmware"), ("hw", "Hardware"), ("link", "Connection"), ("ssid", "Wi-Fi"), ("rssi", "Signal dBm"), ("ip", "IP"), ("heap", "Free heap B"),
+            ("heap_min", "Lowest heap B"), ("uptime", "Uptime s"), ("reset", "Last reset"), ("boot", "Boot count"), ("outbox", "Waiting to send"),
+            ("stack", "Memory"), ("flash", "Flash"), ("nvs", "NVS"), ("time_src", "Time source")]
+
+
+@bp.get("/<int:pk>/infolog/download")
+@staff_required
+def infolog_download(pk):
+    """Selected entries (or all) of the Meter Info log as JSON (everything the meter sent) or CSV (the main fields + the whole info as JSON)."""
+    device = _device(pk, allow_removed=True)
+    ids = [int(i) for i in (request.args.get("ids") or "").split(",") if i.strip().isdigit()] if request.args.get("ids") else None
+    rows = list(reversed(_infolog_rows(device, ids).all()))   # oldest first
+    name = f"meter-info-{device.device_id}"
+    if request.args.get("fmt") == "json":
+        data = [{"time": settings.fmt_ts(r.ts), "ts": r.ts, "source": r.source, "ok": r.ok, "tries": r.tries, "error": r.error, "info": _info_view(r.info)} for r in rows]
+        return Response(json.dumps(data, indent=1, ensure_ascii=False), mimetype="application/json",
+                        headers={"Content-Disposition": f'attachment; filename="{name}.json"'})
+    out = io.StringIO()
+    w = csv.writer(out)
+    w.writerow(["time_utc", f"time_local ({settings.get('timezone')})", "source", "result", "tries", "error"] + [c[1] for c in CSV_INFO] + ["info_json"])
+    for r in rows:
+        info = r.info or {}
+        w.writerow([datetime.fromtimestamp(r.ts, timezone.utc).strftime("%Y-%m-%d %H:%M:%S"), settings.fmt_ts(r.ts), infolog.SOURCES.get(r.source, r.source),
+                    "ok" if r.ok else "failed", r.tries, r.error or ""] + [info.get(c[0], "") if not isinstance(info.get(c[0]), (dict, list)) else json.dumps(info.get(c[0]))
+                                                                           for c in CSV_INFO] + [json.dumps(info, ensure_ascii=False) if info else ""])
+    return Response(out.getvalue(), mimetype="text/csv", headers={"Content-Disposition": f'attachment; filename="{name}.csv"'})
 
 
 @bp.post("/<int:pk>/incidents/delete")
@@ -872,6 +944,7 @@ def info(pk):
                            pagination=pagination, incident_types=incidents.TYPES, sel_types=types,
                            f_from=request.args.get("from", ""), f_to=request.args.get("to", ""),
                            detail_text=incident_detail_text, sessions=sessions, now=now(), tz_offset_s=_tz_offset_s(),
+                           info_rows=_infolog_rows(device).limit(1000).all() if access.can_manage(current_user, device) else [], info_sources=infolog.SOURCES,
                            cfg=device.cfg or {}, allowed=allowed,
                            channels=[c for c in device.channels if allowed is None or c.idx in allowed],
                            price=settings.price(device) if access.can_price(current_user) else (None, None),
@@ -917,6 +990,10 @@ def _range_args(device):
     rng = request.args.get("range", "1d")
     # Exact epoch range (e.g. "Historical" on a session row) wins over the minute-precision inputs.
     start_ts, end_ts = request.args.get("start_ts", type=int), request.args.get("end_ts", type=int)
+    if rng == "last":   # the time buttons of the Historical data gear: the past N seconds
+        secs = max(10, min(3650 * 86400, request.args.get("secs", 86400, type=int) or 86400))
+        t = now()
+        return t - secs, t
     if rng == "custom" and start_ts and end_ts and start_ts < end_ts:
         return start_ts, end_ts
     start = settings.local_to_epoch(request.args.get("from", ""))
