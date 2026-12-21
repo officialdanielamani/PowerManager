@@ -861,8 +861,9 @@ static void sendInfo() {
   doc["stack"] = sys::stackReport();
   doc["relay_sw"] = control::relaySwitches();
   doc["i2c_recov"] = i2cbus::recoveries();  // times a stuck I2C bus had to be freed since start
-  doc["reset"] = String(sys::resetReason()) + (sys::safeMode ? " - SAFE MODE (mesh + DS3231 off)" : "") +
-                 (sys::crashText()[0] ? String(" [") + sys::crashText() + "]" : String());
+  doc["reset"] = sys::lastReset() + (sys::safeMode ? " - SAFE MODE (mesh + DS3231 off)" : "");  // an error stays until replaced / cleared
+  doc["boot_reset"] = String(sys::resetReason()) + (sys::crashText()[0] ? String(" [") + sys::crashText() + "]" : String());  // this boot only
+  if (sys::errorKept()) doc["reset_kept"] = true;
   if (battery::enabled()) {
     float v = battery::volts();
     doc["bat_v"] = serialized(String(v, 2));
@@ -916,6 +917,7 @@ static void handleCommand(JsonObject m) {
     control::endSession();
   } else if (!strcmp(c, "ota")) {
     ok = ota::onCommand(m, err);  // docs/protocol.md §14.3
+    if (ok) sys::setPending(1, m["note"] | "");
   } else if (!strcmp(c, "sensor_check")) {
     // Zero & Tare wizard: measure the raw values for >= 10 readings (>= 10 s); the result comes as an event
     // "sensor_check" (docs/protocol.md §13.1). This meter has one channel (0).
@@ -932,8 +934,12 @@ static void handleCommand(JsonObject m) {
       err = "bad_delay";
     } else {
       control::scheduleReboot(s);
+      sys::setPending(2, m["note"] | "");
     }
+  } else if (!strcmp(c, "clear_reset")) {
+    sys::clearLastReset(m["note"] | "");
   } else if (!strcmp(c, "reboot_cancel")) {
+    sys::setPending(0, "");
     ok = control::cancelReboot();
     if (!ok) err = "no_reboot";
   } else if (!strcmp(c, "get_state")) {

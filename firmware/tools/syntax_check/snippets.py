@@ -23,6 +23,7 @@ namespace rbamp { uint8_t scan(uint8_t *, uint8_t) { return 0; } bool scanFloode
 namespace control { bool anySessionRunning() { return false; }
                     bool startSensorCheck(uint8_t, uint8_t, const char *&) { return true; } }
 namespace i2cbus { bool probe(uint8_t) { return false; } bool present(uint8_t) { return false; } }
+namespace sys { void setPending(uint8_t, const char *) {} void clearLastReset(const char *) {} }
 ''' + helpers + '''
 static void handle(JsonObject m) {
   const char *c = m["c"] | "";
@@ -63,6 +64,7 @@ b = pz.index('  } else if (!strcmp(c, "send_now")) {')
 open(os.path.join(out, "pzem_net_snippet.cpp"), "w", encoding="utf-8").write('''#include "Arduino.h"
 #include <ArduinoJson.h>
 namespace control { bool startSensorCheck(uint8_t, uint8_t, const char *&) { return true; } }
+namespace sys { void setPending(uint8_t, const char *) {} void clearLastReset(const char *) {} }
 static void handle(JsonObject m) {
   const char *c = m["c"] | "";
   const char *err = nullptr;

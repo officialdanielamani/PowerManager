@@ -1,6 +1,11 @@
 # Changelog
 
-Server and firmware share the version number (1.2.15); the server needs firmware 1.2.12 or newer.
+Server and firmware share the version number (1.2.16); the server needs firmware 1.2.12 or newer.
+
+## 1.2.16
+
+- **Firmware (both): "Last reset" keeps an error.** A crash, watchdog or brownout stays in Get Meter Info → Last reset across normal restarts until a new error replaces it or the server clears it (new command `clear_reset`); *This boot* shows the reason of the latest boot (`boot_reset`). A restart the server asked for says so: *Firmware update (admin 2026-12-21 14:02)*, *Get reboot server (admin …)*; after the clear: *Clear by server (admin …)*. The server sends who and when (`note`) with the reboot, firmware update and clear commands.
+- **Debug Mode:** button **Clear Last reset** saves the Get Meter Info first (source "Before clear", with who and when), then clears the error on the meter.
 
 ## 1.2.15
 

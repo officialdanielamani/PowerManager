@@ -6,6 +6,7 @@
 #include <esp_attr.h>
 #include <esp_idf_version.h>
 #include <esp_system.h>
+#include <Preferences.h>
 
 #include "app_state.h"
 #include "outbox.h"
@@ -30,7 +31,26 @@ void factoryReset(const char *why) {
   ESP.restart();
 }
 
+static uint8_t pendKind = 0;      // a restart the server asked for (RAM until the restart)
+static char pendNote[48] = "";
+static uint32_t pendMs = 0;
+void setPending(uint8_t kind, const char *note) {
+  pendKind = kind;
+  strncpy(pendNote, note ? note : "", sizeof(pendNote) - 1);
+  pendNote[sizeof(pendNote) - 1] = 0;
+  pendMs = millis();
+}
+static void commitPending() {  // written to flash only now, just before the restart (a cancelled / failed request leaves nothing)
+  if (!pendKind || millis() - pendMs > 3600000UL) return;
+  Preferences p;
+  if (!p.begin("rst", false)) return;
+  p.putUChar("rk", pendKind);
+  p.putString("rn", pendNote);
+  p.end();
+}
+
 void reboot(uint32_t delayMs) {
+  commitPending();
   delay(delayMs);
   ESP.restart();
 }
@@ -85,6 +105,10 @@ struct CrashInfo {
 RTC_NOINIT_ATTR static CrashInfo crash;
 bool safeMode = false;
 static esp_reset_reason_t reason = ESP_RST_UNKNOWN;
+static String stickyErr;   // an error of an earlier (or this) boot, kept until a new error or the server clears it
+static String bootNote;    // this boot was asked by the server: "Firmware update (admin 2026-12-21 14:02)"
+static String clearedTxt;  // after clear_reset, until the next boot
+static bool crashedNow = false;
 static char crashTxt[200] = "";  // where the previous run crashed (shown on the meter info page)
 const char *crashText() { return crashTxt; }
 static const char *SLOT_NAMES[CR_COUNT] = {"boot step", "loop", "net", "web", "control", "led"};
@@ -96,6 +120,7 @@ void crumb(uint8_t slot, const char *where) {
 }
 
 const char *resetReason() {
+  if (reason == ESP_RST_SW && bootNote.length()) return bootNote.c_str();
   switch (reason) {
     case ESP_RST_POWERON: return "power on";
     case ESP_RST_EXT: return "reset pin";
@@ -111,6 +136,22 @@ const char *resetReason() {
 #endif
     default: return "unknown";
   }
+}
+
+String lastReset() {
+  if (stickyErr.length()) return stickyErr;
+  if (clearedTxt.length()) return clearedTxt;
+  return String(resetReason());
+}
+bool errorKept() { return stickyErr.length() && !crashedNow; }
+void clearLastReset(const char *note) {
+  Preferences p;
+  if (p.begin("rst", false)) {
+    p.remove("err");
+    p.end();
+  }
+  stickyErr = "";
+  clearedTxt = String("Clear by server") + (note && note[0] ? String(" (") + note + ")" : String());
 }
 
 void bootCheck() {
@@ -135,6 +176,28 @@ void bootCheck() {
   } else {
     crash.streak = valid ? crash.streak : 0;
     if (reason == ESP_RST_POWERON || reason == ESP_RST_EXT) crash.streak = 0;
+  }
+  crashedNow = crashed;
+  {  // restart asked by the server (noted before it) and the error that stays in "Last reset"
+    Preferences p;
+    if (p.begin("rst", false)) {
+      uint8_t rk = p.getUChar("rk", 0);
+      String rn = rk ? p.getString("rn", "") : String();
+      if (rk) {
+        p.remove("rk");
+        p.remove("rn");
+      }
+      if (crashed) {
+        String e = String(resetReason()) + (crashTxt[0] ? String(" [") + crashTxt + "]" : String());
+        if (e.length() > 230) e = e.substring(0, 230);
+        p.putString("err", e);
+        stickyErr = e;
+      } else {
+        stickyErr = p.getString("err", "");
+      }
+      p.end();
+      if (reason == ESP_RST_SW && rk) bootNote = String(rk == 1 ? "Firmware update" : "Get reboot server") + (rn.length() ? " (" + rn + ")" : "");
+    }
   }
   safeMode = crash.streak >= 3;
   if (safeMode)

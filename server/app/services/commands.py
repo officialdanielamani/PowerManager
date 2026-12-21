@@ -4,8 +4,8 @@ from ..models import Command, now
 from . import hub, restarts
 
 KNOWN = {"relay", "aux", "renew", "end", "send_now", "reset_trip", "get_state", "remove", "disable", "enable", "get_info",
-         "set_mqtt", "set_wifi", "hw_profile", "hw_cancel", "i2c_scan", "rbamp_addr", "sensor_check", "ota", "reboot", "reboot_cancel", "add_energy"}
-NEEDS_WATCHER = {"i2c_scan", "rbamp_addr", "sensor_check", "ota", "reboot", "reboot_cancel"}  # only useful while someone waits for the answer: never queued
+         "set_mqtt", "set_wifi", "hw_profile", "hw_cancel", "i2c_scan", "rbamp_addr", "sensor_check", "ota", "reboot", "reboot_cancel", "add_energy", "clear_reset"}
+NEEDS_WATCHER = {"i2c_scan", "rbamp_addr", "sensor_check", "ota", "reboot", "reboot_cancel", "clear_reset"}  # only useful while someone waits for the answer: never queued
 SECRET = {"set_mqtt", "set_wifi"}  # carry a password: wiped from the stored command once it is acknowledged
 QUEUE_MAX_AGE_S = 7 * 86400
 
@@ -103,6 +103,8 @@ def issue(device, c, params=None, user=None):
                 continue
             old.cancelled = True
             old.params = _scrub(old.params)
+    if c in ("reboot", "ota", "clear_reset"):   # the meter keeps who and when in its "Last reset" (firmware 1.2.16 and newer)
+        params = dict(params, note=restarts.who_when(user))
     cmd = Command(device_fk=device.id, c=c, params=params,
                   created_by=user.id if user else None)
     db.session.add(cmd)

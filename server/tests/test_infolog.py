@@ -236,3 +236,33 @@ def test_restart_cause_from_the_server(app, meter, monkeypatch):
         db.session.commit()
         row = infolog.record(d, "manual", True)
         assert "Restart command from the server" in row.info["restart_cause"]
+
+
+def test_clear_last_reset_saves_first_then_clears(app, meter, monkeypatch):
+    d, sent = meter
+    with app.app_context():
+        from types import SimpleNamespace
+        admin_u = SimpleNamespace(username="admin", id=None)
+        d = db.session.get(Device, d.id)
+        monkeypatch.setattr(infolog.time, "sleep", lambda s: None)
+        issued = []
+        monkeypatch.setattr(infolog.commands, "issue", lambda dev, c, params=None, user=None: (issued.append((c, user)), answer(dev, reset="CRASH (task watchdog) [up 20 s]", uptime=900) if c == "get_info" else None, (None, None))[2])
+        ok, msg = infolog.clear_last_reset(d, admin_u)
+        assert ok and [c for c, _ in issued] == ["get_info", "clear_reset"], msg
+        row = InfoLog.query.filter_by(device_fk=d.id, source="clear").one()
+        assert row.ok and "CRASH" in row.info["reset"] and row.info["cleared_by"].startswith("admin ")
+        issued.clear()
+        monkeypatch.setattr(hub, "is_online", lambda _pk: False)   # offline: nothing is cleared (the error would be lost)
+        ok, msg = infolog.clear_last_reset(d, admin_u)
+        assert not ok and msg.startswith("Not cleared") and not [c for c, _ in issued if c == "clear_reset"]
+
+
+def test_command_notes_who_and_when(app, meter):
+    from app.services import commands, restarts
+    from types import SimpleNamespace
+    d, sent = meter
+    with app.app_context():
+        u = SimpleNamespace(username="admin")
+        d = db.session.get(Device, d.id)
+        assert restarts.who_when(u).startswith("admin 20") and len(restarts.who_when(None)) <= 47 and restarts.who_when(None).startswith("server ")
+        assert restarts.cause(d, {"reset": "CRASH", "boot_reset": "Firmware update (admin 2026-12-21 14:02)", "uptime": 5}, 1000) == "Asked by the server: Firmware update (admin 2026-12-21 14:02)"

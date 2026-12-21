@@ -623,6 +623,15 @@ def _info_view(raw, device=None, at=None):
     return info
 
 
+@bp.post("/<int:pk>/infolog/clear")
+@staff_required
+def infolog_clear(pk):
+    """Meter Configuration -> General -> Debug Mode -> [Clear Last reset]: save the info, then clear the error on the meter."""
+    device = _device(pk)
+    ok, message = infolog.clear_last_reset(device, current_user)
+    return jsonify(ok=ok, message=message), 200
+
+
 @bp.post("/<int:pk>/infolog/save")
 @staff_required
 def infolog_save(pk):

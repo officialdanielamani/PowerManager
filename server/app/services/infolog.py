@@ -26,7 +26,7 @@ DEL_MAX = 3650
 ANSWER_WAIT_S = 20          # how long the meter gets to answer one try
 MAX_ENTRIES = 5000          # per meter: the oldest go
 UNITS = {"sec": 1, "min": 60, "hours": 3600}
-SOURCES = {"manual": "Manual", "periodic": "Every N", "reconnect": "Reconnect", "scheduled": "Scheduled"}
+SOURCES = {"manual": "Manual", "clear": "Before clear", "periodic": "Every N", "reconnect": "Reconnect", "scheduled": "Scheduled"}
 SCHED_WINDOW_S = 600        # a scheduled save that is later than this (server was down) is skipped for that day
 DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
@@ -164,10 +164,11 @@ def cleanup():
 
 
 # ---------------------------------------------------------------- the log
-def record(device, source, ok, tries=1, error=None):
+def record(device, source, ok, tries=1, error=None, extra=None):
     """One entry: the info the meter sent last (ok) or the reason there is none."""
     info = dict(device.last_info or {}) if ok else {}
     if ok:
+        info.update(extra or {})
         why = restarts.cause(device, info, device.last_info_at)   # "restart": did the server ask for it?
         if why:
             info["restart_cause"] = why
@@ -185,15 +186,15 @@ def record(device, source, ok, tries=1, error=None):
     return row
 
 
-def save_now(device, wait_s=10.0):
+def save_now(device, wait_s=10.0, source="manual", extra=None):
     """[Save the Get Meter Info Now]: ask the meter, wait for its answer, store it. -> (ok, message)"""
     if not hub.is_online(device.id):
-        record(device, "manual", False, 1, "The meter is offline")
+        record(device, source, False, 1, "The meter is offline")
         return False, "The meter is offline: Get Meter Info failed (saved in the log)."
     before = device.last_info_at
     cmd, err = commands.issue(device, "get_info", {}, None)
     if err is not None:
-        record(device, "manual", False, 1, f"The command was refused ({err})")
+        record(device, source, False, 1, f"The command was refused ({err})")
         return False, f"Get Meter Info failed ({err}); saved in the log."
     end = time.time() + wait_s
     while time.time() < end:
@@ -201,10 +202,22 @@ def save_now(device, wait_s=10.0):
         db.session.rollback()   # see what the connection thread of the meter committed
         db.session.refresh(device)
         if device.last_info_at != before:
-            record(device, "manual", True)
+            record(device, source, True, extra=extra)
             return True, "Get Meter Info saved in the log (tab Meter Info)."
-    record(device, "manual", False, 1, "The meter did not answer")
+    record(device, source, False, 1, "The meter did not answer")
     return False, "The meter did not answer: Get Meter Info failed (saved in the log)."
+
+
+def clear_last_reset(device, user):
+    """[Clear Last reset]: save the Get Meter Info first (the error is kept in the log), then tell the meter to clear it. -> (ok, message)"""
+    who = restarts.who_when(user)
+    ok, msg = save_now(device, source="clear", extra={"cleared_by": who})
+    if not ok:
+        return False, "Not cleared: " + msg
+    cmd, err = commands.issue(device, "clear_reset", {}, user)
+    if err is not None:
+        return False, f"The info was saved, but the meter was not told to clear it ({err})."
+    return True, f"Get Meter Info saved in the log, then the meter was told to clear its Last reset ({who})."
 
 
 # ---------------------------------------------------------------- the jobs (every 5 s, services/scheduler.py)

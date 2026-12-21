@@ -185,7 +185,7 @@ def test_reboot_and_get_data_buttons(app, admin, mc, online):
     assert admin.post(f"/meters/{mc}/action", json={"action": "reboot_cancel"}).get_json()["ok"]
     with app.app_context():
         cmds = [(c.c, c.params) for c in Command.query.filter_by(device_fk=mc).order_by(Command.id)]
-    assert ("reboot", {"delay_s": 90}) in cmds and ("reboot_cancel", {}) in cmds
+    assert any(c == "reboot" and p.get("delay_s") == 90 and p.get("note", "").startswith("admin ") for c, p in cmds) and ("reboot_cancel", {}) in cmds
 
 
 def test_when_the_previous_session_ended(app, admin, mc, online):

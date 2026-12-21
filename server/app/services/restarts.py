@@ -27,6 +27,12 @@ def _load(device):
     return v if isinstance(v, list) else []
 
 
+def who_when(user=None):
+    """"admin 2026-12-21 14:02": who asked and when (server time zone), at most 47 characters; the meter shows it in "Last reset"."""
+    name = (getattr(user, "username", None) or "server")[:24]
+    return f"{name} {settings.fmt_ts(now(), with_seconds=False)}"
+
+
 def note(device, kind, user=None, **detail):
     """A restart asked by the server: kind "reboot" (detail delay_s) or "update" (detail ver_from, ver_to)."""
     rows = _load(device)
@@ -37,8 +43,11 @@ def note(device, kind, user=None, **detail):
 def cause(device, info, at):
     """Text for the restart that the Get Meter Info `info` (received at `at`) shows: its last reset is "restart" -> who asked.
     None for any other reset (power on, crash, brownout ...: the reset text says it)."""
-    reset = (info or {}).get("reset") or ""
-    up = (info or {}).get("uptime")
+    info = info or {}
+    reset = info.get("boot_reset") or info.get("reset") or ""   # firmware 1.2.16+: boot_reset = this boot only, reset = the error that stays
+    if reset.startswith(("Firmware update", "Get reboot server")):   # the meter itself knows who asked
+        return f"Asked by the server: {reset}"
+    up = info.get("uptime")
     if reset != "restart" or not isinstance(up, int) or not at:
         return None
     boot = at - up

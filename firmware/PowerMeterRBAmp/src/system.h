@@ -18,7 +18,13 @@ void crumb(uint8_t slot, const char *where);
 void bootCheck();          // first thing in setup(): reset reason + report of the previous crash
 void bootDone();           // end of setup()
 void tick();               // from loop(): uptime / heap for the crash report, clears the crash streak
-const char *resetReason(); // of this boot
+const char *resetReason(); // of this boot ("restart", "Firmware update (user time)", "Get reboot server (user time)", "CRASH ...")
+// "Last reset" of Get Meter Info: an error (crash, watchdog, brownout) stays there across normal restarts until a new error
+// replaces it or the server clears it (clear_reset); otherwise it is the reason of this boot.
+String lastReset();
+bool errorKept();          // lastReset() is an error of an earlier boot
+void setPending(uint8_t kind, const char *note);  // a restart the server asked for: 1 = firmware update, 2 = reboot command, 0 = cancelled; note = "user date time"
+void clearLastReset(const char *note);            // command clear_reset
 const char *crashText();   // where each task was when the previous run crashed ("" = no crash)
 // Safe mode: after 3 crashes in a row within 2 min of boot, the next boot skips the mesh and the
 // DS3231 so the meter keeps working (and reporting) while the cause is found.

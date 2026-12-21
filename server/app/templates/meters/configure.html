@@ -261,8 +261,9 @@
             <input class="form-control form-control-sm" style="width:90px" type="number" min="10" max="900" name="dbg_retry_n" value="{{ debug.retry_s }}"><span>s</span>
             <span class="small text-body-secondary">0 - 10 times, 10 - 900 s. A meter that does not answer is logged as "Get Meter Info failed".</span></div>
           <button type="button" class="btn btn-sm btn-outline-secondary" id="btnSaveInfo"><i class="bi bi-journal-arrow-down me-1"></i>Save the Get Meter Info Now</button>
+          <button type="button" class="btn btn-sm btn-outline-warning ms-1" id="btnClearReset" title="Saves the Get Meter Info, then clears the error of the meter's Last reset"><i class="bi bi-eraser me-1"></i>Clear Last reset (saves the info first)</button>
         </div>
-        <div class="form-text">Server side only (nothing is sent to the meter). The saved info is in the tab <em>Meter Info</em> of the Info page (time, what the meter reported, download). The Info page button <em>Get meter info</em> only shows the details; it does not save them. The settings are kept with Save at the bottom.</div></div>
+        <div class="form-text">Server side only (nothing is sent to the meter). The saved info is in the tab <em>Meter Info</em> of the Info page (time, what the meter reported, download). The Info page button <em>Get meter info</em> only shows the details; it does not save them. An error in the meter's <em>Last reset</em> (crash, watchdog, brownout) stays there across normal restarts until a new error replaces it or you press <em>Clear Last reset</em> (firmware 1.2.16 and newer). The settings are kept with Save at the bottom.</div></div>
     </div></div>
     <div class="card"><div class="card-body">
       <div class="d-flex flex-wrap gap-2">
@@ -1082,6 +1083,16 @@
       b.disabled = true;
       PM.toast('Asking the meter…', 'info');
       PM.post("{{ url_for('meters.infolog_save', pk=d.id) }}", {}).then(function (r) { PM.toast(r.message || (r.ok ? 'Saved' : r.error), r.ok ? 'success' : 'danger'); }).finally(function () { b.disabled = false; });
+    });
+  })();
+  (function () {   // Debug Mode: clear the meter's Last reset after saving the info
+    var b = document.getElementById('btnClearReset');
+    if (!b) return;
+    b.addEventListener('click', function () {
+      if (!confirm('Save the Get Meter Info, then clear the error shown in the meter\'s Last reset?')) return;
+      b.disabled = true;
+      PM.toast('Saving the info, then clearing…', 'info');
+      PM.post("{{ url_for('meters.infolog_clear', pk=d.id) }}", {}).then(function (r) { PM.toast(r.message || (r.ok ? 'Done' : r.error), r.ok ? 'success' : 'danger'); }).finally(function () { b.disabled = false; });
     });
   })();
   (function () {   // Reboot (General)
