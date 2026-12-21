@@ -93,6 +93,10 @@ def run():
         if d is None or d.removed_at or fw is None:
             s.state, s.note, s.updated_at = "failed", "the meter or the firmware is gone", t
             continue
+        if t > s.run_at + GRACE_S:   # the time is long gone (the server was down, e.g. during an update): never start it late
+            s.state, s.note, s.updated_at = "missed", "the server was not running at the set time", t
+            notify.notify(d, "fw_schedule", f"Scheduled firmware update missed: {s.fw_title} {s.fw_version} (the set time was more than an hour ago)")
+            continue
         if not hub.is_online(d.id):
             if t > s.run_at + GRACE_S:
                 s.state, s.note, s.updated_at = "missed", "the meter was offline for an hour after the set time", t

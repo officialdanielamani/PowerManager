@@ -1,6 +1,6 @@
 """Commands from the server to a meter, queued while it is offline (docs/protocol.md §2.3)."""
 from ..extensions import db
-from ..models import Command, now
+from ..models import Command, User, now
 from . import hub, restarts
 
 KNOWN = {"relay", "aux", "renew", "end", "send_now", "reset_trip", "get_state", "remove", "disable", "enable", "get_info",
@@ -8,6 +8,7 @@ KNOWN = {"relay", "aux", "renew", "end", "send_now", "reset_trip", "get_state", 
 NEEDS_WATCHER = {"i2c_scan", "rbamp_addr", "sensor_check", "ota", "reboot", "reboot_cancel", "clear_reset"}  # only useful while someone waits for the answer: never queued
 SECRET = {"set_mqtt", "set_wifi"}  # carry a password: wiped from the stored command once it is acknowledged
 QUEUE_MAX_AGE_S = 7 * 86400
+HW_REBOOT_MAX_AGE_S = 86400   # a hardware profile that restarts the meter is only sent if it is at most a day old
 
 
 def session_state(device, ch=None):
@@ -111,6 +112,8 @@ def issue(device, c, params=None, user=None):
     db.session.flush()
     if online and hub.send(device.id, _message(cmd)) is not None:
         cmd.sent_at = now()
+        if c == "hw_profile" and params.get("mode") == "reboot":
+            restarts.note(device, "reboot", user, delay_s=params.get("delay_s"))
         if c in ("reboot", "ota"):   # the meter restarts because the server asked: noted for Get Meter Info (services/restarts.py)
             restarts.note(device, "reboot" if c == "reboot" else "update", user, delay_s=params.get("delay_s") if c == "reboot" else None,
                           ver_from=device.fw if c == "ota" else None, ver_to=params.get("ver") if c == "ota" else None)
@@ -129,6 +132,12 @@ def flush_pending(device, conn):
         if cmd.c == "send_now" or cmd.c in NEEDS_WATCHER:
             cmd.cancelled = True
             continue
+        if cmd.c == "hw_profile" and (cmd.params or {}).get("mode") == "reboot":
+            if now() - cmd.created_at > HW_REBOOT_MAX_AGE_S:   # a restart asked long ago must not surprise the meter when it is back
+                cmd.cancelled = True
+                device.hw_state = "active" if device.hw_active_ver else ""
+                continue
+            restarts.note(device, "reboot", db.session.get(User, cmd.created_by) if cmd.created_by else None, delay_s=(cmd.params or {}).get("delay_s"))
         conn.send(_message(cmd))
         cmd.sent_at = now()
 

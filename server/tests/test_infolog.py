@@ -266,3 +266,21 @@ def test_command_notes_who_and_when(app, meter):
         d = db.session.get(Device, d.id)
         assert restarts.who_when(u).startswith("admin 20") and len(restarts.who_when(None)) <= 47 and restarts.who_when(None).startswith("server ")
         assert restarts.cause(d, {"reset": "CRASH", "boot_reset": "Firmware update (admin 2026-12-21 14:02)", "uptime": 5}, 1000) == "Asked by the server: Firmware update (admin 2026-12-21 14:02)"
+
+
+def test_stale_reboot_hardware_profile_is_not_sent_after_days(app, meter):
+    """A hardware profile that restarts the meter waited offline for days: it is cancelled when the meter is back, a fresh one is sent."""
+    from app.models import Command
+    from app.services import commands
+    d, sent = meter
+    with app.app_context():
+        d = db.session.get(Device, d.id)
+        old = Command(device_fk=d.id, c="hw_profile", params={"ver": 1, "mode": "reboot", "delay_s": 60}, created_at=now() - 2 * 86400)
+        fresh = Command(device_fk=d.id, c="hw_profile", params={"ver": 2, "mode": "reboot", "delay_s": 60})
+        live = Command(device_fk=d.id, c="hw_profile", params={"ver": 3, "mode": "live"}, created_at=now() - 2 * 86400)
+        db.session.add_all([old, fresh, live])
+        db.session.commit()
+        got = []
+        conn = type("C", (), {"send": lambda self, m: got.append(m)})()
+        commands.flush_pending(d, conn)
+        assert [m["ver"] for m in got] == [2, 3] and old.cancelled and not fresh.cancelled

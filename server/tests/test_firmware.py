@@ -401,6 +401,22 @@ def test_schedule_runs_at_its_time(app, admin, online):
         assert any(m.get("t") == "cmd" and m.get("c") == "ota" for m in online)
 
 
+def test_schedule_long_past_is_never_started_late(app, admin, online):
+    """The server was down at the set time (e.g. a docker update): the meter is online when it is back, the update must not start."""
+    _APP['app'] = app
+    from app.services import fwschedule
+    assert upload(admin).status_code == 302
+    pk = ota_meter(app)
+    with app.app_context():
+        d = db.session.get(Device, pk)
+        s, _ = fwschedule.create(Firmware.query.first(), d, {"date": _when(2)}, None)
+        s.run_at = now() - fwschedule.GRACE_S - 60
+        db.session.commit()
+        fwschedule.run()
+        assert s.state == "missed" and OtaJob.query.count() == 0
+        assert not any(m.get("c") == "ota" for m in online)
+
+
 def test_schedule_missed_and_deleted_firmware(app, admin, monkeypatch):
     _APP['app'] = app
     from app.models import FirmwareSchedule
