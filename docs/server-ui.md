@@ -217,6 +217,8 @@ time, source (Manual / Every N / Reconnect), result (Saved / Failed), firmware, 
 ascending, descending, default), **multiple select** with *Download selected* (JSON = everything the meter sent, or CSV = the main fields plus the whole info as JSON),
 *Download shown* (CSV) and *Delete selected*. The newest 1000 entries are listed; the log keeps up to 5000 per meter (the oldest go). **Configuration → Storage → "Automatically delete Get Meter Info Data more than [X] days ago"** (default off, 120 days; 1 - 3650) deletes older entries once a day, like the other three clean-up options. Table `InfoLog` (docs/data-model.md).
 
+**Restart cause:** the meter only reports its last reset (*restart*, *power on*, *CRASH …*). When the server asks for a restart itself (the **Reboot** button of Configuration → General, or a firmware update), it notes the request (settings table, key `restart.<meter id>`, the last 10). A saved Get Meter Info whose last reset is *restart* then gets a **Restart cause** line (shown under *Last reset* in the Meter Info tab, in the details and in the CSV): *Restart command from the server by <user>, time, countdown*, *Firmware update from the server (from to)*, or *Not asked by the server* (the meter restarted itself, e.g. its scheduled reboot, or unknown). It is matched by the boot time (time of the info minus uptime). Other resets (power on, crash, brownout) are not touched. The button *Get meter info* shows the same line. Server side only.
+
 ## Historical data: time buttons and Historical Events
 
 - The **gear** at the left of the time buttons opens five rows "Duration past of [on] [number] [days / hours / minutes / seconds]". Each ticked row is a button

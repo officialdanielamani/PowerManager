@@ -31,7 +31,7 @@
       <tr class="pm-ilrow" data-id="{{ r.id }}" data-ts="{{ r.ts }}" data-src="{{ r.source }}" data-ok="{{ 1 if r.ok else 0 }}" data-fw="{{ i.get('fw') or '' }}"
           data-rssi="{{ i.get('rssi') if i.get('rssi') is not none else '' }}" data-heap="{{ i.get('heap') if i.get('heap') is not none else '' }}" data-hmin="{{ i.get('heap_min') if i.get('heap_min') is not none else '' }}"
           data-up="{{ i.get('uptime') if i.get('uptime') is not none else '' }}" data-reset="{{ (i.get('reset') or '')|lower }}" data-outbox="{{ i.get('outbox') if i.get('outbox') is not none else '' }}"
-          data-text="{{ ((i.get('reset') or '') ~ ' ' ~ (i.get('ssid') or '') ~ ' ' ~ (i.get('ip') or '') ~ ' ' ~ (r.error or ''))|lower }}">
+          data-text="{{ ((i.get('reset') or '') ~ ' ' ~ (i.get('restart_cause') or '') ~ ' ' ~ (i.get('ssid') or '') ~ ' ' ~ (i.get('ip') or '') ~ ' ' ~ (r.error or ''))|lower }}">
         <td><input class="form-check-input pm-il" type="checkbox" value="{{ r.id }}"></td>
         <td class="text-nowrap">{{ r.ts|dt }}</td>
         <td>{{ info_sources.get(r.source, r.source) }}</td>
@@ -42,7 +42,7 @@
         <td class="text-nowrap">{% if i.get('heap') is not none %}{{ (i.get('heap') / 1024)|round|int }} KB{% else %}–{% endif %}</td>
         <td class="text-nowrap">{% if i.get('heap_min') is not none %}{{ (i.get('heap_min') / 1024)|round|int }} KB{% else %}–{% endif %}</td>
         <td class="text-nowrap">{% if i.get('uptime') is not none %}{{ i.get('uptime')|duration }}{% else %}–{% endif %}</td>
-        <td class="small">{% set rs = i.get('reset') or '' %}{% if rs.startswith('CRASH') or rs.startswith('brownout') %}<span class="text-danger">{{ rs }}</span>{% else %}{{ rs or '–' }}{% endif %}</td>
+        <td class="small">{% set rs = i.get('reset') or '' %}{% if rs.startswith('CRASH') or rs.startswith('brownout') %}<span class="text-danger">{{ rs }}</span>{% else %}{{ rs or '–' }}{% endif %}{% if i.get('restart_cause') %}<div class="text-body-secondary">{{ i.get('restart_cause') }}</div>{% endif %}</td>
         <td>{% if i.get('outbox') is not none %}{{ i.get('outbox') }}{% else %}–{% endif %}</td>
         {% else %}<td colspan="7" class="small text-danger">{{ r.error }}</td>{% endif %}
         <td class="text-end text-nowrap">{% if r.ok %}<button type="button" class="btn btn-sm btn-outline-primary py-0 pm-ildetail" data-id="{{ r.id }}"><i class="bi bi-list-ul"></i> Details</button>{% endif %}</td>

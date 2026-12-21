@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 
 from ..extensions import db
 from ..models import Command, Device, InfoLog, Setting, now
-from . import commands, hub, settings
+from . import commands, hub, restarts, settings
 
 log = logging.getLogger(__name__)
 
@@ -166,8 +166,13 @@ def cleanup():
 # ---------------------------------------------------------------- the log
 def record(device, source, ok, tries=1, error=None):
     """One entry: the info the meter sent last (ok) or the reason there is none."""
+    info = dict(device.last_info or {}) if ok else {}
+    if ok:
+        why = restarts.cause(device, info, device.last_info_at)   # "restart": did the server ask for it?
+        if why:
+            info["restart_cause"] = why
     row = InfoLog(device_fk=device.id, ts=now(), source=source, ok=ok, tries=tries,
-                  info=dict(device.last_info or {}) if ok else {}, error=None if ok else (error or "Get Meter Info failed")[:200])
+                  info=info, error=None if ok else (error or "Get Meter Info failed")[:200])
     db.session.add(row)
     db.session.flush()
     Command.query.filter(Command.device_fk == device.id, Command.c == "get_info", Command.created_at < now() - 3600).delete(synchronize_session=False)   # (one per save would pile up)

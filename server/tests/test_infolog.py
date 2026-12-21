@@ -213,3 +213,26 @@ def test_scheduled_save_at_time_on_chosen_days(app, meter, monkeypatch):
         infolog.run()
         assert (d.id, "scheduled") not in infolog.JOBS
         infolog.JOBS.clear()
+
+
+def test_restart_cause_from_the_server(app, meter, monkeypatch):
+    """A saved Get Meter Info says whether the "restart" was asked by the server (reboot command / firmware update) or not."""
+    from app.services import restarts
+    d, sent = meter
+    with app.app_context():
+        t = int(__import__("time").time())
+        monkeypatch.setattr(restarts, "now", lambda: t - 300)
+        restarts.note(d, "reboot", None, delay_s=60)
+        monkeypatch.setattr(restarts, "now", lambda: t - 7200)
+        restarts.note(d, "update", None, ver_from="1.2.14", ver_to="1.2.15")
+        info = {"reset": "restart", "uptime": 200}
+        assert "Restart command from the server" in restarts.cause(d, info, t) and "countdown 60 s" in restarts.cause(d, info, t)
+        assert "Firmware update from the server" in restarts.cause(d, {"reset": "restart", "uptime": 7000}, t) and "1.2.14 to 1.2.15" in restarts.cause(d, {"reset": "restart", "uptime": 7000}, t)
+        assert restarts.cause(d, {"reset": "restart", "uptime": 40000}, t).startswith("Not asked by the server")   # an older boot
+        assert restarts.cause(d, {"reset": "CRASH (task watchdog)", "uptime": 200}, t) is None
+        assert restarts.cause(d, {"reset": "power on", "uptime": 200}, t) is None
+        answer(d, reset="restart", uptime=200)
+        d.last_info_at = t
+        db.session.commit()
+        row = infolog.record(d, "manual", True)
+        assert "Restart command from the server" in row.info["restart_cause"]

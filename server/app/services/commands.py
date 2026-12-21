@@ -1,7 +1,7 @@
 """Commands from the server to a meter, queued while it is offline (docs/protocol.md §2.3)."""
 from ..extensions import db
 from ..models import Command, now
-from . import hub
+from . import hub, restarts
 
 KNOWN = {"relay", "aux", "renew", "end", "send_now", "reset_trip", "get_state", "remove", "disable", "enable", "get_info",
          "set_mqtt", "set_wifi", "hw_profile", "hw_cancel", "i2c_scan", "rbamp_addr", "sensor_check", "ota", "reboot", "reboot_cancel", "add_energy"}
@@ -109,6 +109,9 @@ def issue(device, c, params=None, user=None):
     db.session.flush()
     if online and hub.send(device.id, _message(cmd)) is not None:
         cmd.sent_at = now()
+        if c in ("reboot", "ota"):   # the meter restarts because the server asked: noted for Get Meter Info (services/restarts.py)
+            restarts.note(device, "reboot" if c == "reboot" else "update", user, delay_s=params.get("delay_s") if c == "reboot" else None,
+                          ver_from=device.fw if c == "ota" else None, ver_to=params.get("ver") if c == "ota" else None)
     db.session.commit()
     return cmd, None
 

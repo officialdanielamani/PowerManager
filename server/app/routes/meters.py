@@ -15,7 +15,7 @@ from ..extensions import db
 from ..models import (Command, Device, Event, Incident, InfoLog, Measurement, MeterViewer, Notification,
                       NotificationRule, User,
                       PairingCode, RawMeasurement, RelayLog, Rollup, RollupDirty, Session, Temperature, WifiSample, now)
-from ..services import access, auxcfg, commands, devconfig, direction, infolog, mqtt_bridge, history, hub, incidents, ingest, lifecycle, notify, relaylog, sessmerge, settings, validation
+from ..services import access, auxcfg, commands, devconfig, direction, infolog, restarts, mqtt_bridge, history, hub, incidents, ingest, lifecycle, notify, relaylog, sessmerge, settings, validation
 from ..services import calib as calib_svc
 from ..services import nextsession
 from ..services import repair as repair_svc
@@ -607,12 +607,16 @@ def resync(pk):
 @staff_required
 def device_info(pk):
     d = _device(pk)
-    return jsonify(at=d.last_info_at, at_local=settings.fmt_ts(d.last_info_at), info=_info_view(d.last_info), online=hub.is_online(d.id))
+    return jsonify(at=d.last_info_at, at_local=settings.fmt_ts(d.last_info_at), info=_info_view(d.last_info, d, d.last_info_at), online=hub.is_online(d.id))
 
 
-def _info_view(raw):
+def _info_view(raw, device=None, at=None):
     """The info of a meter for the page: the meter clock / DS3231 time are also shown in the server's display time zone."""
     info = dict(raw or {})
+    if device is not None:
+        why = restarts.cause(device, info, at)
+        if why:
+            info["restart_cause"] = why
     for k in ("clock", "rtc"):
         if isinstance(info.get(k), int):
             info[k + "_local"] = settings.fmt_ts(info[k]) if info[k] else None
@@ -655,7 +659,7 @@ def infolog_delete(pk):
 
 
 CSV_INFO = [("fw", "Firmware"), ("hw", "Hardware"), ("link", "Connection"), ("ssid", "Wi-Fi"), ("rssi", "Signal dBm"), ("ip", "IP"), ("heap", "Free heap B"),
-            ("heap_min", "Lowest heap B"), ("uptime", "Uptime s"), ("reset", "Last reset"), ("boot", "Boot count"), ("outbox", "Waiting to send"),
+            ("heap_min", "Lowest heap B"), ("uptime", "Uptime s"), ("reset", "Last reset"), ("restart_cause", "Restart cause"), ("boot", "Boot count"), ("outbox", "Waiting to send"),
             ("stack", "Memory"), ("flash", "Flash"), ("nvs", "NVS"), ("time_src", "Time source")]
 
 
