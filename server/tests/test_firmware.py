@@ -553,6 +553,20 @@ def test_image_sha_is_the_appended_digest(app, admin):
         assert fws.same_build(fw, bytes(patched[-32:]).hex()) and not fws.same_build(fw, "00" * 32)
 
 
+def test_info_page_shows_both_sha256(app, admin):
+    upload(admin)
+    with app.app_context():
+        fw = Firmware.query.one()
+        fid, file_sha = fw.id, fw.sha256
+        path = fws.file_path(fw, fw.files["app"])
+        raw = bytearray(open(path, "rb").read())
+        raw[0], raw[23] = 0xE9, 1
+        open(path, "wb").write(bytes(raw))
+        img = bytes(raw[-32:]).hex()
+    page = admin.get(f"/firmware/{fid}").get_data(as_text=True)
+    assert "SHA-256 (image)" in page and img in page and "SHA-256 (file)" in page and file_sha in page and img != file_sha
+
+
 def test_ota_stale_events_of_an_earlier_attempt_are_ignored(app, admin, online):
     """A meter on a weak link delivers its events late (behind its backlog): the 'failed' of attempt 1 must not kill attempt 2."""
     upload(admin)

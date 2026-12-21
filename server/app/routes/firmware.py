@@ -119,7 +119,8 @@ def delete():
 @bp.get("/firmware/<int:fid>")
 @staff_required
 def info(fid):
-    return render_template("firmware_info.html", fw=_fw(fid))
+    fw = _fw(fid)
+    return render_template("firmware_info.html", fw=fw, image_sha=fw_svc.image_sha(fw))
 
 
 @bp.get("/firmware/<int:fid>/flash")

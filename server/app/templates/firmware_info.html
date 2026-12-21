@@ -10,7 +10,11 @@
     <dt class="col-sm-4">Version</dt><dd class="col-sm-8">{{ fw.version }}</dd>
     <dt class="col-sm-4">Type</dt><dd class="col-sm-8"><code>{{ fw.fw_type }}</code> · hardware <code>{{ fw.hw }}</code> · {{ fw.chip }}</dd>
     <dt class="col-sm-4">Size</dt><dd class="col-sm-8">{{ '%.2f MB'|format(fw.size / 1048576) }} ({{ fw.size }} bytes, app image)</dd>
-    <dt class="col-sm-4">SHA-256</dt><dd class="col-sm-8 small text-break"><code>{{ fw.sha256 }}</code></dd>
+    {% set isha = image_sha %}
+    <dt class="col-sm-4">SHA-256 (image)</dt><dd class="col-sm-8 small text-break"><code>{{ isha or '–' }}</code>
+      <div class="text-body-secondary">The digest inside the app image. This is what a meter reports as "SHA-256 (running)", so it is the one to compare with Meter Info.</div></dd>
+    <dt class="col-sm-4">SHA-256 (file)</dt><dd class="col-sm-8 small text-break"><code>{{ fw.sha256 }}</code>
+      <div class="text-body-secondary">Of the whole .bin file; the meter checks the download against it. It is a different number from the image one.</div></dd>
     <dt class="col-sm-4">Updated</dt><dd class="col-sm-8"><span data-ts="{{ fw.updated_at }}"></span></dd>
     <dt class="col-sm-4">Updated by</dt><dd class="col-sm-8">{{ fw.updated_by }}</dd>
   </dl>

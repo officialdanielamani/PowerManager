@@ -4,6 +4,7 @@ Server and firmware share the version number (1.2.16); the server needs firmware
 
 ## 1.2.16
 
+- **Server UI (Firmware):** on the flash page click a short SHA-256 (Firmware Info and Meter Info) to show all of it, click again to shorten. The Firmware Info page shows both numbers: *SHA-256 (image)* (the one a meter reports as running, the one to compare with Meter Info) and *SHA-256 (file)* (of the whole .bin, used to check the download); they are different by design.
 - **Server UI:** the Wi-Fi symbol with the signal strength now also shows next to the meter name on the Notification Options and Configuration pages; the Custom date range of Historical data sits right after the time buttons; *Reset Option* has a red and *Save Option* a green outline; the name given to an AUX relay (Configuration -> AUX relays) is shown in the Relays pick list and the relay graph (e.g. *Board B relay 3 · AUX5 Fan*).
 
 - **Firmware (both): fixed a false soft-watchdog restart.** The check "a task has not reported for 3 min / 1 min" used an unsigned subtraction; when the net or web task reported a few microseconds after the check read the clock, the result was about 4.29 billion ms and a healthy meter restarted itself (seen as *Soft watchdog: task net stuck for 4294967 s*, roughly every few hours). Not caused by Wi-Fi. Fixed with a signed difference and a second look before the restart. Every firmware before this one can do it: the unexplained single restarts shown as plain "restart" (boot number + 1 between two Get Meter Info) were most likely this.

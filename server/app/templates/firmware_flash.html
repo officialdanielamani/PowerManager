@@ -112,8 +112,16 @@
   function shaCell(sha, isMeter) {   // first characters, the whole value on hover; the meter's is compared with this file
     if (!sha) return '<span class="text-body-secondary">not reported</span>';
     var badge = !isMeter ? '' : (sha === FW.sha || sha === FW.image_sha ? ' <span class="badge text-bg-success">same as this file</span>' : ' <span class="badge text-bg-warning">differs from this file</span>');
-    return '<code title="' + PM.esc(sha) + '">' + PM.esc(sha.slice(0, 16)) + '…</code>' + badge;
+    return '<code class="shaFull" role="button" style="cursor:pointer" data-sha="' + PM.esc(sha) + '" data-open="0" title="Click to show the whole SHA-256">' + PM.esc(sha.slice(0, 16)) + '…</code>' + badge;
   }
+  document.addEventListener('click', function (e) {   // click a short SHA-256 to see all of it (click again to shorten)
+    var c = e.target.closest ? e.target.closest('.shaFull') : null;
+    if (!c) return;
+    var open = c.dataset.open === '1', sha = c.dataset.sha;
+    c.dataset.open = open ? '0' : '1';
+    c.textContent = open ? sha.slice(0, 16) + '…' : sha;
+    c.classList.toggle('text-break', !open);
+  });
   function render(v) {
     var m = v.meter;
     $('cmp').classList.remove('d-none');
