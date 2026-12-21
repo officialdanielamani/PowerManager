@@ -17,7 +17,7 @@ for sketch in PowerMeterRBAmp PowerMeterPZEM; do
 done
 # i2cbus.cpp (the real file, with a fake config.h) against a fake Wire + GPIO
 rm -rf "$W/b"; mkdir -p "$W/b/src"
-cp ../../PowerMeterRBAmp/src/i2cbus.cpp ../../PowerMeterRBAmp/src/i2cbus.h "$W/b/src/"; cp stubs/config.h "$W/b/config.h"
+cp ../../PowerMeterRBAmp/src/i2cbus.cpp ../../PowerMeterRBAmp/src/i2cbus.h ../../PowerMeterRBAmp/src/elapsed.h "$W/b/src/"; cp stubs/config.h "$W/b/config.h"
 g++ $FLAGS -I "$W/b/src" -I stubs test_bus.cpp "$W/b/src/i2cbus.cpp" -o "$W/bus"
 echo "== i2cbus.cpp"; "$W/bus"
 diff -q ../../PowerMeterRBAmp/src/i2cbus.cpp ../../PowerMeterPZEM/src/i2cbus.cpp >/dev/null || { echo "i2cbus.cpp differs between the sketches"; exit 1; }

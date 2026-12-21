@@ -1,4 +1,5 @@
 #include "rbamp.h"
+#include "elapsed.h"
 #include "median3.h"
 
 #include "../config.h"
@@ -175,7 +176,7 @@ static bool probeBoard(Board &b, uint8_t bi) {
   uint8_t pid = 0;
   uint32_t t0 = millis();
   while (!(i2cbus::readRegs(b.addr, REG_PRODUCT_ID, &pid, 1) && pid == 0x01)) {
-    if (millis() - t0 > 400) return false;
+    if (msSince(t0) > 400) return false;
     delay(20);
   }
   uint8_t var = 0, cap[2] = {0, 0};
@@ -307,7 +308,7 @@ static void noteSilent() {
     lostSinceMs = millis();
     return;
   }
-  if (millis() - lostSinceMs < LOST_REPROBE_MS) return;
+  if (msSince(lostSinceMs) < LOST_REPROBE_MS) return;
   lostSinceMs = 0;
   for (uint8_t i = 0; i < hw::BOARDS; i++) boards[i].found = false;
   ready = false;
@@ -347,7 +348,7 @@ bool read(Sample &out) {
       return false;
     }
     if (!(valid & 0x01)) {  // it answers but has no result: no voltage on THIS board (wire loose / cut) or no AC at all
-      if (!everValid && millis() - warmSince < 3000) {  // just started: not valid yet
+      if (!everValid && msSince(warmSince) < 3000) {  // just started: not valid yet
         err = SENS_BAD;
         return false;
       }
@@ -666,7 +667,7 @@ bool changeAddress(uint8_t from, uint8_t to, String &msg) {
   i2cbus::writeReg(from, REG_COMMAND, CMD_RESET);  // the new address applies after a reset
   uint32_t t0 = millis();
   delay(300);
-  while (millis() - t0 < 2000) {
+  while (msSince(t0) < 2000) {
     if (i2cbus::readRegs(to, REG_PRODUCT_ID, &pid, 1) && pid == 0x01) {
       for (uint8_t i = 0; i < hw::BOARDS; i++)  // a configured board may have moved: probe it again
         if (boards[i].addr == from || boards[i].addr == to) boards[i].found = false;

@@ -1,4 +1,5 @@
 #include "control.h"
+#include "elapsed.h"
 
 #include <atomic>
 #include <driver/gpio.h>
@@ -184,16 +185,16 @@ uint32_t nextReset() {
   if (c.sess_mode == SESS_DURATION) {
     if (g.sess.start) return g.sess.start + c.dur_min * 60;
     if (timekeep::valid())  // started while time was unknown: estimate from millis
-      return timekeep::now() - (millis() - g.sess.startMs) / 1000 + c.dur_min * 60;
+      return timekeep::now() - (msSince(g.sess.startMs)) / 1000 + c.dur_min * 60;
     return 0;
   }
   if (c.sess_mode == SESS_WEEKLY && timekeep::valid()) {
-    uint32_t start = g.sess.start ? g.sess.start : timekeep::now() - (millis() - g.sess.startMs) / 1000;
+    uint32_t start = g.sess.start ? g.sess.start : timekeep::now() - (msSince(g.sess.startMs)) / 1000;
     if (schedAnchor() > start) start = schedAnchor();
     return weeklyNext(start, c.wk, c.nwk);
   }
   if (c.sess_mode == SESS_DAILY && timekeep::valid()) {
-    uint32_t start = g.sess.start ? g.sess.start : timekeep::now() - (millis() - g.sess.startMs) / 1000;
+    uint32_t start = g.sess.start ? g.sess.start : timekeep::now() - (msSince(g.sess.startMs)) / 1000;
     if (schedAnchor() > start) start = schedAnchor();
     uint32_t day = start - start % 86400;
     uint32_t t = day + c.daily_utc_min * 60;
@@ -205,7 +206,7 @@ uint32_t nextReset() {
 
 static bool durationElapsedNoClock() {
   return g.cfg.sess_mode == SESS_DURATION && !g.sess.start && !timekeep::valid() &&
-         (millis() - g.sess.startMs) / 60000UL >= g.cfg.dur_min;
+         (msSince(g.sess.startMs)) / 60000UL >= g.cfg.dur_min;
 }
 
 struct EndCtx {
@@ -565,7 +566,7 @@ static void checkSensor(bool ok, uint8_t err) {
     }
     return;
   }
-  if (g.cfg.sensor_to_s == 0 || g.sensorErr || now - lastGoodMs < g.cfg.sensor_to_s * 1000UL) return;
+  if (g.cfg.sensor_to_s == 0 || g.sensorErr || msSince(now, lastGoodMs) < g.cfg.sensor_to_s * 1000UL) return;
   g.sensorErr = err ? err : (uint8_t)SENS_NO_REPLY;
   struct Ctx {
     const char *kind, *action;
@@ -689,11 +690,11 @@ static void noteRelaySwitch(const char *block) {
   static uint32_t windowStart = 0, inWindow = 0, lastWarnMs = 0;
   relaySwitches_++;
   uint32_t now = millis();
-  if (now - windowStart > 60000) {
+  if (msSince(now, windowStart) > 60000) {
     windowStart = now;
     inWindow = 0;
   }
-  if (++inWindow > RELAY_CHATTER_SWITCHES && (!lastWarnMs || now - lastWarnMs > 600000)) {
+  if (++inWindow > RELAY_CHATTER_SWITCHES && (!lastWarnMs || msSince(now, lastWarnMs) > 600000)) {
     lastWarnMs = now;
     Serial.printf("[relay] WARNING: %lu changes within a minute (last reason: %s)\n", (unsigned long)inWindow,
                   block ? block : "user");
@@ -908,7 +909,7 @@ static void checkRules(bool firstPass) {
 
   // Remember the real start time once the clock becomes valid.
   if (g.sess.sid && !g.sess.start && timekeep::valid()) {
-    g.sess.start = timekeep::now() - (millis() - g.sess.startMs) / 1000;
+    g.sess.start = timekeep::now() - (msSince(g.sess.startMs)) / 1000;
     store::saveSession(g.sess);
   }
 
@@ -925,7 +926,7 @@ static void checkRules(bool firstPass) {
   else if (g.cfg.sensor_action == ACT_HOLD && g.sensorErr) block = "sensor";
   else if (g.cfg.temp_action == ACT_HOLD && g.tempHigh) block = "temp";
   else if (g.paired && g.cfg.offline_off_min && g.offlineSinceMs &&
-           millis() - g.offlineSinceMs >= g.cfg.offline_off_min * 60000UL)
+           msSince(g.offlineSinceMs) >= g.cfg.offline_off_min * 60000UL)
     block = "offline";
   if (block && strcmp(block, "offline") == 0 && !offlineEventSent_ && g.wantOn) {
     emitEvent("offline_relay_off");
@@ -939,7 +940,7 @@ static void checkRules(bool firstPass) {
   // flips quickly (noisy tamper wire, value on the edge of a limit) then cannot pulse the SSR
   // (a lamp would flicker / glow brighter and dimmer).
   static uint32_t offSinceMs = 0;
-  if (on && !g.relayOn && !firstPass && offSinceMs && millis() - offSinceMs < RELAY_MIN_OFF_MS) {
+  if (on && !g.relayOn && !firstPass && offSinceMs && msSince(offSinceMs) < RELAY_MIN_OFF_MS) {
     on = false;
     if (!block) block = g.block;  // keep showing why it was off meanwhile
   }
@@ -976,7 +977,7 @@ static void writeRelays(bool force) {
   for (uint8_t i = 0; i < hw::RELAY_BOARD_COUNT; i++) i2c |= hw::RELAY_BOARD[i].driver != RELAY_GPIO;
   if (relayTest_) return;  // serial "relay test" owns the outputs
   if (relayForce_.exchange(false)) force = true;
-  if (!force && mask == lastMask && !(i2c && millis() - lastWriteMs >= 2000)) return;
+  if (!force && mask == lastMask && !(i2c && msSince(lastWriteMs) >= 2000)) return;
   lastMask = mask;
   lastWriteMs = millis();
   bool ok = relays::write(mask);
@@ -994,7 +995,7 @@ static void batteryTick() {
   if (!battery::enabled()) return;
   static uint32_t atMs = 0;
   static float sent = NAN;
-  if (!isnan(batPct_) && millis() - atMs < 5000) return;
+  if (!isnan(batPct_) && msSince(atMs) < 5000) return;
   atMs = millis();
   batPct_ = battery::percent(battery::volts());
   if (isnan(sent) || fabsf(batPct_ - sent) >= 2) {  // the server notices a low battery: send the state when it moved
@@ -1168,12 +1169,12 @@ void task(void *) {
       StateLock l;
       summary = g.cfg.summary;  // "Core data only": a reading only on request (Get Data Now)
     }
-    if (now || (!summary && millis() - lastReportMs_ >= readMs)) {
+    if (now || (!summary && msSince(lastReportMs_) >= readMs)) {
       lastReportMs_ = millis();
       sys::crumb(sys::CR_CONTROL, "telemetry");
       pushTelemetry();
     }
-    if (now || millis() - lastSendReqMs_ >= sendMs) {
+    if (now || msSince(lastSendReqMs_) >= sendMs) {
       lastSendReqMs_ = millis();
       sendReq_ = true;
     }

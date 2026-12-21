@@ -1,4 +1,5 @@
 #include "i2cbus.h"
+#include "elapsed.h"
 
 #include "../config.h"
 
@@ -66,15 +67,15 @@ static void note(uint8_t rc) {
     busFaults = 0;
   } else if (rc != 2 && rc != 3) {
     if (busFaults < 255) busFaults++;
-    if (busFaults >= FAULTS_BEFORE_RECOVERY && millis() - lastRecoverMs >= RECOVERY_MIN_GAP_MS) recoverBus("transactions time out");
+    if (busFaults >= FAULTS_BEFORE_RECOVERY && msSince(lastRecoverMs) >= RECOVERY_MIN_GAP_MS) recoverBus("transactions time out");
   }
 }
 
 void tick() {
-  if (!started || millis() - lastCheckMs < 1000) return;
+  if (!started || msSince(lastCheckMs) < 1000) return;
   lastCheckMs = millis();
   Lock l;  // no transaction is running while we hold the lock: SDA must be high on an idle bus
-  if (digitalRead(PIN_I2C_SDA) == LOW && millis() - lastRecoverMs >= RECOVERY_MIN_GAP_MS) recoverBus("SDA held low");
+  if (digitalRead(PIN_I2C_SDA) == LOW && msSince(lastRecoverMs) >= RECOVERY_MIN_GAP_MS) recoverBus("SDA held low");
 }
 
 SemaphoreHandle_t mutex() {
@@ -121,7 +122,7 @@ bool probe(uint8_t addr) {
 static bool flooded() {
   static bool flood = false;
   static uint32_t checkedAt = 0;
-  if (checkedAt && millis() - checkedAt < 10000) return flood;
+  if (checkedAt && msSince(checkedAt) < 10000) return flood;
   checkedAt = millis() | 1;
   flood = false;
   for (uint8_t a : {0x03, 0x1F, 0x7E}) flood = flood || probe(a);

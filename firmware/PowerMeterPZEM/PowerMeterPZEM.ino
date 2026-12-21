@@ -19,6 +19,7 @@
 
 #include "config.h"
 #include "src/app_state.h"
+#include "src/elapsed.h"
 #include "src/auxrelay.h"
 #include "src/control.h"
 #include "src/hwmap.h"
@@ -135,7 +136,7 @@ void setup() {
   // With "USB CDC On Boot", the PC needs a moment to reopen the port after a reset.
   // Wait up to 3 s for the Serial Monitor so the banner is not lost (no wait without USB).
   uint32_t t0 = millis();
-  while (!Serial && millis() - t0 < 3000) delay(10);
+  while (!Serial && msSince(t0) < 3000) delay(10);
   delay(200);
   // Boot steps are printed so a crash during start-up shows how far it got.
   sys::bootCheck();
@@ -182,7 +183,7 @@ void loop() {
   pinMode(PIN_BOOT_BUTTON, INPUT_PULLUP);
   if (digitalRead(PIN_BOOT_BUTTON) == LOW) {
     if (!pressedMs) pressedMs = millis();
-    uint32_t held = millis() - pressedMs;
+    uint32_t held = msSince(pressedMs);
     led::resetHold(held > 2000);
     if (held >= FACTORY_RESET_HOLD_MS) sys::factoryReset("BOOT button");
   } else {
@@ -211,7 +212,7 @@ void loop() {
   }
   // Repeat the banner every 30 s while the setup hotspot is on (easy to catch late).
   static uint32_t lastBanner = 0;
-  if (millis() - lastBanner > 30000) {
+  if (msSince(lastBanner) > 30000) {
     lastBanner = millis();
     if (g.apActive) printBanner();
   }

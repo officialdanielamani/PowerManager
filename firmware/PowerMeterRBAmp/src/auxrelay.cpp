@@ -1,4 +1,5 @@
 #include "auxrelay.h"
+#include "elapsed.h"
 
 #include <new>
 
@@ -531,7 +532,7 @@ void tick(const Inputs &in) {
       char det[28] = "";
       bool ok = c.mode == M_SCHEDULE ? evalSchedule(c.s, c.elseOn, st, det) : evalEvent(c, rn, in, st, det);
       if (ok && (!rn.autoKnown || st != rn.autoState)) {
-        if (c.mode == M_EVENT && rn.autoKnown && rn.lastAutoMs && now - rn.lastAutoMs < MIN_SWITCH_MS) {
+        if (c.mode == M_EVENT && rn.autoKnown && rn.lastAutoMs && msSince(now, rn.lastAutoMs) < MIN_SWITCH_MS) {
           // anti-chatter: wait
         } else {
           if (rn.autoKnown) rn.ovr = false;  // the automation changed state: a manual override ends here

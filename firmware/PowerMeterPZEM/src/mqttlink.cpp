@@ -1,4 +1,5 @@
 #include "mqttlink.h"
+#include "elapsed.h"
 
 #include <Preferences.h>
 #include <mbedtls/md.h>
@@ -254,7 +255,7 @@ bool publish(WebSocketsClient &ws, const String &inner) {
 }
 
 void loop(WebSocketsClient &ws) {
-  if (subscribed && millis() - lastTxMs > 45000) sendPacket(ws, 0xC0, {});  // PINGREQ
+  if (subscribed && msSince(lastTxMs) > 45000) sendPacket(ws, 0xC0, {});  // PINGREQ
 }
 #endif  // NET_MQTT
 

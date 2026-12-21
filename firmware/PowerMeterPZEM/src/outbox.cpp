@@ -1,4 +1,5 @@
 #include "outbox.h"
+#include "elapsed.h"
 
 #include <LittleFS.h>
 #include <Preferences.h>
@@ -217,7 +218,7 @@ void push(Kind kind, uint32_t seq, const String &json) {
     while (ramBytes > OUTBOX_RAM_BYTES && ram.size() > 1) spill(1);
     size_t old = 0;
     for (auto &r : ram) {
-      if (now - r.atMs < OUTBOX_RAM_MAX_AGE_MS) break;
+      if (msSince(now, r.atMs) < OUTBOX_RAM_MAX_AGE_MS) break;
       old++;
     }
     spill(old);  // not acknowledged in time: keep them safe on flash

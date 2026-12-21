@@ -1,4 +1,5 @@
 #include "temp.h"
+#include "elapsed.h"
 
 #if TEMP_ENABLE
 #include <driver/gpio.h>
@@ -250,14 +251,14 @@ void poll() {
   static uint8_t next = 0;
   uint32_t now = millis();
 #if TEMP_DS18B20
-  if (!nDs && now - lastScanMs >= 60000) {  // no DS18B20 found: look again every minute (plugged in later)
+  if (!nDs && msSince(now, lastScanMs) >= 60000) {  // no DS18B20 found: look again every minute (plugged in later)
     lastScanMs = now;
     dsScan();
   }
 #endif
   if (!count()) return;
   if (!measuring) {
-    if (!first && now - startMs < TEMP_READ_MS) return;
+    if (!first && msSince(now, startMs) < TEMP_READ_MS) return;
 #if TEMP_SHT
     for (uint8_t j = 0; j < SHT_N; j++) shtTrigger(j);
 #endif
@@ -272,7 +273,7 @@ void poll() {
     next = 0;
     return;
   }
-  if (now - startMs < 800) return;
+  if (msSince(now, startMs) < 800) return;
   // One sensor per call keeps each call short (~12 ms), so the control loop is not held up.
   bool ok = false;
   float t = NAN, rh = NAN;

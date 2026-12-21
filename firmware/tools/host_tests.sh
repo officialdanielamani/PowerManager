@@ -12,6 +12,7 @@
 #  12. OTA trial boot / confirm / rollback (src/ota.cpp state, test_state.cpp)
 #  11. offline buffer (src/outbox.cpp): order, 8 KB batches, acknowledged number, low-memory mode
 #  13. relay log reason numbers (src/relaylog.h)
+#  14. elapsed-time helpers (src/elapsed.h): stamp written after the clock was read, 49.7 day wrap
 #  10. MQTT link: the firmware's mqttlink.cpp against a real broker and the server's bridge
 # Needs g++, OpenSSL headers (libssl-dev) and `pip install -r server/requirements-dev.txt`.
 #   firmware/tools/host_tests.sh [path to ArduinoJson/src]
@@ -36,5 +37,6 @@ bash firmware/tools/outbox_test/run.sh
 g++ -std=c++17 -Ifirmware/PowerMeterRBAmp/src firmware/tools/weekly_test.cpp -o /tmp/weekly_test && /tmp/weekly_test
 g++ -std=c++17 -Ifirmware/PowerMeterRBAmp/src firmware/tools/median3_test.cpp -o /tmp/median3_test && /tmp/median3_test
 g++ -std=c++17 -Ifirmware/PowerMeterRBAmp/src firmware/tools/relaylog_test/test_relaylog.cpp -o /tmp/relaylog_test && /tmp/relaylog_test
+g++ -std=c++17 -Ifirmware/tools/elapsed_test -Ifirmware/PowerMeterRBAmp/src firmware/tools/elapsed_test/test_elapsed.cpp -o /tmp/elapsed_test && /tmp/elapsed_test
 TAIL=1 bash firmware/tools/i2c_test/run.sh
 $PY firmware/tools/mqttlink_test/run.py "$AJ"

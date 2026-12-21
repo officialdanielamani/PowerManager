@@ -98,6 +98,13 @@ Firmware is not released as binaries: each meter is compiled with its own `confi
    the repository; `.env` is ignored.
 8. **Tests with every change.** Server behaviour: `server/tests`. Firmware logic that can run on a PC: add to the
    host tests rather than relying on a compile only.
+9. **Time in the firmware.** Never write `millis() - stamp` or `now - stamp` for a stamp that another task / core / callback
+   writes (heartbeats, `offlineSinceMs`, mesh `lastMs`, session `startMs`...): the stamp can land a few microseconds after the
+   clock was read, the unsigned difference is then ~4.29 billion ms and a timeout fires at once (1.2.15: false "Soft watchdog:
+   task net stuck for 4294967 s" restarts; the same would have switched relays off after "offline for N minutes"). Use
+   `msSince(stamp)` / `msSince(now, stamp)` from `src/elapsed.h` (a stamp slightly in the future counts as 0). A deadline
+   (`millis() + x`) is checked with `msReached()` and cleared with a flag; `millis() < deadline` is wrong after 49.7 days.
+   `firmware/tools/elapsed_test` covers the helpers.
 
 ## 6. Where things are
 

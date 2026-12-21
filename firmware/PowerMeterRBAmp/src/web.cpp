@@ -1,4 +1,5 @@
 #include "web.h"
+#include "elapsed.h"
 
 #include <ArduinoJson.h>
 #include <DNSServer.h>
@@ -36,6 +37,7 @@ struct WebSession {
 static WebSession sessions[4];
 static uint8_t failedLogins = 0;
 static uint32_t lockedUntilMs = 0;
+static bool loginLocked = false;  // a flag, because "millis() < lockedUntilMs" is wrong after 49.7 days of uptime
 
 static String newToken() {
   char buf[33];
@@ -63,7 +65,7 @@ static bool authed() {
   if (t.length() != 32) return false;
   for (auto &s : sessions) {
     if (s.lastMs && t.equals(s.token)) {
-      if (millis() - s.lastMs > WEB_SESSION_TTL_S * 1000UL) {
+      if (msSince(s.lastMs) > WEB_SESSION_TTL_S * 1000UL) {
         s.lastMs = 0;
         return false;
       }
@@ -193,13 +195,17 @@ static void hSetupAdmin() {
 
 static void hLogin() {
   browserTime();
-  if (millis() < lockedUntilMs) return sendErr(429, "Too many attempts, wait a minute");
+  if (loginLocked) {
+    if (!msReached(lockedUntilMs)) return sendErr(429, "Too many attempts, wait a minute");
+    loginLocked = false;
+  }
   JsonDocument b;
   if (!body(b)) return;
   if (!store::checkAdmin(b["user"] | "", b["pass"] | "")) {
     if (++failedLogins >= 5) {
       failedLogins = 0;
       lockedUntilMs = millis() + 60000;
+      loginLocked = true;
     }
     return sendErr(401, "Wrong username or password");
   }

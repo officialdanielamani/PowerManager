@@ -1,4 +1,5 @@
 #include "mesh.h"
+#include "elapsed.h"
 
 #include <ArduinoJson.h>
 #include <WiFi.h>
@@ -158,7 +159,7 @@ static Slot *assemble(const RxFrame &f) {
   Slot *s = nullptr, *free_ = nullptr, *oldest = &slots[0];
   for (auto &x : slots) {
     if (x.used && x.id == id && !memcmp(x.mac, f.mac, 6)) s = &x;
-    if (x.used && millis() - x.startMs > 3000) x.used = false;  // stale
+    if (x.used && msSince(x.startMs) > 3000) x.used = false;  // stale
     if (!x.used && !free_) free_ = &x;
     if (x.startMs < oldest->startMs) oldest = &x;
   }
@@ -262,7 +263,7 @@ static void handleLeaf(const Slot &s) {
   lastN = n;
   // Keep the replay counter across reboots: always for commands/config, else at most once a minute.
   bool important = m.indexOf("\"t\":\"cmd\"") >= 0 || m.indexOf("\"t\":\"cfg\"") >= 0 || m.indexOf("\"t\":\"bye\"") >= 0;
-  if (important || millis() - lastSaveMs > 60000) {
+  if (important || msSince(lastSaveMs) > 60000) {
     store::setLinkDownLast(n);
     lastSaveMs = millis();
   }
@@ -321,7 +322,7 @@ static void setChannel(uint8_t ch) {
 static void listenOn(uint8_t ch) {
   setChannel(ch);
   uint32_t t0 = millis();
-  while (millis() - t0 < MESH_SCAN_DWELL_MS) {
+  while (msSince(t0) < MESH_SCAN_DWELL_MS) {
     processQueue();
     vTaskDelay(pdMS_TO_TICKS(10));
   }
@@ -385,7 +386,7 @@ void setGateway(bool on) {
 uint8_t leafCount() {
   uint8_t n = 0;
   for (auto &l : leaves)
-    if (l.id[0] && millis() - l.lastMs < 120000) n++;
+    if (l.id[0] && msSince(l.lastMs) < 120000) n++;
   return n;
 }
 
@@ -444,7 +445,7 @@ void loop() {
   processQueue();
   sys::crumb(sys::CR_NET, "mesh");
   uint32_t now = millis();
-  if (gateway && now - lastBeaconMs > MESH_BEACON_MS) {
+  if (gateway && msSince(now, lastBeaconMs) > MESH_BEACON_MS) {
     lastBeaconMs = now;
     char b[48];
     int n = snprintf(b, sizeof(b), "PMB1|%s|%u", store::deviceId().c_str(), leafCount());
@@ -459,11 +460,11 @@ void loop() {
     sys::crumb(sys::CR_NET, "mesh");
   }
   if (leaf) {
-    if (linked && (now - gwSeenMs > MESH_GATEWAY_LOST_MS || sendFailsInRow > 8)) {
+    if (linked && (msSince(now, gwSeenMs) > MESH_GATEWAY_LOST_MS || sendFailsInRow > 8)) {
       Serial.printf("[mesh] leaf: lost gateway %s\n", gwId.c_str());
       linked = false;
     }
-    if (!linked && (!lastScanMs || now - lastScanMs > 5000)) {
+    if (!linked && (!lastScanMs || msSince(now, lastScanMs) > 5000)) {
       sys::crumb(sys::CR_NET, "mesh: scan");
       scanForGateway();
     }

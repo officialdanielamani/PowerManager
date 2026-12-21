@@ -1,4 +1,5 @@
 #include "hwprofile.h"
+#include "elapsed.h"
 
 #include <Preferences.h>
 
@@ -487,7 +488,7 @@ void tick() {
     return;
   }
   if (st != ST_TRIAL) return;
-  if (now - lastProbeMs < 1000) return;
+  if (msSince(now, lastProbeMs) < 1000) return;
   lastProbeMs = now;
   int missing;
   if (allPartsAnswer(missing)) {  // confirmed: the trial profile becomes the active one
@@ -504,7 +505,7 @@ void tick() {
     st = ST_ACTIVE;
     Serial.printf("[hwp] profile v%u confirmed\n", (unsigned)cur.ver);
     ev("hw_active", cur.ver);
-  } else if (now - bootMs >= HW_CONFIRM_MS) {  // something did not answer in time: previous profile again
+  } else if (msSince(now, bootMs) >= HW_CONFIRM_MS) {  // something did not answer in time: previous profile again
     Serial.printf("[hwp] 0x%02X does not answer: rolling back profile v%u\n", missing, (unsigned)cur.ver);
     putNote(cur.ver, "no_reply", missing);
     drop(K_TRY);

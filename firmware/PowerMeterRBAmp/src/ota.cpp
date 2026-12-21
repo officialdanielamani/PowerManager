@@ -1,4 +1,5 @@
 #include "ota.h"
+#include "elapsed.h"
 
 #include <HTTPClient.h>
 #include <Preferences.h>
@@ -178,7 +179,7 @@ static bool memLow(bool tls) {
 }
 static void waitMem(bool tls, uint32_t ms) {
   uint32_t t0 = millis();
-  while (memLow(tls) && millis() - t0 < ms) {
+  while (memLow(tls) && msSince(t0) < ms) {
     Serial.printf("[ota] waiting for memory: free %u B, largest block %u B\n", (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
     vTaskDelay(pdMS_TO_TICKS(2000));
   }
@@ -229,7 +230,7 @@ static void task(void *) {
     // byte where the last one stopped (the SHA-256 and the flash write go on from there). Only a long time without any progress
     // (OTA_STALL_MS) fails the update.
     while (got < size_ && !fail) {
-      if (millis() - lastProgress > OTA_STALL_MS) {
+      if (msSince(lastProgress) > OTA_STALL_MS) {
         fail = netWhy;
         break;
       }
@@ -257,7 +258,7 @@ static void task(void *) {
             while (got < end) {
               size_t avail = s->available();
               if (!avail) {
-                if (!s->connected() || millis() - lastData > 20000) {
+                if (!s->connected() || msSince(lastData) > 20000) {
                   strlcpy(netWhy, "timeout", sizeof(netWhy));
                   break;
                 }
@@ -466,7 +467,7 @@ void tick() {
       setFailed("task");
     }
   }
-  if (trial_ && millis() - trialSince_ > OTA_CONFIRM_MS) rollback("no_server");  // does not return
+  if (trial_ && msSince(trialSince_) > OTA_CONFIRM_MS) rollback("no_server");  // does not return
   if (!newState_) return;
   Phase ph = phase_;
   uint8_t pc = pct_;

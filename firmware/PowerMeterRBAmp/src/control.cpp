@@ -1,4 +1,5 @@
 #include "control.h"
+#include "elapsed.h"
 
 #include <atomic>
 #include <sys/time.h>
@@ -219,16 +220,16 @@ uint32_t nextReset(uint8_t slot) {
   if (!s.sid) return 0;
   if (c.mode == SESS_DURATION) {
     if (s.start) return s.start + c.dur_min * 60;
-    if (timekeep::valid()) return timekeep::now() - (millis() - s.startMs) / 1000 + c.dur_min * 60;
+    if (timekeep::valid()) return timekeep::now() - (msSince(s.startMs)) / 1000 + c.dur_min * 60;
     return 0;
   }
   if (c.mode == SESS_WEEKLY && timekeep::valid()) {
-    uint32_t start = s.start ? s.start : timekeep::now() - (millis() - s.startMs) / 1000;
+    uint32_t start = s.start ? s.start : timekeep::now() - (msSince(s.startMs)) / 1000;
     if (schedAnchor(slot) > start) start = schedAnchor(slot);
     return weeklyNext(start, c.wk, c.nwk);
   }
   if (c.mode == SESS_DAILY && timekeep::valid()) {
-    uint32_t start = s.start ? s.start : timekeep::now() - (millis() - s.startMs) / 1000;
+    uint32_t start = s.start ? s.start : timekeep::now() - (msSince(s.startMs)) / 1000;
     if (schedAnchor(slot) > start) start = schedAnchor(slot);
     uint32_t day = start - start % 86400;
     uint32_t t = day + c.daily_utc_min * 60;
@@ -255,7 +256,7 @@ static void dropDoneNext(MeterConfig &c) {
 static bool durationElapsedNoClock(uint8_t slot) {
   const SessConfig &c = slotSessCfg(slot);
   const SessionState &s = g.sess[slot];
-  return c.mode == SESS_DURATION && !s.start && !timekeep::valid() && (millis() - s.startMs) / 60000UL >= c.dur_min;
+  return c.mode == SESS_DURATION && !s.start && !timekeep::valid() && (msSince(s.startMs)) / 60000UL >= c.dur_min;
 }
 
 struct SessCtx {
@@ -936,7 +937,7 @@ static void checkSensor(bool ok, uint8_t err) {
     }
     return;
   }
-  if (g.cfg.sensor_to_s == 0 || g.sensorErr || now - lastGoodMs < g.cfg.sensor_to_s * 1000UL) return;
+  if (g.cfg.sensor_to_s == 0 || g.sensorErr || msSince(now, lastGoodMs) < g.cfg.sensor_to_s * 1000UL) return;
   g.sensorErr = err ? err : (uint8_t)SENS_NO_REPLY;
   struct Ctx {
     const char *kind, *action;
@@ -978,7 +979,7 @@ static void checkVoltage(bool ok, float v) {
   if (out) {
     goodSince = 0;
     if (!badSince) badSince = now;
-    if (!g.voltOut && now - badSince >= VOLT_OUT_MS) {
+    if (!g.voltOut && msSince(now, badSince) >= VOLT_OUT_MS) {
       g.voltOut = true;
       emitEvent("voltage_out", [](JsonObject o, void *p) {
         Ctx *c = (Ctx *)p;
@@ -994,7 +995,7 @@ static void checkVoltage(bool ok, float v) {
   } else {
     badSince = 0;
     if (!goodSince) goodSince = now;
-    if (g.voltOut && now - goodSince >= VOLT_OK_MS) {
+    if (g.voltOut && msSince(now, goodSince) >= VOLT_OK_MS) {
       g.voltOut = false;
       emitEvent("voltage_ok", [](JsonObject o, void *p) { o["v"] = serialized(String(((Ctx *)p)->v, 1)); }, &ctx);
       bump();
@@ -1025,7 +1026,7 @@ static void boardWatch(const rbamp::Sample &s) {  // caller holds the StateLock
       continue;
     }
     if (!since[i]) since[i] = now;
-    if (now - since[i] >= BOARD_FAULT_MS) {
+    if (msSince(now, since[i]) >= BOARD_FAULT_MS) {
       lost ^= (uint8_t)(1u << i);
       since[i] = 0;
     }
@@ -1135,11 +1136,11 @@ static void energyTick() {
   static bool pending = false;
   uint32_t now = millis();
   if (!rbamp::present()) return;
-  if (!pending && now - lastStartMs >= ENERGY_PERIOD_MS) {
+  if (!pending && msSince(now, lastStartMs) >= ENERGY_PERIOD_MS) {
     uint32_t prev = lastStartMs;
     if (rbamp::periodStart()) {
       pending = true;
-      pendingDt = prev ? now - prev : 0;
+      pendingDt = prev ? msSince(now, prev) : 0;
       lastStartMs = now;
       finishAt = now + 60;
     }
@@ -1164,7 +1165,7 @@ static void energyTick() {
       lastGoodInit_ = true;
     }
   }
-  if (now - lastSaveMs >= ENERGY_SAVE_MS) {
+  if (msSince(now, lastSaveMs) >= ENERGY_SAVE_MS) {
     lastSaveMs = now;
     StateLock l;
     saveEnergy();
@@ -1180,11 +1181,11 @@ static void noteRelaySwitch(uint8_t ch, const char *block) {
   static uint32_t windowStart = 0, inWindow = 0, lastWarnMs = 0;
   relaySwitches_++;
   uint32_t now = millis();
-  if (now - windowStart > 60000) {
+  if (msSince(now, windowStart) > 60000) {
     windowStart = now;
     inWindow = 0;
   }
-  if (++inWindow > RELAY_CHATTER_SWITCHES && (!lastWarnMs || now - lastWarnMs > 600000)) {
+  if (++inWindow > RELAY_CHATTER_SWITCHES && (!lastWarnMs || msSince(now, lastWarnMs) > 600000)) {
     lastWarnMs = now;
     Serial.printf("[relay] WARNING: %lu changes within a minute (last: CH%u %s)\n", (unsigned long)inWindow, ch + 1,
                   block ? block : "user");
@@ -1409,7 +1410,7 @@ static void checkRules(bool firstPass) {
     }
     // Remember the real start time once the clock becomes valid.
     if (ss.sid && !ss.start && timekeep::valid()) {
-      ss.start = timekeep::now() - (millis() - ss.startMs) / 1000;
+      ss.start = timekeep::now() - (msSince(ss.startMs)) / 1000;
       store::saveSession(s, ss);
     }
   }
@@ -1422,7 +1423,7 @@ static void checkRules(bool firstPass) {
   else if (g.cfg.sensor_action == ACT_HOLD && g.sensorErr) meterBlock = "sensor";
   else if (g.cfg.temp_action == ACT_HOLD && g.tempHigh) meterBlock = "temp";
   else if (g.paired && g.cfg.offline_off_min && g.offlineSinceMs &&
-           millis() - g.offlineSinceMs >= g.cfg.offline_off_min * 60000UL)
+           msSince(g.offlineSinceMs) >= g.cfg.offline_off_min * 60000UL)
     meterBlock = "offline";
   bool anyWant = false;
   for (uint8_t i = 0; i < g.nch; i++) anyWant |= g.ch[i].wantOn;
@@ -1451,7 +1452,7 @@ static void checkRules(bool firstPass) {
     }
     bool on = c.wantOn && block == nullptr;
     // Anti-chatter: OFF is immediate; ON again only after RELAY_MIN_OFF_MS off.
-    if (on && !c.relayOn && !firstPass && offSince[i] && millis() - offSince[i] < RELAY_MIN_OFF_MS) {
+    if (on && !c.relayOn && !firstPass && offSince[i] && msSince(offSince[i]) < RELAY_MIN_OFF_MS) {
       on = false;
       if (!block) block = c.block;
     }
@@ -1483,7 +1484,7 @@ static void checkRules(bool firstPass) {
     changed = true;
   }
   if (relayTest_) return;  // serial "relay test" owns the outputs
-  if (changed || relayForce_.exchange(false) || millis() - lastWriteMs >= 2000) {
+  if (changed || relayForce_.exchange(false) || msSince(lastWriteMs) >= 2000) {
     lastWriteMs = millis();
     uint32_t mask = 0;  // bit k = relay k+1 (CHANNELS in config.h says which relay a channel uses)
     for (uint8_t i = 0; i < g.nch && i < hw::NCH; i++)
@@ -1505,7 +1506,7 @@ static void batteryTick() {
   if (!battery::enabled()) return;
   static uint32_t atMs = 0;
   static float sent = NAN;
-  if (!isnan(batPct_) && millis() - atMs < 5000) return;
+  if (!isnan(batPct_) && msSince(atMs) < 5000) return;
   atMs = millis();
   batPct_ = battery::percent(battery::volts());
   if (isnan(sent) || fabsf(batPct_ - sent) >= 2) {  // the server notices a low battery: send the state when it moved
@@ -1571,7 +1572,7 @@ static void checkTamper() {
     return;
   }
   if (!changeSince) changeSince = millis();
-  if (millis() - changeSince < TAMPER_DEBOUNCE_MS) return;  // a long tamper wire picks up noise
+  if (msSince(changeSince) < TAMPER_DEBOUNCE_MS) return;  // a long tamper wire picks up noise
   changeSince = 0;
   g.tamper = open;
   if (open && g.cfg.tamper_protect) {
@@ -1616,12 +1617,12 @@ void task(void *) {
       vTaskDelayUntil(&last, pdMS_TO_TICKS(CONTROL_TICK_MS));
     }
     uint32_t now = millis();
-    if (!rbamp::present() && now - lastProbeMs >= 5000) {
+    if (!rbamp::present() && msSince(now, lastProbeMs) >= 5000) {
       lastProbeMs = now;
       sys::crumb(sys::CR_CONTROL, "sensor probe");
       if (rbamp::begin()) sensorFound();
     }
-    if (fresh || now - lastReadMs >= SENSOR_READ_MS) {  // without DRDY wired: once a second
+    if (fresh || msSince(now, lastReadMs) >= SENSOR_READ_MS) {  // without DRDY wired: once a second
       lastReadMs = now;
       sys::crumb(sys::CR_CONTROL, "sensor");
       readSensor();
@@ -1666,18 +1667,18 @@ void task(void *) {
       bool due;
       {
         StateLock l;
-        due = nFrames_ && (millis() - firstFrameMs_ >= 1000 || nFrames_ >= FRAMES_MAX);
+        due = nFrames_ && (msSince(firstFrameMs_) >= 1000 || nFrames_ >= FRAMES_MAX);
       }
       if (due || nowReq) {
         sys::crumb(sys::CR_CONTROL, "telemetry");
         pushFrames();
       }
-    } else if (nowReq || (!summary && millis() - lastReportMs_ >= readMs)) {
+    } else if (nowReq || (!summary && msSince(lastReportMs_) >= readMs)) {
       lastReportMs_ = millis();
       sys::crumb(sys::CR_CONTROL, "telemetry");
       pushTelemetry();
     }
-    if (nowReq || millis() - lastSendReqMs_ >= sendMs) {
+    if (nowReq || msSince(lastSendReqMs_) >= sendMs) {
       lastSendReqMs_ = millis();
       sendReq_ = true;
     }

@@ -1,4 +1,5 @@
 #include "system.h"
+#include "elapsed.h"
 
 #include "auxrelay.h"
 #include "mqttlink.h"
@@ -41,7 +42,7 @@ void setPending(uint8_t kind, const char *note) {
   pendMs = millis();
 }
 static void commitPending() {  // written to flash only now, just before the restart (a cancelled / failed request leaves nothing)
-  if (!pendKind || millis() - pendMs > (pendKind == 1 ? 21600000UL : 7200000UL)) return;  // a note older than this (6 h update, 2 h reboot) is no longer about this restart
+  if (!pendKind || msSince(pendMs) > (pendKind == 1 ? 21600000UL : 7200000UL)) return;  // a note older than this (6 h update, 2 h reboot) is no longer about this restart
   Preferences p;
   if (!p.begin("rst", false)) return;
   p.putUChar("rk", pendKind);
@@ -238,7 +239,7 @@ void bootDone() { crumb(CR_BOOT, "done"); }
 void tick() {
   static uint32_t last = 0;
   uint32_t now = millis();
-  if (now - last < 1000) return;
+  if (msSince(now, last) < 1000) return;
   last = now;
   crash.upS = now / 1000;
   crash.minHeap = ESP.getMinFreeHeap();

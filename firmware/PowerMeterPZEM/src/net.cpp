@@ -1,4 +1,5 @@
 #include "net.h"
+#include "elapsed.h"
 
 #include <ArduinoJson.h>
 #include <ESPmDNS.h>
@@ -162,7 +163,7 @@ static bool wifiTestLoop() {
     Serial.printf("[net] Wi-Fi OK, IP %s (setup AP closes in 5 min)\n", WiFi.localIP().toString().c_str());
     return false;
   }
-  if (millis() - testStartMs > 20000) {
+  if (msSince(testStartMs) > 20000) {
     WiFi.disconnect();
     testing = false;
     testState = 3;
@@ -201,7 +202,7 @@ static void backToMainLoop(uint32_t now) {
     return;
   }
   if (!mainScan) {
-    if (now - lastMainCheckMs < mainCheckMs) return;
+    if (msSince(now, lastMainCheckMs) < mainCheckMs) return;
     lastMainCheckMs = now;
     if (WiFi.scanComplete() == WIFI_SCAN_RUNNING) return;  // the meter's own page is scanning
     WiFi.scanDelete();
@@ -239,14 +240,14 @@ static void wifiLoop() {
   if (WiFi.status() != WL_CONNECTED) {
     wifiUpSinceMs = 0;
     if (!wifiDownSinceMs) wifiDownSinceMs = now;
-    if (now - lastWifiRetryMs > 30000) {  // keep trying, the driver may give up on its own
+    if (msSince(now, lastWifiRetryMs) > 30000) {  // keep trying, the driver may give up on its own
       lastWifiRetryMs = now;
       bool backup = store::hasWifi2() && (wifiTry & 1);  // main, backup, main, ...
       wifiTry++;
       if (store::hasWifi2()) Serial.printf("[net] Wi-Fi: trying the %s network\n", backup ? "backup" : "main");
       beginSavedWifi(backup);
     }
-    if (now - wifiDownSinceMs > WIFI_FALLBACK_AP_MS) startAp();  // let the user fix Wi-Fi
+    if (msSince(now, wifiDownSinceMs) > WIFI_FALLBACK_AP_MS) startAp();  // let the user fix Wi-Fi
     setNet(NET_WIFI_CONNECTING);
     return;
   }
@@ -266,7 +267,7 @@ static void wifiLoop() {
     lastMainCheckMs = now;
     Serial.printf("[net] Wi-Fi connected%s, IP %s\n", backup ? " (backup network)" : "", WiFi.localIP().toString().c_str());
   }
-  if (g.apActive && store::hasAdmin() && now - wifiUpSinceMs > AP_CLOSE_AFTER_STA_MS) stopAp();
+  if (g.apActive && store::hasAdmin() && msSince(now, wifiUpSinceMs) > AP_CLOSE_AFTER_STA_MS) stopAp();
   backToMainLoop(now);
   if (!mdnsStarted) {
     String host = "power-" + store::deviceId();
@@ -628,12 +629,12 @@ static void flushOutbox() {
   }
   // A backlog does not wait for the next report_s: from OUTBOX_FAST_ITEMS items waiting a round starts at once (at most every
   // OUTBOX_FAST_EVERY_MS), so memory is freed and the server gets the data sooner.
-  if (!sendRound && outbox::count() >= OUTBOX_FAST_ITEMS && millis() - fastKickMs >= OUTBOX_FAST_EVERY_MS) {
+  if (!sendRound && outbox::count() >= OUTBOX_FAST_ITEMS && msSince(fastKickMs) >= OUTBOX_FAST_EVERY_MS) {
     fastKickMs = millis();
     sendRound = true;
   }
   if (!sendRound) return;
-  if (awaitingAck && millis() - sentAtMs < ACK_TIMEOUT_MS) return;
+  if (awaitingAck && msSince(sentAtMs) < ACK_TIMEOUT_MS) return;
   std::vector<outbox::Item> items;
   outbox::nextBatch(items, leafMode ? MESH_BATCH_MAX : mqttMode ? min<int>(OUTBOX_BATCH_MAX, 25) : OUTBOX_BATCH_MAX, 8192);  // one message is about 8 KB: do not copy more
   if (items.empty()) {
@@ -840,8 +841,8 @@ static void sendInfo() {
     tx["await"] = awaitingAck;
     tx["acked"] = outbox::ackedSeq();
     tx["seq"] = store::currentSeq();
-    tx["sent_ago"] = txd.batches ? (millis() - txd.sentMs) / 1000 : -1;
-    tx["ack_ago"] = txd.acks ? (millis() - txd.ackMs) / 1000 : -1;
+    tx["sent_ago"] = txd.batches ? (msSince(txd.sentMs)) / 1000 : -1;
+    tx["ack_ago"] = txd.acks ? (msSince(txd.ackMs)) / 1000 : -1;
     std::vector<outbox::Item> head;
     outbox::nextBatch(head, 1);
     if (!head.empty()) {
@@ -1192,12 +1193,12 @@ static void startWs() {
 
 static void onlineWork() {
   uint32_t now = millis();
-  if (now - lastPingMs > WS_PING_INTERVAL_MS) {
+  if (msSince(now, lastPingMs) > WS_PING_INTERVAL_MS) {
     txt("{\"t\":\"ping\"}");
     lastPingMs = pingSentMs = now;
     awaitingPong = true;
   }
-  if (awaitingPong && now - pingSentMs > WS_PONG_TIMEOUT_MS) {
+  if (awaitingPong && msSince(now, pingSentMs) > WS_PONG_TIMEOUT_MS) {
     Serial.println("[net] no pong, reconnecting");
     awaitingPong = false;
     if (leafMode) {
@@ -1211,7 +1212,7 @@ static void onlineWork() {
   sys::crumb(sys::CR_NET, "online: outbox");
   flushOutbox();
   sys::crumb(sys::CR_NET, "online");
-  if (control::stateVersion() != lastStateVer && now - lastStateSentMs > 500) sendState();
+  if (control::stateVersion() != lastStateVer && msSince(now, lastStateSentMs) > 500) sendState();
 }
 
 static void serverLoop() {
@@ -1254,7 +1255,7 @@ static void serverLoop() {
 #if NET_MQTT && NET_WEBSOCKET
     // The broker cannot be reached (wrong settings, broker down): use the server's WebSocket for a while,
     // so the meter stays reachable and the settings can be corrected from the server.
-    if (mqttMode && WiFi.status() == WL_CONNECTED && linkTrySinceMs && millis() - linkTrySinceMs > MQTT_FALLBACK_MS) {
+    if (mqttMode && WiFi.status() == WL_CONNECTED && linkTrySinceMs && msSince(linkTrySinceMs) > MQTT_FALLBACK_MS) {
       Serial.println("[mqtt] no connection through the broker: using the WebSocket for now");
       forceWsUntilMs = millis() + MQTT_RETRY_MS;
       if (!forceWsUntilMs) forceWsUntilMs = 1;
@@ -1303,7 +1304,7 @@ static void leafLoop() {
   if (!helloDone) {
     setNet(NET_CONNECTING);
     markOffline();
-    if (now - helloSentMs > 10000) {  // no welcome yet: say hello again
+    if (msSince(now, helloSentMs) > 10000) {  // no welcome yet: say hello again
       helloSentMs = now;
       sendHello();
     }
@@ -1350,7 +1351,7 @@ static void modeLoop() {
 #endif
   static uint32_t lastCheck = 0;
   uint32_t now = millis();
-  if (now - lastCheck < 2000) return;  // settings live in NVS: no need to read them every loop
+  if (msSince(now, lastCheck) < 2000) return;  // settings live in NVS: no need to read them every loop
   lastCheck = now;
   bool meshAllowed = store::meshRole() == 0;  // Auto
   if (!leafMode) {
@@ -1358,7 +1359,7 @@ static void modeLoop() {
     // First loss: give Wi-Fi 90 s. A retry coming from the mesh: only a short try, then back.
     uint32_t wait = wifiRetryFromLeaf ? MESH_WIFI_TRY_MS : MESH_LEAF_AFTER_MS;
     bool wifiGone = store::hasWifi() && WiFi.status() != WL_CONNECTED && wifiDownSinceMs &&
-                    now - wifiDownSinceMs > wait;
+                    msSince(now, wifiDownSinceMs) > wait;
     bool configured = store::hasAdmin() && (store::meshOnly() || store::hasWifi());
     if (meshAllowed && configured && !testing && (store::meshOnly() || wifiGone)) enterLeaf();
   } else {
@@ -1367,8 +1368,8 @@ static void modeLoop() {
     if (mesh::leafLinked()) noLinkSinceMs = 0;
     else if (!noLinkSinceMs) noLinkSinceMs = now;
     bool canWifi = store::hasWifi() && !store::meshOnly();
-    bool retry = mesh::leafLinked() ? now - leafSinceMs > MESH_WIFI_RETRY_MS
-                                    : now - noLinkSinceMs > MESH_NOLINK_RETRY_MS;
+    bool retry = mesh::leafLinked() ? msSince(now, leafSinceMs) > MESH_WIFI_RETRY_MS
+                                    : msSince(now, noLinkSinceMs) > MESH_NOLINK_RETRY_MS;
     if (!meshAllowed || (canWifi && retry)) exitLeaf();
   }
 }

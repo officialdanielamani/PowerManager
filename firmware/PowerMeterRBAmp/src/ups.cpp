@@ -1,4 +1,5 @@
 #include "ups.h"
+#include "elapsed.h"
 
 namespace ups {
 
@@ -25,7 +26,7 @@ bool poll() {
     return false;
   }
   if (!changeSince) changeSince = millis() | 1;
-  if (millis() - changeSince < UPS_DEBOUNCE_MS) return false;
+  if (msSince(changeSince) < UPS_DEBOUNCE_MS) return false;
   changeSince = 0;
   state = now;
   return true;

@@ -46,7 +46,7 @@ def build_meter(arduinojson):
     os.makedirs(os.path.join(w, "src"))
     os.makedirs(os.path.join(w, "inc", "mbedtls"))
     fw = os.path.join(ROOT, "firmware", "PowerMeterRBAmp", "src")
-    for f in ("mqttlink.h", "mqttlink.cpp"):
+    for f in ("mqttlink.h", "mqttlink.cpp", "elapsed.h"):
         shutil.copy(os.path.join(fw, f), os.path.join(w, "src", f))
     st = os.path.join(HERE, "stubs")
     for f in ("certs.h", "storage.h", "timekeep.h"):
