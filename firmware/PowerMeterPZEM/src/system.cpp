@@ -82,20 +82,26 @@ void checkStacks() {
 }
 
 void checkHeartbeats() {
-  uint32_t now = millis();
   for (int i = 0; i < HB_COUNT; i++) {
-    if (beats[i] && now - beats[i] > HB_LIMIT_MS[i]) {
-      Serial.printf("[system] task %d stuck for %lu ms, restarting\n", i, (unsigned long)(now - beats[i]));
-      {  // a restart the meter chose itself because of a problem: it stays in "Last reset" like a crash (the reset reason alone is just "restart")
-        Preferences p;
-        if (p.begin("rst", false)) {
-          p.putString("err", String("LR:") + (unsigned long)store::bootCount() + " Soft watchdog: task " + (i == HB_NET ? "net" : "web") + " stuck for " + String((unsigned long)((now - beats[i]) / 1000)) + " s, the meter restarted itself");
-          p.end();
-        }
+    uint32_t b = beats[i];
+    if (!b) continue;
+    // Signed difference: the task may beat after millis() is read here (a few microseconds later), then b is slightly AHEAD of
+    // "now"; an unsigned subtraction would give ~4.29 billion ms and restart a healthy meter (seen as "stuck for 4294967 s").
+    int32_t stuckMs = (int32_t)(millis() - b);
+    if (stuckMs <= (int32_t)HB_LIMIT_MS[i]) continue;
+    b = beats[i];  // read again: only a task that still has not beaten counts
+    stuckMs = (int32_t)(millis() - b);
+    if (stuckMs <= (int32_t)HB_LIMIT_MS[i]) continue;
+    Serial.printf("[system] task %d stuck for %ld ms, restarting\n", i, (long)stuckMs);
+    {  // a restart the meter chose itself because of a problem: it stays in "Last reset" like a crash (the reset reason alone is just "restart")
+      Preferences p;
+      if (p.begin("rst", false)) {
+        p.putString("err", String("LR:") + (unsigned long)store::bootCount() + " Soft watchdog: task " + (i == HB_NET ? "net" : "web") + " stuck for " + String((long)(stuckMs / 1000)) + " s, the meter restarted itself");
+        p.end();
       }
-      delay(100);
-      ESP.restart();
     }
+    delay(100);
+    ESP.restart();
   }
 }
 
