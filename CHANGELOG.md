@@ -6,7 +6,7 @@ Server and firmware share the version number (1.2.15); the server needs firmware
 
 - **Debug Mode** (Meter Configuration → General, server only): save "Get Meter Info" every N seconds / minutes / hours (30 s - 1 day) and / or N seconds after a reconnect (1 - 1800 s), with
   retries (0 - 10 times, 10 - 900 s apart) and a "Get Meter Info failed" entry when the meter never answers; **[Save the Get Meter Info Now]**. The saved entries are in the new
-  Info page tab **Meter Info** (filter, sort, multiple select, details, download JSON / CSV, delete). New table `InfoLog`.
+  Info page tab **Meter Info** (filter, sort, multiple select, details, download JSON / CSV, delete). New table `InfoLog`. Configuration → Data: **Automatically delete Get Meter Info Data more than N days** (default off, 120 days).
 - **Historical Events** have a **Historical** button like the Sessions.
 - **Historical data time buttons:** a gear sets five buttons ("duration past of" days / hours / minutes / seconds; default 1 Hour, 1 Day, 1 Week, 30 Days, one off). Server only.
 

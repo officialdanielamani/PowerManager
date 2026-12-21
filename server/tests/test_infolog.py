@@ -20,9 +20,9 @@ def test_settings_defaults_and_validation(app):
     with app.app_context():
         pk = _meter("Dbg", "DBG00001")
         d = db.session.get(Device, pk)
-        assert infolog.get(d) == {"periodic": False, "every_s": 60, "recon": False, "recon_s": 30, "retries": 3, "retry_s": 30}
+        assert infolog.get(d) == {"periodic": False, "every_s": 60, "recon": False, "recon_s": 30, "retries": 3, "retry_s": 30, "del_on": False, "del_days": 120}
         cfg, err = infolog.parse_form(form(dbg_periodic="on", dbg_every_n="2", dbg_every_unit="hours", dbg_recon="on", dbg_recon_n="60", dbg_retries="0", dbg_retry_n="10"))
-        assert not err and cfg == {"periodic": True, "every_s": 7200, "recon": True, "recon_s": 60, "retries": 0, "retry_s": 10}
+        assert not err and cfg == {"periodic": True, "every_s": 7200, "recon": True, "recon_s": 60, "retries": 0, "retry_s": 10, "del_on": False, "del_days": 120}
         infolog.save(d, cfg)
         assert infolog.get(d) == cfg and infolog.split_every(7200) == (2, "hours") and infolog.split_every(90) == (90, "sec") and infolog.split_every(120) == (2, "min")
         for bad in (form(dbg_every_n="10", dbg_every_unit="sec"), form(dbg_every_n="2", dbg_every_unit="hours", dbg_retries="11"), form(dbg_recon_n="0"),
@@ -148,7 +148,7 @@ def test_configure_saves_and_rejects_debug_mode(app, admin):
     f.update(form(dbg_periodic="on", dbg_every_n="5", dbg_every_unit="min", dbg_recon="on", dbg_recon_n="45", dbg_retries="2", dbg_retry_n="20"))
     assert admin.post(f"/meters/{pk}/configure", data=f).status_code in (200, 302)
     with app.app_context():
-        assert infolog.get(db.session.get(Device, pk)) == {"periodic": True, "every_s": 300, "recon": True, "recon_s": 45, "retries": 2, "retry_s": 20}
+        assert infolog.get(db.session.get(Device, pk)) == {"periodic": True, "every_s": 300, "recon": True, "recon_s": 45, "retries": 2, "retry_s": 20, "del_on": False, "del_days": 120}
     page = admin.get(f"/meters/{pk}/configure").get_data(as_text=True)
     assert 'name="dbg_every_n" value="5"' in page and '<option value="min" selected>' in page
     f2 = dict(f, dbg_retries="11")
@@ -160,3 +160,23 @@ def test_configure_saves_and_rejects_debug_mode(app, admin):
     assert admin.post(f"/meters/{pk}/configure", data=f3).status_code in (200, 302)
     with app.app_context():
         assert infolog.get(db.session.get(Device, pk))["every_s"] == 300
+
+
+def test_auto_delete_of_old_entries(app, admin):
+    from .test_manager import _cfg_form
+    with app.app_context():
+        pk = _meter("Dbg", "DBG00006")
+        t = now()
+        db.session.add_all([InfoLog(device_fk=pk, ts=t - 130 * 86400, info={}), InfoLog(device_fk=pk, ts=t - 10 * 86400, info={})])
+        db.session.commit()
+        infolog.save(db.session.get(Device, pk), dict(infolog.DEFAULTS))
+        infolog.cleanup()
+        assert InfoLog.query.filter_by(device_fk=pk).count() == 2           # off by default
+    f = _cfg_form("Dbg", dbg_del="on", dbg_del_n="120")
+    assert admin.post(f"/meters/{pk}/configure", data=f).status_code in (200, 302)
+    page = admin.get(f"/meters/{pk}/configure").get_data(as_text=True)
+    assert "Get Meter Info Data more than" in page and 'name="dbg_del_n" value="120"' in page
+    with app.app_context():
+        infolog.cleanup()
+        assert InfoLog.query.filter_by(device_fk=pk).count() == 1           # the 130-day-old one is gone
+    assert admin.post(f"/meters/{pk}/configure", data=_cfg_form("Dbg", dbg_del="on", dbg_del_n="0")).status_code == 200

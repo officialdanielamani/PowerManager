@@ -214,7 +214,7 @@ details; it does not save them. The saved entries are in the new tab **Meter Inf
 time, source (Manual / Every N / Reconnect), result (Saved / Failed), firmware, signal, free and lowest heap, uptime, **last reset** (a CRASH or brownout is in red), waiting to send;
 **Details** shows the whole info of that entry. Like the Sessions tab: **filter** (source, result, last reset, time range, lowest heap, signal, text), **sort** (click a column head:
 ascending, descending, default), **multiple select** with *Download selected* (JSON = everything the meter sent, or CSV = the main fields plus the whole info as JSON),
-*Download shown* (CSV) and *Delete selected*. The newest 1000 entries are listed; the log keeps up to 5000 per meter (the oldest go). Table `InfoLog` (docs/data-model.md).
+*Download shown* (CSV) and *Delete selected*. The newest 1000 entries are listed; the log keeps up to 5000 per meter (the oldest go). **Configuration → Data → "Automatically delete Get Meter Info Data more than [X] days ago"** (default off, 120 days; 1 - 3650) deletes older entries once a day, like the other three clean-up options. Table `InfoLog` (docs/data-model.md).
 
 ## Historical data: time buttons and Historical Events
 

@@ -15,11 +15,12 @@ from . import commands, hub, settings
 
 log = logging.getLogger(__name__)
 
-DEFAULTS = {"periodic": False, "every_s": 60, "recon": False, "recon_s": 30, "retries": 3, "retry_s": 30}
+DEFAULTS = {"periodic": False, "every_s": 60, "recon": False, "recon_s": 30, "retries": 3, "retry_s": 30, "del_on": False, "del_days": 120}
 EVERY_MIN, EVERY_MAX = 30, 86400
 RECON_MIN, RECON_MAX = 1, 1800
 RETRIES_MAX = 10
 RETRY_MIN, RETRY_MAX = 10, 900
+DEL_MAX = 3650
 ANSWER_WAIT_S = 20          # how long the meter gets to answer one try
 MAX_ENTRIES = 5000          # per meter: the oldest go
 UNITS = {"sec": 1, "min": 60, "hours": 3600}
@@ -75,32 +76,58 @@ def _int(form, name, label, lo, hi, errors, unit="s"):
 
 
 def parse_form(form, current=None):
-    """(settings, errors) from the form of Meter Configuration -> General. A form without the Debug Mode fields keeps `current`."""
-    if current is not None and not any(k.startswith("dbg_") for k in form):
-        return dict(current), []
+    """(settings, errors) from the form of Meter Configuration (General: Debug Mode, Data: automatic delete). A group whose number
+    field is not in the form (an older form) keeps its value in `current`."""
     errors, out = [], dict(DEFAULTS)
-    out["periodic"] = form.get("dbg_periodic") == "on"
-    out["recon"] = form.get("dbg_recon") == "on"
-    unit = form.get("dbg_every_unit", "min")
-    if unit not in UNITS:
-        unit = "min"
-    n = _int(form, "dbg_every_n", "the time between two saves", 1, EVERY_MAX, errors, unit)
-    if n is not None:
-        secs = n * UNITS[unit]
-        if not EVERY_MIN <= secs <= EVERY_MAX:
-            errors.append("Debug Mode: save every 30 seconds to 1 day")
-        else:
-            out["every_s"] = secs
-    r = _int(form, "dbg_recon_n", "the wait after a reconnect", RECON_MIN, RECON_MAX, errors)
-    if r is not None:
-        out["recon_s"] = r
-    t = _int(form, "dbg_retries", "the number of retries", 0, RETRIES_MAX, errors, "times")
-    if t is not None:
-        out["retries"] = t
-    i = _int(form, "dbg_retry_n", "the retry interval", RETRY_MIN, RETRY_MAX, errors)
-    if i is not None:
-        out["retry_s"] = i
+    if current:
+        out.update(current)
+    if "dbg_every_n" in form:
+        out["periodic"] = form.get("dbg_periodic") == "on"
+        unit = form.get("dbg_every_unit", "min")
+        if unit not in UNITS:
+            unit = "min"
+        n = _int(form, "dbg_every_n", "the time between two saves", 1, EVERY_MAX, errors, unit)
+        if n is not None:
+            secs = n * UNITS[unit]
+            if not EVERY_MIN <= secs <= EVERY_MAX:
+                errors.append("Debug Mode: save every 30 seconds to 1 day")
+            else:
+                out["every_s"] = secs
+    if "dbg_recon_n" in form:
+        out["recon"] = form.get("dbg_recon") == "on"
+        r = _int(form, "dbg_recon_n", "the wait after a reconnect", RECON_MIN, RECON_MAX, errors)
+        if r is not None:
+            out["recon_s"] = r
+    if "dbg_retries" in form:
+        t = _int(form, "dbg_retries", "the number of retries", 0, RETRIES_MAX, errors, "times")
+        if t is not None:
+            out["retries"] = t
+        i = _int(form, "dbg_retry_n", "the retry interval", RETRY_MIN, RETRY_MAX, errors)
+        if i is not None:
+            out["retry_s"] = i
+    if "dbg_del_n" in form:
+        out["del_on"] = form.get("dbg_del") == "on"
+        d = _int(form, "dbg_del_n", "Get Meter Info Data auto-delete", 1, DEL_MAX, errors, "days")
+        if d is not None:
+            out["del_days"] = d
     return out, errors
+
+
+def cleanup():
+    """Daily (services/scheduler.cleanup): delete the entries older than the days chosen in Configuration -> Data."""
+    t = now()
+    for row in Setting.query.filter(Setting.key.like("debug.%")).all():
+        try:
+            pk = int(row.key.split(".", 1)[1])
+        except ValueError:
+            continue
+        device = db.session.get(Device, pk)
+        if device is None:
+            continue
+        cfg = get(device)
+        if cfg["del_on"]:
+            InfoLog.query.filter(InfoLog.device_fk == pk, InfoLog.ts < t - cfg["del_days"] * 86400).delete(synchronize_session=False)
+    db.session.commit()
 
 
 # ---------------------------------------------------------------- the log
