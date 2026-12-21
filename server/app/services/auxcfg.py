@@ -29,6 +29,12 @@ def temp_count(device):
     return max(int((device.caps or {}).get("temp") or 0), len((device.last_reading or {}).get("t") or []))
 
 
+def aux_name(device, j):
+    """The name given to AUX relay j (Configuration -> AUX relays), or ""."""
+    conf = (device.cfg or {}).get("aux") or []
+    return (conf[j].get("name") or "") if 0 <= j < len(conf) and isinstance(conf[j], dict) else ""
+
+
 def relays(device):
     """The relays of the meter an AUX relay can mirror: [{"n": relay number, "label": "Board A relay 2", "owner": "CH2 Kitchen" |
     "AUX2" | "the measured line", "aux": index of the AUX relay or None}]. rbAmp meters: from the hardware profile; the single-channel
@@ -61,7 +67,7 @@ def relays(device):
     for n in range(1, total + 1):
         j = aux_no.index(n) if n in aux_no else None
         out.append({"n": n, "label": label(n), "aux": j,
-                    "owner": ch_of.get(n) or (f"AUX{j + 1}" if j is not None else "")})
+                    "owner": ch_of.get(n) or (f"AUX{j + 1}" + (f" {aux_name(device, j)}" if aux_name(device, j) else "") if j is not None else "")})
     return out
 
 

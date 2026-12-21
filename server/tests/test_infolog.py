@@ -284,3 +284,14 @@ def test_stale_reboot_hardware_profile_is_not_sent_after_days(app, meter):
         conn = type("C", (), {"send": lambda self, m: got.append(m)})()
         commands.flush_pending(d, conn)
         assert [m["ver"] for m in got] == [2, 3] and old.cancelled and not fresh.cancelled
+
+
+def test_aux_relay_name_in_the_relay_list(app, meter):
+    from app.services import auxcfg
+    d, _ = meter
+    with app.app_context():
+        d = db.session.get(Device, d.id)
+        d.caps = {"relay_n": 4, "ch_relay": 1}
+        d.cfg = dict(d.cfg or {}, aux=[{"name": ""}, {"name": ""}, {"name": "Fan"}])
+        owners = {r["n"]: r["owner"] for r in auxcfg.relays(d)}
+        assert owners[1] == "the measured line" and owners[4] == "AUX3 Fan" and owners[2] == "AUX1"

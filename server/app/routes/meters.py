@@ -408,7 +408,7 @@ def configure(pk):
     dur = int(cfg.get("dur_min", 1440))
     debug_cfg = debug_cfg if errors and request.method == "POST" else infolog.get(device)
     every_n, every_unit = infolog.split_every(debug_cfg["every_s"])
-    return render_template("meters/configure.html", d=device, cfg=cfg, errors=errors,
+    return render_template("meters/configure.html", d=device, m=meter_summary(device), cfg=cfg, errors=errors,
                            debug=debug_cfg, debug_every=(every_n, every_unit), direction=direction.get(device), clamp=direction.clamp_cfg(device), directions=direction.MODES, debug_days=infolog.DAYS, tz_now=settings.utc_offset_str(), debug_limits=infolog,
                            waiting=waiting, online=hub.is_online(device.id), kwh_actions=devconfig.KWH_ACTIONS,
                            protect_actions=devconfig.PROTECT_ACTIONS, kwh_action_of=devconfig.kwh_action,
@@ -573,7 +573,7 @@ def notifications(pk):
         db.session.commit()
         flash("Your notification options for this meter were saved.", "success")
         return redirect(url_for("meters.notifications", pk=pk))
-    return render_template("meters/notifications.html", d=device, groups=_rules(device, current_user),
+    return render_template("meters/notifications.html", d=device, m=meter_summary(device), groups=_rules(device, current_user),
                            telegram=settings.get("telegram_enabled") == "1",
                            has_chat=bool(current_user.telegram_chat_id))
 
