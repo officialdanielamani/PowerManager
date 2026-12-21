@@ -86,6 +86,13 @@ void checkHeartbeats() {
   for (int i = 0; i < HB_COUNT; i++) {
     if (beats[i] && now - beats[i] > HB_LIMIT_MS[i]) {
       Serial.printf("[system] task %d stuck for %lu ms, restarting\n", i, (unsigned long)(now - beats[i]));
+      {  // a restart the meter chose itself because of a problem: it stays in "Last reset" like a crash (the reset reason alone is just "restart")
+        Preferences p;
+        if (p.begin("rst", false)) {
+          p.putString("err", String("Soft watchdog: task ") + (i == HB_NET ? "net" : "web") + " stuck for " + String((unsigned long)((now - beats[i]) / 1000)) + " s, the meter restarted itself");
+          p.end();
+        }
+      }
       delay(100);
       ESP.restart();
     }
