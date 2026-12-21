@@ -3,11 +3,13 @@
 Settings (Meter Configuration -> General -> Debug Mode), one JSON per meter in the settings table (key "debug.<meter id>"):
   periodic / every_s       save the info every N seconds (30 s .. 1 day) while the meter is online
   recon / recon_s          save it N seconds (1 .. 1800) after the meter reconnected
+  sched / sched_at / sched_days   save it at HH:MM (the server's time zone) on the chosen weekdays (0 = Monday .. 6 = Sunday)
   retries / retry_s        an answer that does not come: try again this many times (0 .. 10), this many seconds apart (10 .. 900)
 A try that fails every time is logged as "Get Meter Info failed". The jobs live in memory (the server is one process, like the hub)."""
 import json
 import logging
 import time
+from datetime import datetime, timezone
 
 from ..extensions import db
 from ..models import Command, Device, InfoLog, Setting, now
@@ -15,7 +17,7 @@ from . import commands, hub, settings
 
 log = logging.getLogger(__name__)
 
-DEFAULTS = {"periodic": False, "every_s": 60, "recon": False, "recon_s": 30, "retries": 3, "retry_s": 30, "del_on": False, "del_days": 120}
+DEFAULTS = {"periodic": False, "every_s": 60, "recon": False, "recon_s": 30, "sched": False, "sched_at": "00:00", "sched_days": [0, 1, 2, 3, 4, 5, 6], "retries": 3, "retry_s": 30, "del_on": False, "del_days": 120}
 EVERY_MIN, EVERY_MAX = 30, 86400
 RECON_MIN, RECON_MAX = 1, 1800
 RETRIES_MAX = 10
@@ -24,9 +26,12 @@ DEL_MAX = 3650
 ANSWER_WAIT_S = 20          # how long the meter gets to answer one try
 MAX_ENTRIES = 5000          # per meter: the oldest go
 UNITS = {"sec": 1, "min": 60, "hours": 3600}
-SOURCES = {"manual": "Manual", "periodic": "Every N", "reconnect": "Reconnect"}
+SOURCES = {"manual": "Manual", "periodic": "Every N", "reconnect": "Reconnect", "scheduled": "Scheduled"}
+SCHED_WINDOW_S = 600        # a scheduled save that is later than this (server was down) is skipped for that day
+DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
 JOBS = {}                   # (device pk, source) -> {"due", "left", "tries", "sent_at", "before"}
+_last_sched = {}            # device pk -> the local date (text) of the last scheduled round
 _last_periodic = {}         # device pk -> when the last periodic round started
 
 
@@ -45,9 +50,23 @@ def get(device):
             v = raw.get(k)
             if isinstance(dv, bool):
                 out[k] = bool(v) if v is not None else dv
+            elif isinstance(dv, str):
+                if isinstance(v, str) and _hhmm(v):
+                    out[k] = v
+            elif isinstance(dv, list):
+                if isinstance(v, list) and all(isinstance(x, int) and 0 <= x <= 6 for x in v):
+                    out[k] = sorted(set(v))
             elif isinstance(v, int) and not isinstance(v, bool):
                 out[k] = v
     return out
+
+
+def _hhmm(text):
+    try:
+        h, m = text.split(":")
+        return len(m) == 2 and 0 <= int(h) <= 23 and 0 <= int(m) <= 59
+    except (ValueError, AttributeError):
+        return False
 
 
 def save(device, cfg):
@@ -93,6 +112,20 @@ def parse_form(form, current=None):
                 errors.append("Debug Mode: save every 30 seconds to 1 day")
             else:
                 out["every_s"] = secs
+    if "dbg_sched_at" in form:
+        out["sched"] = form.get("dbg_sched") == "on"
+        at = (form.get("dbg_sched_at") or "").strip()
+        if _hhmm(at):
+            out["sched_at"] = at if len(at) == 5 else f"{int(at[:2]):02d}:{at[3:]}"
+        else:
+            errors.append("Debug Mode: the time of the daily save must be hh:mm")
+        raw_days = form.getlist("dbg_sched_day") if hasattr(form, "getlist") else form.get("dbg_sched_day") or []
+        if isinstance(raw_days, str):
+            raw_days = [raw_days]
+        days = sorted({int(x) for x in raw_days if str(x).isdigit() and 0 <= int(x) <= 6})
+        if out["sched"] and not days:
+            errors.append("Debug Mode: choose at least one day for the scheduled save")
+        out["sched_days"] = days or out["sched_days"]
     if "dbg_recon_n" in form:
         out["recon"] = form.get("dbg_recon") == "on"
         r = _int(form, "dbg_recon_n", "the wait after a reconnect", RECON_MIN, RECON_MAX, errors)
@@ -233,11 +266,20 @@ def run():
         if cfg["periodic"] and (pk, "periodic") not in JOBS and hub.is_online(pk) and t - _last_periodic.get(pk, 0) >= cfg["every_s"]:
             _last_periodic[pk] = t
             JOBS[(pk, "periodic")] = {"due": t, "left": 1 + cfg["retries"], "tries": 0, "sent_at": None, "before": None}
-        for source in ("periodic", "reconnect"):
+        if cfg["sched"] and (pk, "scheduled") not in JOBS:
+            local = datetime.fromtimestamp(t, timezone.utc).astimezone(settings.tz())
+            hh, mm = cfg["sched_at"].split(":")
+            late = (local.hour * 60 + local.minute) * 60 + local.second - (int(hh) * 60 + int(mm)) * 60
+            today = local.date().isoformat()
+            if local.weekday() in cfg["sched_days"] and 0 <= late < SCHED_WINDOW_S and _last_sched.get(pk) != today:
+                _last_sched[pk] = today
+                JOBS[(pk, "scheduled")] = {"due": t, "left": 1 + cfg["retries"], "tries": 0, "sent_at": None, "before": None}
+        for source in ("periodic", "reconnect", "scheduled"):
             job = JOBS.get((pk, source))
             if job is None:
                 continue
-            if (source == "periodic" and not cfg["periodic"]) or (source == "reconnect" and not cfg["recon"]):
+            if (source == "periodic" and not cfg["periodic"]) or (source == "reconnect" and not cfg["recon"]) \
+                    or (source == "scheduled" and not cfg["sched"]):
                 JOBS.pop((pk, source), None)
                 continue
             _work(device, source, job, cfg)

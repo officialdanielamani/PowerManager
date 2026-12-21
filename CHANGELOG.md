@@ -4,6 +4,9 @@ Server and firmware share the version number (1.2.15); the server needs firmware
 
 ## 1.2.15
 
+- **Meter Configuration → General** is in three sections: Meter Information, Data Option (Direction, Pricing & Currency, read / send, Core data) and Debug Mode.
+- **Direction** replaces the "Positive watt only" checkbox: Positive watt only (default) / Positive & negative as positive / No change value / Bi-directional (greyed out, later). Server side: the meter sends the readings as measured.
+- **Debug Mode:** *Save Get Meter Info on [hh:mm] every [Mon … Sun]* (scheduled save, source "Scheduled").
 - **Debug Mode** (Meter Configuration → General, server only): save "Get Meter Info" every N seconds / minutes / hours (30 s - 1 day) and / or N seconds after a reconnect (1 - 1800 s), with
   retries (0 - 10 times, 10 - 900 s apart) and a "Get Meter Info failed" entry when the meter never answers; **[Save the Get Meter Info Now]**. The saved entries are in the new
   Info page tab **Meter Info** (filter, sort, multiple select, details, download JSON / CSV, delete). New table `InfoLog`. Configuration → Data: **Automatically delete Get Meter Info Data more than N days** (default off, 120 days).

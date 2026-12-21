@@ -7,7 +7,7 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from ..extensions import db
 from ..models import Channel, Device, Event, Incident, Measurement, RawMeasurement, RelayLog, RollupDirty, Session, Temperature, WifiSample, now
-from . import calib, commands, devconfig, energyguard, hwprofile, incidents, notify, repair, settings
+from . import calib, commands, devconfig, direction, energyguard, hwprofile, incidents, notify, repair, settings
 from . import firmware as firmware_svc
 
 log = logging.getLogger(__name__)
@@ -18,7 +18,7 @@ FIELDS = ("v", "a", "w", "pf", "hz", "e")
 # a misbehaving client). Generous on purpose.
 # AC: PZEM-004T (up to 260 V / 100 A); DC: PZEM-017 (up to 300 V / 300 A shunt).
 # Power and PF are signed on the rbAmp (negative = clamp reversed, or export): keep them.
-LIMITS = {"v": (0, 400), "a": (0, 400), "w": (-150000, 150000), "pf": (-1.0001, 1.0001), "hz": (0, 70),
+LIMITS = {"v": (0, 400), "a": (-400, 400), "w": (-150000, 150000), "pf": (-1.0001, 1.0001), "hz": (0, 70),
           "e": (0, 10_000_000)}
 
 
@@ -358,10 +358,8 @@ def _tel_item(conn, device, item, seq):
         _prune_raw()
     if rows:
         _check_reversed(device, rows)  # before "positive watt only" hides the sign
-    if rows and device.positive_only:  # "Positive watt only": negative power is recorded as 0
-        for row in rows:
-            if row["w"] is not None and row["w"] < 0:
-                row["w"] = 0.0
+    if rows:   # Direction (Configuration -> General): negative power as 0 / as positive / unchanged
+        direction.apply(direction.get(device), rows)
     if rows:
         res = db.session.execute(sqlite_insert(Measurement).values(rows).on_conflict_do_nothing())
         if res.rowcount is not None and 0 <= res.rowcount < len(rows):

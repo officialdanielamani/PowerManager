@@ -199,7 +199,8 @@ Detected from the meter firmware at pairing (`caps.mc`); see [multichannel.md](m
 
 ## Debug Mode and the Meter Info tab (server only, 1.2.15)
 
-**Meter Configuration → General → Debug Mode** (nothing is sent to the meter; the settings are saved with the form):
+**Meter Configuration → General → Debug Mode** (nothing is sent to the meter; the settings are saved with the form). Besides *every N* and *after a reconnect* there is
+**Save Get Meter Info on [hh:mm] every [Mon … Sun]**: once on each ticked day at that time (server time zone; a save that would be more than 10 minutes late, e.g. the server was down, is skipped), source "Scheduled".
 
 | Setting | Range | Default |
 |---|---|---|
@@ -232,9 +233,13 @@ ascending, descending, default), **multiple select** with *Download selected* (J
 ## Managers, per-meter price, per-channel viewers
 
 - **Manager** accounts (see architecture.md § Roles): own meters + own view-only accounts; no server settings.
-- **Configuration → General** has **Manager** (admin only: None = admin only, or one manager who manages it too), **Electricity price** [currency][price] / kWh
-  (default 0.25 for AC and DC; empty = no cost shown; locked into each session when it starts) and **Positive watt only**
-  (default on: a negative power reading is stored as 0 W). Bulk Configuration can set the price too.
+- **Configuration → General** has **Manager** (admin only: None = admin only, or one manager who manages it too), **Pricing & Currency** [currency][price] / kWh
+  (default 0.25 for AC and DC; empty = no cost shown; locked into each session when it starts). Bulk Configuration can set the price too.
+- **Configuration → General** is in three sections: **Meter Information** (Device ID, Nick Name, Info, Manager, Reboot), **Data Option** (Direction,
+  Pricing & Currency, read / send interval, Normal / DRDY, Core data) and **Debug Mode**.
+- **Direction** (server side; the meter always sends the readings as it measured them, with the sign of power and PF, and the server applies the mode when it
+  stores them): **Positive watt only** (default: a negative power is stored as 0), **Positive & negative as positive** (-2.3 is stored as 2.3, also PF),
+  **No change value** (stored as measured), **Bi-directional** (greyed out, a later version). The "clamp fitted the wrong way round" warning works in every mode.
 - **Link this meter to users** on a multi-channel meter: tick channels per user to show only those channels (none = the
   whole meter). Such a viewer sees only those channels on the dashboard, Info, history, CSV and Telegram; whole-meter session
   totals of a shared session are hidden.

@@ -15,7 +15,7 @@ from ..extensions import db
 from ..models import (Command, Device, Event, Incident, InfoLog, Measurement, MeterViewer, Notification,
                       NotificationRule, User,
                       PairingCode, RawMeasurement, RelayLog, Rollup, RollupDirty, Session, Temperature, WifiSample, now)
-from ..services import access, auxcfg, commands, devconfig, infolog, mqtt_bridge, history, hub, incidents, ingest, lifecycle, notify, relaylog, sessmerge, settings, validation
+from ..services import access, auxcfg, commands, devconfig, direction, infolog, mqtt_bridge, history, hub, incidents, ingest, lifecycle, notify, relaylog, sessmerge, settings, validation
 from ..services import calib as calib_svc
 from ..services import nextsession
 from ..services import repair as repair_svc
@@ -368,7 +368,10 @@ def configure(pk):
             device.events_autodel, device.events_autodel_days = retention["events"]
             device.name, device.info = name, info
             device.currency, device.price_per_kwh = currency, price
-            device.positive_only = form.get("positive_only") == "on"
+            if "direction" in form:
+                direction.save(device, form.get("direction"))
+            else:   # an older form: the checkbox "Positive watt only"
+                direction.save(device, "positive" if form.get("positive_only") == "on" else "none")
             config_changed = cfg != device.cfg
             was_off = {i for i, c in enumerate((device.cfg or {}).get("ch") or []) if c.get("disabled")}
             device.cfg = cfg
@@ -403,7 +406,7 @@ def configure(pk):
     debug_cfg = debug_cfg if errors and request.method == "POST" else infolog.get(device)
     every_n, every_unit = infolog.split_every(debug_cfg["every_s"])
     return render_template("meters/configure.html", d=device, cfg=cfg, errors=errors,
-                           debug=debug_cfg, debug_every=(every_n, every_unit), debug_limits=infolog,
+                           debug=debug_cfg, debug_every=(every_n, every_unit), direction=direction.get(device), directions=direction.MODES, debug_days=infolog.DAYS, tz_now=settings.utc_offset_str(), debug_limits=infolog,
                            waiting=waiting, online=hub.is_online(device.id), kwh_actions=devconfig.KWH_ACTIONS,
                            protect_actions=devconfig.PROTECT_ACTIONS, kwh_action_of=devconfig.kwh_action,
                            viewers=_viewers(), linked={v.user_fk: v for v in MeterViewer.query.filter_by(device_fk=device.id)},

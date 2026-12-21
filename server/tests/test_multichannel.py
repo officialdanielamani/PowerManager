@@ -101,6 +101,24 @@ def test_negative_power_positive_only(app, admin, mc):
         assert Measurement.query.filter_by(device_fk=d.id, seq=71).one().w == -110.5
 
 
+def test_direction_modes(app, admin, mc):
+    """Direction: positive watt only / negative as positive / no change; the setting is kept per meter and mirrors positive_only."""
+    from app.models import Measurement
+    from app.services import direction
+    with app.app_context():
+        d = db.session.get(Device, mc)
+        assert direction.get(d) == "positive"
+        for n, (mode, w, a) in enumerate((("abs", 110.5, 2.3), ("none", -110.5, -2.3), ("positive", 0.0, 0.0), ("bidir", -110.5, -2.3))):
+            direction.save(d, "none" if mode == "bidir" else mode)   # bidir is not selectable
+            ingest.handle(FakeConn(), d, {"t": "tel", "items": [{"seq": 90 + n, "ts": now() - 20 + n, "tv": 1,
+                                          "ch": [{"i": 0, "v": 230, "a": -2.3, "w": -110.5, "pf": -0.96}]}]})
+            m = Measurement.query.filter_by(device_fk=d.id, seq=90 + n).one()
+            if mode != "bidir":
+                assert (m.w, m.a) == (w, a), mode
+            assert d.positive_only == (mode == "positive")
+        assert direction.save(d, "bogus") == "positive" and direction.get(d) == "positive"
+
+
 def test_independent_sessions_quota_and_display(app, admin, mc):
     from app.routes.main import meter_summary
     with app.app_context():

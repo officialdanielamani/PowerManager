@@ -20,9 +20,9 @@ def test_settings_defaults_and_validation(app):
     with app.app_context():
         pk = _meter("Dbg", "DBG00001")
         d = db.session.get(Device, pk)
-        assert infolog.get(d) == {"periodic": False, "every_s": 60, "recon": False, "recon_s": 30, "retries": 3, "retry_s": 30, "del_on": False, "del_days": 120}
+        assert infolog.get(d) == {"periodic": False, "every_s": 60, "recon": False, "recon_s": 30, "sched": False, "sched_at": "00:00", "sched_days": [0, 1, 2, 3, 4, 5, 6], "retries": 3, "retry_s": 30, "del_on": False, "del_days": 120}
         cfg, err = infolog.parse_form(form(dbg_periodic="on", dbg_every_n="2", dbg_every_unit="hours", dbg_recon="on", dbg_recon_n="60", dbg_retries="0", dbg_retry_n="10"))
-        assert not err and cfg == {"periodic": True, "every_s": 7200, "recon": True, "recon_s": 60, "retries": 0, "retry_s": 10, "del_on": False, "del_days": 120}
+        assert not err and cfg == {"periodic": True, "every_s": 7200, "recon": True, "recon_s": 60, "sched": False, "sched_at": "00:00", "sched_days": [0, 1, 2, 3, 4, 5, 6], "retries": 0, "retry_s": 10, "del_on": False, "del_days": 120}
         infolog.save(d, cfg)
         assert infolog.get(d) == cfg and infolog.split_every(7200) == (2, "hours") and infolog.split_every(90) == (90, "sec") and infolog.split_every(120) == (2, "min")
         for bad in (form(dbg_every_n="10", dbg_every_unit="sec"), form(dbg_every_n="2", dbg_every_unit="hours", dbg_retries="11"), form(dbg_recon_n="0"),
@@ -148,7 +148,7 @@ def test_configure_saves_and_rejects_debug_mode(app, admin):
     f.update(form(dbg_periodic="on", dbg_every_n="5", dbg_every_unit="min", dbg_recon="on", dbg_recon_n="45", dbg_retries="2", dbg_retry_n="20"))
     assert admin.post(f"/meters/{pk}/configure", data=f).status_code in (200, 302)
     with app.app_context():
-        assert infolog.get(db.session.get(Device, pk)) == {"periodic": True, "every_s": 300, "recon": True, "recon_s": 45, "retries": 2, "retry_s": 20, "del_on": False, "del_days": 120}
+        assert infolog.get(db.session.get(Device, pk)) == {"periodic": True, "every_s": 300, "recon": True, "recon_s": 45, "sched": False, "sched_at": "00:00", "sched_days": [0, 1, 2, 3, 4, 5, 6], "retries": 2, "retry_s": 20, "del_on": False, "del_days": 120}
     page = admin.get(f"/meters/{pk}/configure").get_data(as_text=True)
     assert 'name="dbg_every_n" value="5"' in page and '<option value="min" selected>' in page
     f2 = dict(f, dbg_retries="11")
@@ -180,3 +180,36 @@ def test_auto_delete_of_old_entries(app, admin):
         infolog.cleanup()
         assert InfoLog.query.filter_by(device_fk=pk).count() == 1           # the 130-day-old one is gone
     assert admin.post(f"/meters/{pk}/configure", data=_cfg_form("Dbg", dbg_del="on", dbg_del_n="0")).status_code == 200
+
+
+def test_scheduled_save_at_time_on_chosen_days(app, meter, monkeypatch):
+    from datetime import datetime, timezone
+    d, sent = meter
+    with app.app_context():
+        cfg, err = infolog.parse_form(form(dbg_sched="on", dbg_sched_at="08:30", dbg_sched_day=["0", "2"]))
+        assert not err and cfg["sched"] and cfg["sched_at"] == "08:30" and cfg["sched_days"] == [0, 2]
+        assert infolog.parse_form(form(dbg_sched="on", dbg_sched_at="8:3x"))[1]
+        assert infolog.parse_form(form(dbg_sched="on", dbg_sched_at="08:30"))[1]   # no day chosen
+        infolog.save(d, cfg)
+        infolog.JOBS.clear(); infolog._last_sched.clear()
+        monkeypatch.setattr(infolog.settings, "tz", lambda: timezone.utc)
+        def at(y, m, dd, h, mi):
+            return int(datetime(y, m, dd, h, mi, tzinfo=timezone.utc).timestamp())
+        monday = (2026, 12, 21)   # a Monday
+        for ts, expect in ((at(*monday, 8, 29), False), (at(*monday, 8, 31), True)):
+            infolog.JOBS.clear(); infolog._last_sched.clear()
+            monkeypatch.setattr(infolog, "now", lambda ts=ts: ts)
+            infolog.run()
+            assert ((d.id, "scheduled") in infolog.JOBS) is expect
+        monkeypatch.setattr(infolog, "now", lambda: at(*monday, 8, 32))
+        infolog.JOBS.clear()
+        infolog.run()
+        assert (d.id, "scheduled") not in infolog.JOBS   # once a day
+        infolog.JOBS.clear(); infolog._last_sched.clear()
+        monkeypatch.setattr(infolog, "now", lambda: at(2026, 12, 22, 8, 31))   # Tuesday: not chosen
+        infolog.run()
+        assert (d.id, "scheduled") not in infolog.JOBS
+        monkeypatch.setattr(infolog, "now", lambda: at(2026, 12, 23, 9, 45))   # Wednesday, 75 min late: skipped
+        infolog.run()
+        assert (d.id, "scheduled") not in infolog.JOBS
+        infolog.JOBS.clear()

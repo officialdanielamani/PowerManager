@@ -60,7 +60,7 @@ SQLite (WAL mode) through SQLAlchemy. All `*_at` / `ts` columns are **UTC epoch 
 | tare_a, tare_w | own-consumption offsets (A, W) for tared views; raw data is never changed |
 | owner_fk | manager that owns the meter (null = the admin); set from the pairing code's creator, changed by the admin |
 | currency, price_per_kwh | electricity price of this meter (default `""`, 0.25; null price = no cost shown) |
-| positive_only | default true: negative W readings are stored as 0 |
+| positive_only | default true: mirrors the Direction "Positive watt only" (the Direction mode itself is in the settings table, key `direction.<id>`) |
 
 ### `channel`
 | Column | Notes |

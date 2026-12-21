@@ -140,7 +140,7 @@
 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 <div class="row g-3">
   <div class="col-12" data-pane="general" style="max-width:900px">
-    <div class="card"><div class="card-body">
+    <div class="card mb-3"><div class="card-header fw-semibold"><i class="bi bi-info-circle me-1"></i>Meter Information</div><div class="card-body">
       <div class="mb-3"><label class="form-label">Device ID</label>
         <input class="form-control" value="{{ d.device_id }}" disabled><div class="form-text">Set at pairing, cannot be changed. FW {{ d.fw or '?' }}</div></div>
       <div class="mb-3"><label class="form-label">Nick Name</label>
@@ -164,33 +164,27 @@
           <button type="button" class="btn btn-sm btn-outline-secondary" id="btnRebootCancel">Cancel reboot</button>
         </div>
         <div class="form-text">Restarts the meter after the countdown (the Reboot notification and the AUX relay event "Wait for Reboot" run during it). Sessions and kWh counters continue after the restart. The meter must be online.</div></div>
-      <div class="mb-3"><label class="form-label">Debug Mode</label>
-        <div class="border rounded p-2">
-          <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
-            <div class="form-check mb-0"><input class="form-check-input" type="checkbox" name="dbg_periodic" id="dbgPeriodic" {{ 'checked' if debug.periodic }}><label class="form-check-label" for="dbgPeriodic">Save Get Meter Info every</label></div>
-            <input class="form-control form-control-sm" style="width:90px" type="number" min="1" max="86400" name="dbg_every_n" value="{{ debug_every[0] }}">
-            <select class="form-select form-select-sm w-auto" name="dbg_every_unit">{% for u in ['sec', 'min', 'hours'] %}<option value="{{ u }}" {{ 'selected' if debug_every[1] == u }}>{{ u }}</option>{% endfor %}</select>
-            <span class="small text-body-secondary">30 s - 1 day, while the meter is online</span></div>
-          <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
-            <div class="form-check mb-0"><input class="form-check-input" type="checkbox" name="dbg_recon" id="dbgRecon" {{ 'checked' if debug.recon }}><label class="form-check-label" for="dbgRecon">Save Get Meter Info when the device reconnects, after</label></div>
-            <input class="form-control form-control-sm" style="width:90px" type="number" min="1" max="1800" name="dbg_recon_n" value="{{ debug.recon_s }}"><span class="small">s</span>
-            <span class="small text-body-secondary">1 - 1800 s</span></div>
-          <div class="d-flex flex-wrap align-items-center gap-2 mb-2"><span>Retry</span>
-            <input class="form-control form-control-sm" style="width:70px" type="number" min="0" max="10" name="dbg_retries" value="{{ debug.retries }}"><span>times with interval</span>
-            <input class="form-control form-control-sm" style="width:90px" type="number" min="10" max="900" name="dbg_retry_n" value="{{ debug.retry_s }}"><span>s</span>
-            <span class="small text-body-secondary">0 - 10 times, 10 - 900 s. A meter that does not answer is logged as "Get Meter Info failed".</span></div>
-          <button type="button" class="btn btn-sm btn-outline-secondary" id="btnSaveInfo"><i class="bi bi-journal-arrow-down me-1"></i>Save the Get Meter Info Now</button>
+    </div></div>
+    <div class="card mb-3"><div class="card-header fw-semibold"><i class="bi bi-database me-1"></i>Data Option</div><div class="card-body">
+      <div class="mb-3"><label class="form-label d-block">Direction</label>
+        <div class="d-flex flex-wrap gap-1 mb-1" role="group" aria-label="Direction">
+          {% set dirv = val('direction', direction) %}
+          {% for k, label in directions.items() %}
+          <input type="radio" class="btn-check" name="direction" id="dir_{{ k }}" value="{{ k }}" {{ 'checked' if dirv == k or (k == 'none' and dirv == 'bidir') and false }} {{ 'disabled' if k == 'bidir' }}>
+          <label class="btn btn-outline-primary" for="dir_{{ k }}">{{ label }}{% if k == 'positive' %} <span class="small">(default)</span>{% endif %}{% if k == 'bidir' %} <span class="small">(later)</span>{% endif %}</label>
+          {% endfor %}
         </div>
-        <div class="form-text">Server side only (nothing is sent to the meter). The saved info is in the tab <em>Meter Info</em> of the Info page (time, what the meter reported, download). The Info page button <em>Get meter info</em> only shows the details; it does not save them. The settings are kept with Save at the bottom.</div></div>
-      <div class="mb-3"><label class="form-label">Electricity price</label>
+        <div class="form-text"><strong>Positive watt only</strong>: a negative power is saved as 0 W.
+          <strong>Positive &amp; negative as positive</strong>: a negative power or current is saved as positive (-2.3 A as 2.3 A).
+          <strong>No change value</strong>: saved as the meter measured it (-2.3 A stays -2.3 A).
+          <strong>Bi-directional</strong>: import and export counted separately; not available yet.
+          The meter always sends the readings as measured (with their sign); the server applies this setting when it stores them, so it also works for older readings still waiting in the meter. A clamp fitted the wrong way round is still reported whatever you choose.</div></div>
+      <div class="mb-3"><label class="form-label">Pricing &amp; Currency</label>
         <div class="input-group" style="max-width:340px">
           <input class="form-control" name="currency" maxlength="8" placeholder="MYR" value="{{ val('currency', d.currency) }}" style="max-width:100px">
           <input class="form-control" name="price_per_kwh" inputmode="decimal" placeholder="0.25" value="{{ val('price_per_kwh', '' if d.price_per_kwh is none else ('%.4f'|format(d.price_per_kwh)).rstrip('0').rstrip('.')) }}">
           <span class="input-group-text">/ kWh</span></div>
         <div class="form-text">Cost of each session and of the history range. Locked in when a session starts (changing it does not change past or running sessions). Empty = no cost shown.</div></div>
-      <div class="mb-3"><div class="form-check"><input class="form-check-input" type="checkbox" name="positive_only" id="positive_only" {{ chk('positive_only', d.positive_only) }}>
-        <label class="form-check-label" for="positive_only">Positive watt only</label></div>
-        <div class="form-text">A negative power reading (e.g. a clamp fitted the wrong way round, or noise with no load) is recorded as 0 W.</div></div>
       <div class="mb-3"><label class="form-label">Data</label>
         {% set has_drdy = d.is_mc and (d.caps or {}).get('drdy', true) %}
         {% set dmode = 'drdy' if (val('drdy', 'on' if cfg.get('drdy') else 'off') == 'on' and has_drdy) else 'normal' %}
@@ -228,6 +222,34 @@
         <div class="form-check mt-2"><input class="form-check-input" type="checkbox" name="summary" id="summary" {{ chk('summary', cfg.get('summary')) }}>
           <label class="form-check-label" for="summary">Core data only (send when session ends)</label>
           <div class="form-text">No readings every X s: the meter keeps only a summary of each session (start, end, kWh used, min / max / average voltage, current and power; cost from the price) and sends it when the session ends. Uses very little space, good for meters that are mostly offline. Limits and protections still run every second; <em>Get Data Now</em> still shows a live reading.</div></div></div>
+    </div></div>
+    <div class="card mb-3"><div class="card-header fw-semibold"><i class="bi bi-bug me-1"></i>Debug Mode</div><div class="card-body">
+      <div class="mb-3">
+        <div class="border rounded p-2">
+          <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+            <div class="form-check mb-0"><input class="form-check-input" type="checkbox" name="dbg_periodic" id="dbgPeriodic" {{ 'checked' if debug.periodic }}><label class="form-check-label" for="dbgPeriodic">Save Get Meter Info every</label></div>
+            <input class="form-control form-control-sm" style="width:90px" type="number" min="1" max="86400" name="dbg_every_n" value="{{ debug_every[0] }}">
+            <select class="form-select form-select-sm w-auto" name="dbg_every_unit">{% for u in ['sec', 'min', 'hours'] %}<option value="{{ u }}" {{ 'selected' if debug_every[1] == u }}>{{ u }}</option>{% endfor %}</select>
+            <span class="small text-body-secondary">30 s - 1 day, while the meter is online</span></div>
+          <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+            <div class="form-check mb-0"><input class="form-check-input" type="checkbox" name="dbg_recon" id="dbgRecon" {{ 'checked' if debug.recon }}><label class="form-check-label" for="dbgRecon">Save Get Meter Info when the device reconnects, after</label></div>
+            <input class="form-control form-control-sm" style="width:90px" type="number" min="1" max="1800" name="dbg_recon_n" value="{{ debug.recon_s }}"><span class="small">s</span>
+            <span class="small text-body-secondary">1 - 1800 s</span></div>
+          <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+            <div class="form-check mb-0"><input class="form-check-input" type="checkbox" name="dbg_sched" id="dbgSched" {{ 'checked' if debug.sched }}><label class="form-check-label" for="dbgSched">Save Get Meter Info on</label></div>
+            <input class="form-control form-control-sm" style="width:110px" type="time" name="dbg_sched_at" value="{{ debug.sched_at }}">
+            <span>every</span>
+            {% for dname in debug_days %}<div class="form-check form-check-inline me-1 mb-0"><input class="form-check-input" type="checkbox" name="dbg_sched_day" id="dbgDay{{ loop.index0 }}" value="{{ loop.index0 }}" {{ 'checked' if loop.index0 in debug.sched_days }}><label class="form-check-label small" for="dbgDay{{ loop.index0 }}">{{ dname }}</label></div>{% endfor %}
+            <span class="small text-body-secondary">server time ({{ tz_now }})</span></div>
+          <div class="d-flex flex-wrap align-items-center gap-2 mb-2"><span>Retry</span>
+            <input class="form-control form-control-sm" style="width:70px" type="number" min="0" max="10" name="dbg_retries" value="{{ debug.retries }}"><span>times with interval</span>
+            <input class="form-control form-control-sm" style="width:90px" type="number" min="10" max="900" name="dbg_retry_n" value="{{ debug.retry_s }}"><span>s</span>
+            <span class="small text-body-secondary">0 - 10 times, 10 - 900 s. A meter that does not answer is logged as "Get Meter Info failed".</span></div>
+          <button type="button" class="btn btn-sm btn-outline-secondary" id="btnSaveInfo"><i class="bi bi-journal-arrow-down me-1"></i>Save the Get Meter Info Now</button>
+        </div>
+        <div class="form-text">Server side only (nothing is sent to the meter). The saved info is in the tab <em>Meter Info</em> of the Info page (time, what the meter reported, download). The Info page button <em>Get meter info</em> only shows the details; it does not save them. The settings are kept with Save at the bottom.</div></div>
+    </div></div>
+    <div class="card"><div class="card-body">
       <div class="d-flex flex-wrap gap-2">
         <button type="button" class="btn btn-outline-secondary" data-action="set_default" data-confirm="Reset limits and send interval to defaults? Name, info, linked users, notification options and history are kept."><i class="bi bi-arrow-counterclockwise me-1"></i>Set to Default</button>
         <button type="button" class="btn btn-outline-danger ms-auto" data-bs-toggle="modal" data-bs-target="#lifecycleModal"><i class="bi bi-power me-1"></i>Disable / Unsync / Remove</button>
