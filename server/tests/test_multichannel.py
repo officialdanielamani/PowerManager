@@ -339,7 +339,7 @@ def test_history_several_channels_and_total(app, admin, mc):
     assert not admin.get(f"/meters/{mc}/history?range=1h&ch=9,x").get_json().get("multi")
     # the Info page offers the picker
     html = admin.get(f"/meters/{mc}").get_data(as_text=True)
-    assert 'id="chPick"' in html and "Total of the selected channels" in html
+    assert 'id="chPick"' in html and "Total of selected channels only" in html
 
 
 def test_device_type_vocabulary():
