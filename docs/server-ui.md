@@ -239,7 +239,7 @@ ascending, descending, default), **multiple select** with *Download selected* (J
   Pricing & Currency, read / send interval, Normal / DRDY, Core data) and **Debug Mode**.
 - **Direction** (server side; the meter always sends the readings as it measured them, with the sign of power and PF, and the server applies the mode when it
   stores them): **Positive watt only** (default: a negative power is stored as 0), **Positive & negative as positive** (-2.3 is stored as 2.3, also PF),
-  **No change value** (stored as measured), **Bi-directional** (greyed out, a later version). **Wrong-way clamp** (checkbox, default off): the "clamp reversed?" badge and Meter status notification for a channel that stays at negative power with real current for about a minute; works in every Direction mode.
+  **No change value** (stored as measured), **Bi-directional** (greyed out, a later version). **Wrong-way clamp** (checkbox, default off; thresholds *power ≤ −30 W, at least 0.3 A, for 60 s* are editable, **Reset** puts the defaults back): the "clamp reversed?" badge and Meter status notification for a channel that stays at negative power with real current for about a minute; works in every Direction mode.
 - **Link this meter to users** on a multi-channel meter: tick channels per user to show only those channels (none = the
   whole meter). Such a viewer sees only those channels on the dashboard, Info, history, CSV and Telegram; whole-meter session
   totals of a shared session are hidden.

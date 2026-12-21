@@ -347,6 +347,8 @@ def configure(pk):
         errors += [err] if err else []
         debug_cfg, debug_errors = infolog.parse_form(form, infolog.get(device))
         errors += debug_errors
+        clamp_cfg, clamp_errors = direction.parse_clamp(form, direction.clamp_cfg(device))
+        errors += clamp_errors
         owner = device.owner_fk
         if current_user.is_admin and "owner" in form:
             oid = form.get("owner", type=int)
@@ -369,7 +371,7 @@ def configure(pk):
             device.name, device.info = name, info
             device.currency, device.price_per_kwh = currency, price
             if "direction" in form:
-                direction.save_clamp_warn(device, form.get("clamp_warn") == "on")
+                direction.save_clamp(device, clamp_cfg)
                 direction.save(device, form.get("direction"))
             else:   # an older form: the checkbox "Positive watt only"
                 direction.save(device, "positive" if form.get("positive_only") == "on" else "none")
@@ -407,7 +409,7 @@ def configure(pk):
     debug_cfg = debug_cfg if errors and request.method == "POST" else infolog.get(device)
     every_n, every_unit = infolog.split_every(debug_cfg["every_s"])
     return render_template("meters/configure.html", d=device, cfg=cfg, errors=errors,
-                           debug=debug_cfg, debug_every=(every_n, every_unit), direction=direction.get(device), clamp_warn=direction.clamp_warn(device), directions=direction.MODES, debug_days=infolog.DAYS, tz_now=settings.utc_offset_str(), debug_limits=infolog,
+                           debug=debug_cfg, debug_every=(every_n, every_unit), direction=direction.get(device), clamp=direction.clamp_cfg(device), directions=direction.MODES, debug_days=infolog.DAYS, tz_now=settings.utc_offset_str(), debug_limits=infolog,
                            waiting=waiting, online=hub.is_online(device.id), kwh_actions=devconfig.KWH_ACTIONS,
                            protect_actions=devconfig.PROTECT_ACTIONS, kwh_action_of=devconfig.kwh_action,
                            viewers=_viewers(), linked={v.user_fk: v for v in MeterViewer.query.filter_by(device_fk=device.id)},

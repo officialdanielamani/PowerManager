@@ -452,8 +452,7 @@ def _log_tel(device, items, newest):
              (newest or {}).get("ts", "-"), device.last_seq)
 
 
-# Reversed current clamp: clear negative power with real current for about a minute.
-REV_W, REV_A, REV_S = -30.0, 0.3, 60
+# Reversed current clamp: clear negative power with real current for a while (thresholds: Configuration -> General -> Wrong-way clamp).
 
 
 def _check_reversed(device, rows):
@@ -462,7 +461,9 @@ def _check_reversed(device, rows):
     notification) whatever Direction says, when the option "Wrong-way clamp" is on; clear positive power clears the flag. Small
     negatives with no load (noise) are ignored."""
     st = dict(device.last_state or {})
-    if not direction.clamp_warn(device):   # Configuration -> General -> Wrong-way clamp (default off)
+    cc = direction.clamp_cfg(device)
+    rev_w, rev_a, rev_s = -cc["w"], cc["a"], cc["s"]
+    if not cc["on"]:   # Configuration -> General -> Wrong-way clamp (default off)
         if st.get("clamp_rev"):
             st.pop("clamp_rev")
             device.last_state = st
@@ -475,11 +476,11 @@ def _check_reversed(device, rows):
             continue
         key = str(r["ch"])
         cur = rev.get(key) or {}
-        if w <= REV_W and (a is None or abs(a) >= REV_A):
+        if w <= rev_w and (a is None or abs(a) >= rev_a):
             if cur.get("since") is None:
                 cur["since"] = r["ts"]
             cur["w"] = round(w, 1)
-            if not cur.get("flag") and r["ts"] - cur["since"] >= REV_S:
+            if not cur.get("flag") and r["ts"] - cur["since"] >= rev_s:
                 cur["flag"] = True
                 name = device.channel_name(r["ch"]) if device.is_mc else "Meter"
                 notify.notify(device, "meter_status",
@@ -488,7 +489,7 @@ def _check_reversed(device, rows):
                 server_event(device, "clamp_reversed", {"ch": r["ch"], "w": round(w, 1)})
             rev[key] = cur
             changed = True
-        elif w > -REV_W and cur:
+        elif w > -rev_w and cur:
             if cur.get("flag"):
                 server_event(device, "clamp_ok", {"ch": r["ch"], "w": round(w, 1)})
             rev.pop(key, None)

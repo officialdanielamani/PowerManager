@@ -182,9 +182,18 @@
         </ul>
         <div class="form-text">The meter always sends the readings as measured (with their sign); the server applies this setting when it stores them, so it also works for readings still waiting in the meter.</div></div>
       <div class="mb-3"><label class="form-label d-block">Wrong-way clamp</label>
-        <div class="form-check"><input class="form-check-input" type="checkbox" name="clamp_warn" id="clamp_warn" {{ 'checked' if val('clamp_warn', 'on' if clamp_warn else '') == 'on' }}>
+        <div class="form-check"><input class="form-check-input" type="checkbox" name="clamp_warn" id="clamp_warn" {{ 'checked' if val('clamp_warn', 'on' if clamp.on else '') == 'on' }}>
           <label class="form-check-label" for="clamp_warn">Enable if the value (power or ampere) is negative <span class="text-body-secondary">(default off)</span></label></div>
-        <div class="form-text">When a channel stays at negative power with real current for about a minute, the server shows "clamp reversed?" and sends one Meter status notification (the current clamp may be fitted the wrong way round; the rbAmp counts no kWh for it). Works with every Direction mode.</div></div>
+        <div class="d-flex flex-wrap align-items-center gap-2 mt-2">
+          <span>Warn when the power is</span>
+          <div class="input-group input-group-sm" style="width:130px"><span class="input-group-text">≤ −</span><input class="form-control" type="number" min="1" max="10000" step="1" name="clamp_w" value="{{ val('clamp_w', '%g'|format(clamp.w)) }}"><span class="input-group-text">W</span></div>
+          <span>with at least</span>
+          <div class="input-group input-group-sm" style="width:120px"><input class="form-control" type="number" min="0" max="400" step="0.05" name="clamp_a" value="{{ val('clamp_a', '%g'|format(clamp.a)) }}"><span class="input-group-text">A</span></div>
+          <span>for</span>
+          <div class="input-group input-group-sm" style="width:120px"><input class="form-control" type="number" min="10" max="3600" step="1" name="clamp_s" value="{{ val('clamp_s', clamp.s) }}"><span class="input-group-text">s</span></div>
+          <button type="button" class="btn btn-sm btn-outline-secondary" id="btnClampReset"><i class="bi bi-arrow-counterclockwise me-1"></i>Reset</button>
+        </div>
+        <div class="form-text">Defaults 30 W, 0.3 A, 60 s. A negative reading smaller than this (noise with no load) is ignored; the warning ends when the power is above the minimum again. When it fires the server shows "clamp reversed?" and sends one Meter status notification (the current clamp may be fitted the wrong way round; the rbAmp counts no kWh for it). Works with every Direction mode.</div></div>
       <div class="mb-3"><label class="form-label">Pricing &amp; Currency</label>
         <div class="input-group" style="max-width:340px">
           <input class="form-control" name="currency" maxlength="8" placeholder="MYR" value="{{ val('currency', d.currency) }}" style="max-width:100px">
@@ -1056,6 +1065,16 @@
   document.querySelectorAll('input[name=sess_mode]').forEach(function (r) { r.addEventListener('change', syncMode); });
   syncMode();
   PM.bindActions(actionUrl);
+  (function () {   // Wrong-way clamp: back to the defaults (still needs Save)
+    var b = document.getElementById('btnClampReset');
+    if (!b) return;
+    b.addEventListener('click', function () {
+      var f = document.getElementById('cfgForm');
+      f.elements.clamp_w.value = 30; f.elements.clamp_a.value = 0.3; f.elements.clamp_s.value = 60;
+      document.getElementById('clamp_warn').checked = false;
+      f.dispatchEvent(new Event('input', {bubbles: true}));
+    });
+  })();
   (function () {   // Debug Mode: save the meter info now
     var b = document.getElementById('btnSaveInfo');
     if (!b) return;

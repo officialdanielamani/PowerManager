@@ -476,3 +476,22 @@ def test_reversed_clamp_warning_default_off(app, admin, mc):
             ingest.handle(FakeConn(), d, {"t": "tel", "items": [{"seq": 200 + i, "ts": ts, "tv": 1,
                                           "ch": [{"i": 1, "v": 230, "a": 2.8, "w": -660}]}]})
         assert not (d.last_state or {}).get("clamp_rev")
+
+
+def test_reversed_clamp_thresholds(app, admin, mc):
+    from app.services import direction
+    with app.app_context():
+        d = db.session.get(Device, mc)
+        f = {"clamp_warn": "on", "clamp_w": "100", "clamp_a": "1", "clamp_s": "20"}
+        cfg, err = direction.parse_clamp(f, direction.clamp_cfg(d))
+        assert not err and cfg == {"on": True, "w": 100.0, "a": 1.0, "s": 20}
+        for bad in ({"clamp_w": "0"}, {"clamp_a": "x"}, {"clamp_s": "5"}):
+            assert direction.parse_clamp(dict(f, **bad), direction.clamp_cfg(d))[1]
+        direction.save_clamp(d, cfg)
+        assert direction.clamp_cfg(d) == cfg
+        t = now() - 300
+        for i, (ts, w) in enumerate(((t, -50), (t + 40, -50), (t + 60, -150), (t + 90, -150))):   # -50 W is below the limit: noise
+            ingest.handle(FakeConn(), d, {"t": "tel", "items": [{"seq": 300 + i, "ts": ts, "tv": 1,
+                                          "ch": [{"i": 1, "v": 230, "a": 2.8, "w": w}]}]})
+        flag = ((d.last_state or {}).get("clamp_rev") or {}).get("1") or {}
+        assert flag.get("flag") and flag["since"] == t + 60
