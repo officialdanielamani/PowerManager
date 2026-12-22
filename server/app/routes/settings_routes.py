@@ -17,7 +17,7 @@ TABS = ("account", "server", "users", "notifications", "mqtt")
 @login_required
 def index():
     tab = request.args.get("tab", "account")
-    allowed = {"account"} | ({"users"} if current_user.is_staff else set()) | (set(TABS) if current_user.is_admin else set())
+    allowed = {"account", "notifications"} | ({"users"} if current_user.is_staff else set()) | (set(TABS) if current_user.is_admin else set())
     if tab not in allowed:
         tab = "account"
     host, port, tls, configured = settings.public_server(request)
@@ -73,12 +73,12 @@ def account_notifications():
     f = request.form
     unread, read = userprefs.parse_days(f.get("del_unread_days")), userprefs.parse_days(f.get("del_read_days"))
     if unread is None or read is None:
-        return _errors("account", [f"Days must be {userprefs.DAYS_MIN}-{userprefs.DAYS_MAX}"])
+        return _errors("notifications", [f"Days must be {userprefs.DAYS_MIN}-{userprefs.DAYS_MAX}"])
     userprefs.put(current_user, "notif_cleanup", {
         "del_unread": f.get("del_unread") == "on", "del_unread_days": unread,
         "del_read": f.get("del_read") == "on", "del_read_days": read})
     db.session.commit()
-    return _back("account", "Notification clean-up saved.")
+    return _back("notifications", "Web notification settings saved.")
 
 
 @bp.post("/account")

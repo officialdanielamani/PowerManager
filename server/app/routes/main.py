@@ -1,4 +1,4 @@
-from flask import Blueprint, jsonify, render_template, request
+from flask import Blueprint, jsonify, render_template, request, url_for
 from flask_login import current_user, login_required
 
 from ..extensions import db
@@ -311,6 +311,26 @@ def notifications():
                            filter_types=[(t, devconfig.NOTIFY_LABELS.get(t, t)) for t in present],
                            cleanup_note=" · ".join(f"auto-deleted: {k}" for k in keep if k) or "kept until deleted",
                            filtered=view != userprefs.VIEW_DEFAULT)
+
+
+@bp.get("/api/ui/notifications/feed")
+@login_required
+def notifications_feed():
+    """New notifications for the browser notifications of this user (Settings -> Notifications -> Web Notification): everything
+    after the id the browser has seen (at most 10, oldest first). Without ?after only the newest id is returned."""
+    mine = notify.own(current_user)
+    last = mine.with_entities(db.func.max(Notification.id)).scalar() or 0
+    after = request.args.get("after", type=int)
+    items = []
+    if after is not None:
+        names = {d.id: d.name for d in Device.query.all()}
+        for n in mine.filter(Notification.id > after).order_by(Notification.id.asc()).limit(10):
+            items.append({"id": n.id, "type": devconfig.NOTIFY_LABELS.get(n.type, n.type), "message": n.message,
+                          "meter": names.get(n.device_fk, ""), "ts": n.ts})
+    unread = mine.filter(Notification.read.is_(False)).count()
+    if len(items) == 10:   # more waiting: the next poll fetches the rest
+        last = items[-1]["id"]
+    return jsonify(last=last, unread=unread, items=items, url=url_for("main.notifications"))
 
 
 @bp.post("/notifications/delete")

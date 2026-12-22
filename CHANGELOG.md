@@ -4,6 +4,7 @@ Server and firmware share the version number (1.2.16); the server needs firmware
 
 ## 1.2.16
 
+- **Server UI:** selected rows of Historical Events, Sessions, Meter Info (and the Notifications list) are highlighted; a selected channel card has a blue outline. Dashboard: the card of an offline meter is grey and has a retry button (*Get Data Now*) before the power value. Settings: *My notifications* moved from Account to **Notifications** (visible to every user) and renamed **Web Notification**, with a switch for browser notifications in this browser (permission asked once; new notifications pop up while a PowerManager tab is open). Server only.
 - **Server UI (Firmware):** on the flash page click a short SHA-256 (Firmware Info and Meter Info) to show all of it, click again to shorten. The Firmware Info page shows both numbers: *SHA-256 (image)* (the one a meter reports as running, the one to compare with Meter Info) and *SHA-256 (file)* (of the whole .bin, used to check the download); they are different by design.
 - **Server UI:** the Wi-Fi symbol with the signal strength now also shows next to the meter name on the Notification Options and Configuration pages; the Custom date range of Historical data sits right after the time buttons; *Reset Option* has a red and *Save Option* a green outline; the name given to an AUX relay (Configuration -> AUX relays) is shown in the Relays pick list and the relay graph (e.g. *Board B relay 3 · AUX5 Fan*).
 

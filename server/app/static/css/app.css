@@ -37,6 +37,15 @@ body { min-height: 100vh; background: var(--bs-tertiary-bg); }
 .meter-card.pm-selected { outline: 2px solid var(--bs-primary); }
 .pm-bg-orange { background: #fd7e14; color: #fff; }
 .meter-card.pm-disabled { opacity: .65; }
+/* offline meter on the Dashboard: grey, so the numbers read as "last data", not live (the footer keeps the Last seen time readable) */
+.meter-card.pm-offline > .card-body { filter: grayscale(1); opacity: .6; }
+.meter-card .pm-getnow { position: relative; z-index: 2; padding: .1rem .4rem; line-height: 1.2; align-self: center; }
+/* selected rows of the Historical Events / Sessions / Meter Info tables and the notification list */
+tr:has(input.pm-inc:checked), tr:has(input.pm-ses:checked), tr:has(input.pm-il:checked) { --bs-table-bg-state: rgba(var(--bs-primary-rgb), .16); }
+.list-group-item:has(input.pm-n:checked) { background-color: rgba(var(--bs-primary-rgb), .12); }
+/* a channel card selected for Renew / End selected */
+.pm-chcard { transition: border-color .1s, box-shadow .1s, background-color .1s; }
+.pm-chcard:has(input.pm-chsel:checked) { border-color: var(--bs-primary) !important; box-shadow: 0 0 0 2px var(--bs-primary); background-color: rgba(var(--bs-primary-rgb), .08); }
 /* Raw / Tared values: body.pm-tared shows .v-tared (when present) instead of .v-raw */
 .v-tared { display: none; }
 body.pm-tared .v-tared { display: inline; }
@@ -52,3 +61,6 @@ body.pm-tared td:has(> .v-tared) > .v-raw { display: none; }
 
 /* Historical data, Full View page */
 .pm-chart.pm-chart-full { height: 62vh; min-height: 320px; }
+
+@keyframes pm-spin { to { transform: rotate(360deg); } }
+.pm-spin { display: inline-block; animation: pm-spin .8s linear infinite; }

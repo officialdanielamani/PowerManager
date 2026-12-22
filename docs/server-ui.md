@@ -67,7 +67,7 @@ The Configuration page shows: *This hardware was used before as "Dryer A" and wa
 Info page banner: *Disabled since … relay off, no session, read-only* with **[Enable]** and **[Unsync / Remove]** (admin). **Enable** does not start a session: press **Renew Now** when ready. Configuration is blocked; dashboard card is greyed with a *Disabled* badge.
 
 ### Notifications page
-Own notifications only: select (checkbox, select all) → **Delete selected**, or **Delete all**; *Mark all read*. Filter (read / unread, meter, type) and sort (newest, oldest, unread first, by meter) sit above the list and are saved per account: the next visit opens with the same view, *Reset* returns to the default. Settings → Account → *My notifications* (the *change* link on the page): [ ] Automatically delete unread messages more than [120] days, [ ] Automatically delete read messages more than [7] days (both off by default, checked daily, own days each).
+Own notifications only: select (checkbox, select all) → **Delete selected**, or **Delete all**; *Mark all read*. Filter (read / unread, meter, type) and sort (newest, oldest, unread first, by meter) sit above the list and are saved per account: the next visit opens with the same view, *Reset* returns to the default. Settings → **Notifications** → *Web Notification* (the *change* link on the page; every user has this tab): [ ] Automatically delete unread messages more than [120] days, [ ] Automatically delete read messages more than [7] days (both off by default, checked daily, own days each).
 
 ### Online symbol
 A meter on Wi-Fi shows the Wi-Fi symbol with the signal bars and the dBm value (green from -70 dBm up, yellow to -80, red below) instead of the green dot (dashboard card and meter page; needs firmware 1.2.11: older ones keep the dot). Not on Wi-Fi (mesh leaf) and offline: the dot as before.
@@ -125,7 +125,7 @@ Switches: kWh exceeded · Voltage out of range · Session renewed · Max amp · 
 | Account | Change username, password, phone, email (current password required) · My Telegram chat ID + [Send test] |
 | Server (admin) | Public address, port, TLS · Display timezone (IANA list, shows its UTC offset) · Raw data retention. (The electricity price is set per meter.) |
 | Users (admin, manager) | Admin: every manager and view-only account; Add account with **Role** (Viewer / Manager) and, for a viewer, **Belongs to** (Admin / a manager). Manager: only its own view-only accounts, linked only to its meters. View-only accounts (per user: **Enable download .csv**, **Show price**, both off by default; enforced on the server): select + Enable/Disable/Unlock selected, Enable all / Disable all · per user: meters they can see (or *View all meters*), reset password (also unlocks), enable/disable, delete · Add account (with meters) · Login protection (max failed logins, lock minutes) |
-| Notifications (admin) | Telegram on/off + bot token (each user adds their own chat ID). The token is write-only like a password: after saving the field is empty with a `••••` placeholder; leave it empty to keep the saved token, or tick *Remove the saved token* |
+| Notifications | *Web Notification* (every user): a switch for browser notifications of this browser (asks the browser for permission; a notification pops up for each new notification while a PowerManager tab is open, checked every 30 s; needs https or localhost) and the automatic clean-up. Admin only: Telegram on/off + bot token (each user adds their own chat ID). The token is write-only like a password: after saving the field is empty with a `••••` placeholder; leave it empty to keep the saved token, or tick *Remove the saved token* |
 
 ### Firmware (admin, manager)
 **List of firmware** (uploaded zips of the Arduino IDE export) with **Add New Firmware**, **Generate config.h**, **Update Device I/O**, and [Flash] / [Info] / [Edit] per firmware (over the air, scheduled, or by USB from the browser: see *Firmware list, Flash (OTA) and USB flash* below). A warning shows when some of your meters run firmware older than 1.2.3.
@@ -462,3 +462,8 @@ On the Info page the **Channels** button of *Historical data* opens a list with 
 Besides *None*, *Duration* and *Every day at HH:MM* the session time limit has **Days of the week**: tick the days and give each its **own time** (*All days* ticks every day; times stay independent). The session ends at the next ticked day and time after it started (Auto renew starts the next one). Available in Configuration (single channel / Shared / per channel), Bulk Configuration and Schedule Next Session. Times are in the display time zone; the server sends them to the meter as UTC minutes of the week (`sess.wk`).
 
 *Configuration → Limits → Operating Voltage Range*: **Set to Default** fills the range for Malaysia (230 V, +10 % / −6 %); AC meters only.
+
+### Selection and offline cards
+- Selected rows of **Historical Events**, **Sessions** and **Meter Info** (and the Notifications list) are highlighted; a **channel card** selected for *Renew / End selected* gets a blue outline.
+- **Dashboard:** the card of an offline meter is grey (the numbers are the last data, not live; *Last seen* stays readable). The **retry** button before the power value is *Get Data Now*: it asks the meter for a reading and refreshes the card; an offline meter answers "offline" and the card is just refreshed.
+

@@ -15,8 +15,8 @@
   {% if current_user.is_staff %}
   <li class="nav-item"><a class="nav-link {{ 'active' if tab == 'users' }}" href="?tab=users">Users</a></li>
   {% endif %}
-  {% if current_user.is_admin %}
   <li class="nav-item"><a class="nav-link {{ 'active' if tab == 'notifications' }}" href="?tab=notifications">Notifications</a></li>
+  {% if current_user.is_admin %}
   <li class="nav-item"><a class="nav-link {{ 'active' if tab == 'mqtt' }}" href="?tab=mqtt">MQTT</a></li>
   {% endif %}
 </ul>
@@ -45,20 +45,6 @@
         <div class="col-12 form-text">At least 10 characters with upper, lower, digit and symbol. Other logged-in sessions will be logged out.</div>
       </div>
       <div class="card-footer text-end"><button class="btn btn-primary btn-sm">Change password</button></div>
-    </form>
-    <form class="card" method="post" action="{{ url_for('settings.account_notifications') }}">{{ csrf() }}
-      <div class="card-header fw-semibold">My notifications</div>
-      <div class="card-body d-flex flex-column gap-2">
-        {% for key, label, kind in [('unread', 'Automatically delete unread messages more than', 'unread'), ('read', 'Automatically delete read messages more than', 'read')] %}
-        <div class="d-flex align-items-center gap-2 flex-wrap">
-          <div class="form-check mb-0"><input class="form-check-input" type="checkbox" name="del_{{ key }}" id="del_{{ key }}" {{ 'checked' if notif_cleanup['del_' ~ key] }}>
-            <label class="form-check-label" for="del_{{ key }}">{{ label }}</label></div>
-          <div class="input-group input-group-sm" style="width:150px"><input class="form-control" type="number" min="1" max="3650" name="del_{{ key }}_days" value="{{ notif_cleanup['del_' ~ key ~ '_days'] }}"><span class="input-group-text">days</span></div>
-        </div>
-        {% endfor %}
-        <div class="form-text">Checked once a day. Each kind has its own age: an unread message is kept longer by default (120 days) than one you already read (7 days).</div>
-      </div>
-      <div class="card-footer text-end"><button class="btn btn-primary btn-sm">Save</button></div>
     </form>
     <form class="card" method="post" action="{{ url_for('settings.account_telegram') }}">{{ csrf() }}
       <div class="card-header fw-semibold">My Telegram</div>
@@ -245,7 +231,32 @@
 </div>
 
 {% elif tab == 'notifications' %}
-<form class="card" method="post" action="{{ url_for('settings.notifications') }}" style="max-width:720px">{{ csrf() }}
+<div class="d-flex flex-column gap-3" style="max-width:720px">
+<div class="card" id="webNotifCard">
+  <div class="card-header fw-semibold">Web Notification</div>
+  <div class="card-body border-bottom">
+    <div class="form-check form-switch mb-1"><input class="form-check-input" type="checkbox" role="switch" id="webNotifToggle">
+      <label class="form-check-label" for="webNotifToggle">Show a notification in this browser when a new one arrives</label></div>
+    <div class="small" id="webNotifState"></div>
+    <div class="form-text">The browser asks for permission once. The setting belongs to this browser only (other browsers and devices have their own). A notification pops up while PowerManager is open in a tab of this browser, also in the background; it is checked every 30 seconds. The browser needs a secure address (https, or localhost).</div>
+    <button type="button" class="btn btn-outline-secondary btn-sm mt-2 d-none" id="webNotifTest"><i class="bi bi-bell me-1"></i>Show a test notification</button>
+  </div>
+  <form method="post" action="{{ url_for('settings.account_notifications') }}">{{ csrf() }}
+    <div class="card-body d-flex flex-column gap-2">
+        {% for key, label, kind in [('unread', 'Automatically delete unread messages more than', 'unread'), ('read', 'Automatically delete read messages more than', 'read')] %}
+        <div class="d-flex align-items-center gap-2 flex-wrap">
+          <div class="form-check mb-0"><input class="form-check-input" type="checkbox" name="del_{{ key }}" id="del_{{ key }}" {{ 'checked' if notif_cleanup['del_' ~ key] }}>
+            <label class="form-check-label" for="del_{{ key }}">{{ label }}</label></div>
+          <div class="input-group input-group-sm" style="width:150px"><input class="form-control" type="number" min="1" max="3650" name="del_{{ key }}_days" value="{{ notif_cleanup['del_' ~ key ~ '_days'] }}"><span class="input-group-text">days</span></div>
+        </div>
+        {% endfor %}
+        <div class="form-text">Checked once a day. Each kind has its own age: an unread message is kept longer by default (120 days) than one you already read (7 days).</div>
+      </div>
+      <div class="card-footer text-end"><button class="btn btn-primary btn-sm">Save</button></div>
+  </form>
+</div>
+{% if current_user.is_admin %}
+<form class="card" method="post" action="{{ url_for('settings.notifications') }}">{{ csrf() }}
   <div class="card-header fw-semibold">Telegram</div>
   <div class="card-body">
     <p class="small text-body-secondary">In-app notifications are always on. Each user chooses their own notifications per meter (meter → <em>Notification Options</em>) and adds their own Telegram chat ID in <em>Settings → Account</em>. Here you set the one bot that sends them.</p>
@@ -257,6 +268,8 @@
   </div>
   <div class="card-footer text-end"><button class="btn btn-primary btn-sm">Save</button></div>
 </form>
+{% endif %}
+</div>
 {% elif tab == 'mqtt' %}
 {% set st = mqtt_status %}
 <form class="card" method="post" action="{{ url_for('settings.mqtt') }}" style="max-width:820px" id="mqttForm">{{ csrf() }}
@@ -306,6 +319,30 @@
 {% endblock %}
 {% block scripts %}
 <script>
+(function () {   // Web Notification: the browser switch (kept in this browser, PM.webNotify in app.js)
+  var tg = document.getElementById('webNotifToggle');
+  if (!tg) return;
+  var st = document.getElementById('webNotifState'), test = document.getElementById('webNotifTest'), W = PM.webNotify;
+  function show(text, cls) { st.className = 'small ' + cls; st.textContent = text; }
+  function sync() {
+    if (!W.supported()) {
+      tg.checked = false; tg.disabled = true; test.classList.add('d-none');
+      return show(window.isSecureContext ? 'This browser cannot show notifications.' : 'Not available on this address: the browser only allows notifications on https (or localhost).', 'text-warning');
+    }
+    var perm = W.permission(), on = W.enabled();
+    tg.checked = on; test.classList.toggle('d-none', !on);
+    if (on) show('On in this browser.', 'text-success');
+    else if (perm === 'denied') show('Blocked by the browser: allow notifications for this site in the browser\'s site settings, then switch this on.', 'text-danger');
+    else show('Off in this browser.', 'text-body-secondary');
+  }
+  tg.addEventListener('change', function () {
+    if (!tg.checked) { W.disable(); return sync(); }
+    show('Waiting for your answer in the browser…', 'text-body-secondary');
+    W.enable().then(function (ok) { if (ok) W.test(); sync(); });
+  });
+  test.addEventListener('click', function () { W.test(); });
+  sync();
+})();
 var nr = document.getElementById('newRole');
 if (nr) nr.addEventListener('change', function () {
   var mgr = nr.value === 'manager';

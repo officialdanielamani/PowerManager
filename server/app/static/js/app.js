@@ -190,7 +190,7 @@ var PM = (function () {
           '<div class="d-flex flex-wrap gap-3 small mt-1 text-body-secondary"><span><span class="fs-5 fw-semibold">' + (c.w == null ? '–' : c.w) + '</span> W</span><span>' + fmt(c.a, 3) + ' A</span><span>' + fmt(c.e, 3) + ' kWh total</span></div>' +
           '<div class="small text-body-secondary mt-1">This channel is disabled: no session, relay off.</div></div></div>';
       }
-      return '<div class="col-12 col-md-6 col-xl-4"><div class="border rounded p-2 h-100">' +
+      return '<div class="col-12 col-md-6 col-xl-4"><div class="border rounded p-2 h-100 pm-chcard">' +
         '<div class="d-flex align-items-center gap-2">' + (admin && ind ? '<input class="form-check-input pm-chsel mt-0" type="checkbox" data-ch="' + c.i + '" title="Select for Renew / End selected"' + (chSel[c.i] ? ' checked' : '') + '>' : '') +
         '<span class="fw-semibold text-truncate">' + esc(c.name) + '</span>' + revBadge(c) + '<span class="ms-auto">' + chBadge(c) + '</span></div>' +
         (c.reversed ? '<div class="small text-danger mt-1"><i class="bi bi-exclamation-triangle me-1"></i>Negative power: the current clamp may be fitted the wrong way round. Turn it over (the arrow / K→L should point to the load); its kWh is not counted until then.</div>' : '') +
@@ -224,6 +224,7 @@ var PM = (function () {
       el.className = 'pm-wifi'; el.title = 'Online · Wi-Fi ' + lvl[0] + ' (' + r + ' dBm)';
       el.innerHTML = '<i class="bi ' + lvl[1] + ' ' + lvl[2] + '"></i><span class="ms-1 small text-body-secondary">' + r + ' dBm</span>';
     });
+    if (root.classList.contains('meter-card')) root.classList.toggle('pm-offline', !m.online);
     set(root, 'w', function (el) { el.textContent = m.w == null ? '–' : m.w; });
     var WHY = {disabled: 'disabled', tripped: 'trip', quota: 'kWh limit', expired: 'session ended', ended: 'session ended', offline: 'offline',
                voltage: 'voltage', tamper: 'tamper', sensor: 'sensor error', no_session: 'no session'};
@@ -315,6 +316,34 @@ var PM = (function () {
         if (card) updateMeterCard(card, view(m, true));
       });
       tick();
+    });
+
+    // Get Data Now button on a card (before the power value): ask the meter for a reading and refresh the card
+    function cardUpdate(m) { store([m]); var c = document.querySelector('[data-meter="' + m.id + '"]'); if (c) updateMeterCard(c, view(m, true)); tick(); }
+    var grid = document.getElementById('meterGrid');
+    if (grid && opt.refresh) grid.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-getnow]');
+      if (!b) return;
+      e.preventDefault(); e.stopPropagation();
+      var id = b.dataset.getnow, url = opt.refresh.replace('/0/', '/' + id + '/'), liveUrl = url.replace(/\/refresh$/, '/live');
+      var before = (meters[id] && meters[id].reading_ts) || 0, icon = b.querySelector('i');
+      b.disabled = true; icon.classList.add('pm-spin');
+      function done(msg, kind) { b.disabled = false; icon.classList.remove('pm-spin'); if (msg) toast(msg, kind); }
+      function fresh() { return fetch(liveUrl, {credentials: 'same-origin'}).then(function (x) { return x.json(); }); }
+      post(url, {}).then(function (r) {
+        if (!r.ok) {   // offline: show what is known now (the card may have been out of date)
+          return fresh().then(cardUpdate).catch(function () {}).then(function () { done(r.message || r.error, 'warning'); });
+        }
+        var tries = 0;
+        (function check() {
+          fresh().then(function (m) {
+            cardUpdate(m);
+            if ((m.reading_ts || 0) > before) return done('Latest data received', 'success');
+            if (++tries >= 15) return done('The meter did not answer yet; the card updates when it does.', 'warning');
+            setTimeout(check, 1000);
+          }).catch(function () { if (++tries >= 15) done('No answer from the server', 'danger'); else setTimeout(check, 1000); });
+        })();
+      }).catch(function () { done('No answer from the server', 'danger'); });
     });
 
     // selection (admin)
@@ -723,8 +752,56 @@ var PM = (function () {
     });
   });
 
+  // ------------------------------------------------------------ browser (web) notifications
+  // Settings -> Notifications -> Web Notification. The choice is kept in this browser (localStorage); while a PowerManager tab is
+  // open the new notifications of the user are fetched every 30 s and shown with the Notification API. (No push: a closed browser
+  // shows nothing.) The last notification id that was shown is shared by all tabs, and the tag keeps a second tab from repeating one.
+  var WN_ON = 'pm-webnotif', WN_LAST = 'pm-webnotif-last', WN_FEED = '/api/ui/notifications/feed';
+  function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function lsSet(k, v) { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} }
+  var webNotify = {
+    supported: function () { return 'Notification' in window && window.isSecureContext; },
+    permission: function () { return 'Notification' in window ? Notification.permission : 'unsupported'; },
+    enabled: function () { return webNotify.supported() && Notification.permission === 'granted' && lsGet(WN_ON) === '1'; },
+    show: function (title, body, tag, url) {
+      try {
+        var n = new Notification(title, {body: body, tag: tag});
+        n.onclick = function () { window.focus(); if (url) window.location.href = url; n.close(); };
+      } catch (e) {}
+    },
+    enable: function () {   // asks the browser for permission; resolves to true when it is on
+      if (!webNotify.supported()) return Promise.resolve(false);
+      return Promise.resolve(Notification.requestPermission()).then(function (p) {
+        if (p !== 'granted') return false;
+        return fetch(WN_FEED, {credentials: 'same-origin'}).then(function (r) { return r.json(); }).then(function (j) {
+          lsSet(WN_LAST, String(j.last || 0)); lsSet(WN_ON, '1'); webNotify.start(); return true;
+        }).catch(function () { lsSet(WN_LAST, '0'); lsSet(WN_ON, '1'); webNotify.start(); return true; });
+      });
+    },
+    disable: function () { lsSet(WN_ON, null); },
+    test: function () { webNotify.show('PowerManager', 'Web notifications are on in this browser.', 'pm-test', null); },
+    check: function () {
+      if (!webNotify.enabled()) return;
+      var last = parseInt(lsGet(WN_LAST) || '0', 10) || 0;
+      fetch(WN_FEED + '?after=' + last, {credentials: 'same-origin'}).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+        if (!j) return;
+        (j.items || []).forEach(function (it) {
+          webNotify.show((it.meter ? it.meter + ' · ' : '') + it.type, it.message, 'pm-n' + it.id, j.url);
+        });
+        if (j.last > last) lsSet(WN_LAST, String(j.last));
+      }).catch(function () {});
+    },
+    started: false,
+    start: function () {
+      if (webNotify.started || !webNotify.enabled()) return;
+      webNotify.started = true;
+      setInterval(webNotify.check, 30000);
+    }
+  };
+  document.addEventListener('DOMContentLoaded', function () { webNotify.start(); if (webNotify.enabled()) webNotify.check(); });
+
   return {post: post, poll: poll, toast: toast, esc: esc, bindActions: bindActions, updateMeterCard: updateMeterCard, meterInfo: meterInfo,
-          dashboard: dashboard, sessionTime: sessionTime, dur: dur};
+          dashboard: dashboard, sessionTime: sessionTime, dur: dur, webNotify: webNotify};
 })();
 
 // Days-of-the-week picker (templates/meters/_week.html): "All days" ticks every day; a day's time is only editable while it is ticked.

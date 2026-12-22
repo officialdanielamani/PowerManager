@@ -241,3 +241,40 @@ def test_history_channel_picker_shows_the_channel_names(app, admin):
         db.session.commit()
     html = admin.get(f"/meters/{a}").get_data(as_text=True)
     assert "CH1 Kitchen</label>" in html and "CH2</label>" in html
+
+
+def test_web_notification_settings_and_feed(app, admin):
+    with app.app_context():
+        a = _meter("Dryer A", "AAAA1111")
+    _viewer(admin, "tenant9", [a])
+    t = _login(app, "tenant9")
+    # every user has the Notifications tab with Web Notification; "My notifications" is no longer on the Account tab
+    page = t.get("/settings/?tab=notifications").get_data(as_text=True)
+    assert "Web Notification" in page and "webNotifToggle" in page and "Automatically delete unread" in page
+    assert "Bot token" not in page
+    acct = t.get("/settings/?tab=account").get_data(as_text=True)
+    assert "My notifications" not in acct and "Automatically delete unread" not in acct
+    admin_page = admin.get("/settings/?tab=notifications").get_data(as_text=True)
+    assert "Web Notification" in admin_page and "Bot token" in admin_page
+    r = t.post("/settings/account/notifications", data={"del_unread_days": "30", "del_read_days": "2"})
+    assert r.status_code == 302 and "tab=notifications" in r.headers["Location"]
+    # feed: without ?after only the newest id; with it the newer notifications of this user only
+    with app.app_context():
+        u = User.query.filter_by(username="tenant9").one()
+        db.session.add(Notification(device_fk=a, user_fk=u.id, type="meter_status", message="[Dryer A] hello"))
+        db.session.commit()
+    j = t.get("/api/ui/notifications/feed").get_json()
+    assert j["items"] == [] and j["last"] >= 1 and j["unread"] == 1
+    first = j["last"]
+    assert t.get(f"/api/ui/notifications/feed?after={first}").get_json()["items"] == []
+    items = t.get(f"/api/ui/notifications/feed?after={first - 1}").get_json()["items"]
+    assert len(items) == 1 and items[0]["message"] == "[Dryer A] hello" and items[0]["meter"] == "Dryer A"
+    assert admin.get("/api/ui/notifications/feed?after=0").get_json()["items"] == []   # another user's notification is not in it
+    assert app.test_client().get("/api/ui/notifications/feed").status_code in (302, 401)
+
+
+def test_dashboard_offline_card_is_grey_and_has_get_data_button(app, admin):
+    with app.app_context():
+        _meter("Quiet", "QQQQ0001")
+    page = admin.get("/").get_data(as_text=True)
+    assert "pm-offline" in page and "data-getnow" in page

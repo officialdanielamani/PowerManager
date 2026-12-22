@@ -37,7 +37,7 @@
 <div class="row g-3" id="meterGrid">
   {% for m in meters %}
   <div class="col-12 col-sm-6 col-xl-4 col-xxl-3">
-    <div class="card meter-card h-100 position-relative {{ 'pm-disabled' if m.disabled }}" data-meter="{{ m.id }}">
+    <div class="card meter-card h-100 position-relative {{ 'pm-disabled' if m.disabled }} {{ 'pm-offline' if not m.online }}" data-meter="{{ m.id }}">
       <div class="card-body">
         <div class="d-flex align-items-start gap-2 mb-2">
           {% if current_user.is_staff %}
@@ -50,6 +50,7 @@
           {{ link_dot(m) }}
         </div>
         <div class="d-flex align-items-baseline gap-2 mb-2">
+          <button type="button" class="btn btn-outline-secondary btn-sm pm-getnow" data-getnow="{{ m.id }}" title="Get Data Now: ask the meter for a reading and refresh this card"><i class="bi bi-arrow-clockwise"></i></button>
           <span class="display-6 fw-semibold text-body" data-field="w">{{ m.w if m.w is not none else '–' }}</span><span class="text-body-secondary">W</span>
           <span class="ms-auto badge rounded-pill {{ 'text-bg-success' if m.relay_on else 'text-bg-secondary' }}" data-field="relay">Relay {{ 'ON' if m.relay_on else 'OFF' }}</span>
         </div>
@@ -108,6 +109,7 @@
 PM.dashboard({
   data: {{ meters|tojson }},
   poll: "{{ url_for('main.meters_json') }}",
+  refresh: "{{ url_for('meters.refresh', pk=0) }}",
   renew: "{{ url_for('meters.bulk_renew') }}",
   configure: "{{ url_for('meters.bulk_configure') }}"
 });
