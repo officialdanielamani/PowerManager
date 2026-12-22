@@ -1491,6 +1491,7 @@ void begin() {
 void task(void *) {
   for (;;) {
     sys::heartbeat(sys::HB_NET);
+    outbox::maintain();  // flash nearly full: thin / delete the oldest buffered data in small steps
     sys::crumb(sys::CR_NET, "mode");
     modeLoop();
     sys::crumb(sys::CR_NET, "wifi");

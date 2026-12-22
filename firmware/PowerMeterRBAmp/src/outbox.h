@@ -4,7 +4,8 @@
 //
 // Storage: append-only segment files (/ob/<n>.log, OUTBOX_SEGMENT_ITEMS lines each) plus the
 // highest acknowledged seq in NVS. Appends are cheap on LittleFS; fully acknowledged segments
-// are deleted; when the buffer is full the oldest segment is dropped.
+// are deleted; when the flash is nearly full the oldest readings are thinned (one per 15 min) and only then the oldest segments
+// are deleted, so the newest data is always kept.
 #pragma once
 #include <Arduino.h>
 #include <vector>
@@ -29,6 +30,7 @@ uint16_t count();
 uint32_t ackedSeq();             // highest acknowledged seq
 bool dropAcked();                // forget items that are already acknowledged; true if any was dropped
 void ackUpTo(uint32_t seq);
+void maintain();                 // network task, every loop: makes room in the flash (thin / delete the oldest data) when it is nearly full
 void clear();
 
 }  // namespace outbox

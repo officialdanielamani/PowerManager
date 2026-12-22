@@ -223,7 +223,7 @@
           </div>
           <div class="form-text">Read: 1 s – 1 h, send: 10 s – 1 h (read ≤ send). Example: read every 10 s and send every 60 s = 6 readings sent together once a minute.
             Limits are checked on the meter every second regardless; events (trip, tamper, …) are sent right away.
-            Offline the meter keeps ~500 readings, so shorter read intervals mean a shorter offline buffer (10 s ≈ 80 min).</div>
+            Offline the meter keeps the readings on its flash (a 12-channel meter about 2 days at one reading a minute; shorter intervals mean a shorter time). When the flash is nearly full the oldest readings are thinned to one per 15 minutes before any are deleted.</div>
         </div>
         {% if has_drdy and drdy.usable %}
         <div data-dm="drdy">

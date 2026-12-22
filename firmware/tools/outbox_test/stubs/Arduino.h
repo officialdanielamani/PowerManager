@@ -56,6 +56,8 @@ struct String {
   bool startsWith(const char *) const { return false; }
   String substring(int a) const { return String(s.substr(a)); }
   String substring(int a, int b) const { return String(s.substr(a, b - a)); }
+  int indexOf(const char *c) const { auto p = s.find(c); return p == std::string::npos ? -1 : (int)p; }
+  bool endsWith(const char *e) const { size_t n = strlen(e); return s.size() >= n && s.compare(s.size() - n, n, e) == 0; }
   int indexOf(char c) const { auto p = s.find(c); return p == std::string::npos ? -1 : (int)p; }
   void trim() {}
   size_t write(uint8_t c) { s += (char)c; return 1; }

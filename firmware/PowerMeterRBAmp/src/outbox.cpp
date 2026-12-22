@@ -20,6 +20,27 @@
 #define OUTBOX_RAM_MAX_AGE_MS 30000
 #endif
 
+// Flash nearly full (a meter offline for days): the data is not just cut off at the oldest end. First the oldest readings are
+// THINNED: of the oldest segments one reading per OUTBOX_THIN_S is kept (events always stay), the rest is removed, which frees
+// most of their space. Only when nothing is left to thin the oldest segments are deleted. The newest readings (the newest
+// OUTBOX_THIN_KEEP_RECENT segments) are never touched. The cumulative kWh counters in every reading mean that thinning loses
+// resolution, not energy.
+#ifndef OUTBOX_THIN_S
+#define OUTBOX_THIN_S 900
+#endif
+#ifndef OUTBOX_THIN_SEGMENTS
+#define OUTBOX_THIN_SEGMENTS 10   // oldest segments handled in one step (~500 readings: the buffer lock is held for about a second)
+#endif
+#ifndef OUTBOX_THIN_KEEP_RECENT
+#define OUTBOX_THIN_KEEP_RECENT 10
+#endif
+#ifndef OUTBOX_DROP_SEGMENTS
+#define OUTBOX_DROP_SEGMENTS 10   // oldest segments deleted in one step when thinning has nothing left to do
+#endif
+#ifndef OUTBOX_MIN_FREE
+#define OUTBOX_MIN_FREE 200000    // bytes: below this (or twice the size of a segment) the oldest data is thinned / deleted
+#endif
+
 namespace outbox {
 
 struct RamItem {
@@ -62,6 +83,7 @@ static bool parseLine(const String &line, Item &it) {
 struct SegMeta {
   uint32_t minSeq, maxSeq;
   uint16_t items;
+  bool thin;  // already thinned to one reading per OUTBOX_THIN_S (RAM only: after a restart a thinned file is simply thinned again, which changes nothing)
 };
 static SegMeta meta[OUTBOX_SEGMENTS];
 static SegMeta &metaOf(uint32_t n) { return meta[n % OUTBOX_SEGMENTS]; }
@@ -111,9 +133,13 @@ static void rescan() {
   while (dir) {
     File e = dir.openNextFile();
     if (!e) break;
-    uint32_t n = strtoul(e.name(), nullptr, 10);
+    String nm = e.name();
+    uint32_t n = strtoul(nm.c_str(), nullptr, 10);
     e.close();
-    if (!n) continue;
+    if (!n) {
+      if (nm.endsWith(".tmp")) LittleFS.remove(String(DIR) + "/" + nm);  // left by a thinning that was interrupted
+      continue;
+    }
     if (!firstSeg || n < firstSeg) firstSeg = n;
     if (n > lastSeg) lastSeg = n;
   }
@@ -160,14 +186,162 @@ static void dropOldestSegment() {
   }
 }
 
+static uint32_t lastSegBytes = 0;  // size of the last full segment
+static bool needRoom = false;      // the flash is getting full: maintain() (network task) makes room
+
+static size_t freeBytes() {
+  size_t t = LittleFS.totalBytes(), u = LittleFS.usedBytes();
+  return t > u ? t - u : 0;
+}
+static size_t reserveBytes() { return max((size_t)OUTBOX_MIN_FREE, (size_t)lastSegBytes * 2); }
+
+static String tmpPath(uint32_t k) { return String(DIR) + "/t" + String(k) + ".tmp"; }
+
+// "ts":<seconds> of a stored line (0 = none)
+static uint32_t tsOf(const String &line) {
+  int i = line.indexOf("\"ts\":");
+  return i < 0 ? 0 : (uint32_t)strtoul(line.c_str() + i + 5, nullptr, 10);
+}
+
+// Thins the oldest run of segments that were not thinned yet (at most OUTBOX_THIN_SEGMENTS in a row). Caller holds the lock.
+// Returns false when there is nothing left to thin, true when it handled a run (even if that freed little).
+static bool thinOldest() {
+  const uint32_t limit = lastSeg > OUTBOX_THIN_KEEP_RECENT ? lastSeg - OUTBOX_THIN_KEEP_RECENT : 0;  // only numbers below this
+  auto thinnable = [&](uint32_t n) { return n < limit && metaOf(n).items && !metaOf(n).thin && LittleFS.exists(segPath(n)); };
+  uint32_t a = 0;
+  for (uint32_t n = firstSeg; n && n < limit; n++)
+    if (thinnable(n)) {
+      a = n;
+      break;
+    }
+  if (!a) return false;
+  uint32_t len = 0;
+  while (len < OUTBOX_THIN_SEGMENTS && thinnable(a + len)) len++;
+
+  SegMeta outMeta[OUTBOX_THIN_SEGMENTS];
+  memset(outMeta, 0, sizeof(outMeta));
+  uint32_t m = 0, outItems = 0, lastBucket = 0xFFFFFFFFu, noTs = 0, seen = 0, kept = 0, lines = 0;
+  bool failed = false;
+  File out;
+  for (uint32_t k = 0; k < len && !failed; k++) {
+    File f = LittleFS.open(segPath(a + k), "r");
+    while (f && f.available() && !failed) {
+      String line = f.readStringUntil('\n');
+      if (!(++lines & 15)) vTaskDelay(1);  // let the other tasks run
+      Item it;
+      if (!parseLine(line, it) || it.seq <= acked) continue;
+      seen++;
+      bool keep = it.kind == EVT;  // events always stay
+      if (!keep) {
+        uint32_t ts = tsOf(line);
+        if (ts) {
+          uint32_t b = ts / OUTBOX_THIN_S;  // the first reading of each period stays
+          if (b != lastBucket) {
+            keep = true;
+            lastBucket = b;
+          }
+        } else {
+          keep = (noTs++ % 30) == 0;  // no time in it: every 30th
+        }
+      }
+      if (!keep) continue;
+      if (!out || outItems >= OUTBOX_SEGMENT_ITEMS) {
+        if (out) out.close();
+        if (m >= OUTBOX_THIN_SEGMENTS) {
+          failed = true;
+          break;
+        }
+        out = LittleFS.open(tmpPath(m), "w");
+        if (!out) {
+          failed = true;
+          break;
+        }
+        m++;
+        outItems = 0;
+      }
+      if (out.print(line) != line.length() || out.print('\n') != 1) failed = true;  // no room for the new file: nothing is changed
+      SegMeta &o = outMeta[m - 1];
+      if (!o.items || it.seq < o.minSeq) o.minSeq = it.seq;
+      if (it.seq > o.maxSeq) o.maxSeq = it.seq;
+      o.items++;
+      outItems++;
+      kept++;
+    }
+    if (f) f.close();
+  }
+  if (out) out.close();
+  const bool worthIt = !failed && kept * 10 < seen * 9;  // it must remove at least a tenth, else leave the files alone
+  if (!worthIt) {
+    for (uint32_t j = 0; j < m; j++) LittleFS.remove(tmpPath(j));
+    for (uint32_t k = 0; k < len; k++) metaOf(a + k).thin = true;  // do not try this run again
+    return true;
+  }
+  for (uint32_t k = 0; k < len; k++) {
+    LittleFS.remove(segPath(a + k));
+    metaOf(a + k) = SegMeta{0, 0, 0, false};
+  }
+  for (uint32_t j = 0; j < m; j++) {
+    LittleFS.rename(tmpPath(j).c_str(), segPath(a + j).c_str());
+    metaOf(a + j) = outMeta[j];
+    metaOf(a + j).thin = true;
+  }
+  recountPending();
+  Serial.printf("[outbox] flash nearly full: %u readings of %u segments thinned to one per %u min (%u kept)\n", (unsigned)seen, (unsigned)len,
+                (unsigned)(OUTBOX_THIN_S / 60), (unsigned)kept);
+  return true;
+}
+
+// One step towards free space: thin the oldest data, and when none is left to thin delete the oldest segments (never the one
+// being written). Caller holds the lock. Returns false when it could do nothing.
+static bool roomStep(size_t want) {
+  if (thinOldest()) return true;
+  bool any = false;
+  for (uint8_t i = 0; i < OUTBOX_DROP_SEGMENTS && freeBytes() < want; i++) {
+    uint32_t n = firstSeg;
+    while (n && n < lastSeg && !LittleFS.exists(segPath(n))) n++;
+    if (!n || n >= lastSeg) break;
+    firstSeg = n;
+    dropOldestSegment();
+    any = true;
+  }
+  return any;
+}
+
+// All the steps at once (a segment is about to be written and the flash is nearly full). Caller holds the lock.
+static void makeRoom() {
+  const size_t want = reserveBytes() * 3;
+  for (int i = 0; i < 40 && freeBytes() < want; i++)
+    if (!roomStep(want)) break;
+  needRoom = false;
+}
+
+// Called by the network task: makes room in steps, so the control task is never held up for long.
+void maintain() {
+  if (!ok || !needRoom) return;
+  xSemaphoreTake(lock, portMAX_DELAY);
+  const size_t want = reserveBytes() * 3;
+  if (freeBytes() >= want || !roomStep(want)) needRoom = false;
+  xSemaphoreGive(lock);
+}
+
 // Appends one item to the flash segments. Caller holds the lock.
 static void flashAppend(Kind kind, uint32_t seq, const String &json) {
   if (!lastSeg || lastSegItems >= OUTBOX_SEGMENT_ITEMS) {
+    if (lastSeg) {  // a new file starts: is there room for more?
+      File sf = LittleFS.open(segPath(lastSeg), "r");
+      if (sf) {
+        lastSegBytes = sf.size();
+        sf.close();
+      }
+      size_t fr = freeBytes();
+      if (fr < reserveBytes()) needRoom = true;  // the network task makes room
+      if (fr < (size_t)lastSegBytes + 16384) makeRoom();  // no time to wait for it
+    }
     lastSeg++;
     if (!firstSeg) firstSeg = lastSeg;
     lastSegItems = 0;
     while (lastSeg - firstSeg >= OUTBOX_SEGMENTS) dropOldestSegment();
-    metaOf(lastSeg) = SegMeta{0, 0, 0};  // (after the drop: with 100 segments the oldest shares this slot)
+    metaOf(lastSeg) = SegMeta{0, 0, 0, false};  // (after the drop: with 100 segments the oldest shares this slot)
   }
   File f = LittleFS.open(segPath(lastSeg), "a");
   if (f) {

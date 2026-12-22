@@ -127,6 +127,74 @@ int main() {
     outbox::nextBatch(b, 50, 0);
     CHECK(!b.empty() && b.front().seq == 71 && b.size() == 50, "and the queue continues at 71");
   }
+
+  // Flash nearly full (a meter offline for days): the oldest readings are thinned to one per 15 minutes, events stay, the newest
+  // readings are untouched, and only when nothing is left to thin the oldest are deleted.
+  {
+    outbox::clear();
+    g_fsTotal = 3145728;                       // a 3 MB pretend flash (about 55 segments of 50 readings of 1 KB)
+    auto itemTs = [](int seq, uint32_t ts) { return String("{\"ts\":") + (int)ts + ",\"tv\":1,\"pad\":\"" + std::string(1000, 'x').c_str() + "\"}"; };
+    const uint32_t T0 = 1700000000;
+    auto drain = [&](std::vector<uint32_t> &seqs) {   // everything that is waiting, oldest first (acknowledges it)
+      std::vector<outbox::Item> bb;
+      int guard = 0;
+      while (outbox::count() && guard++ < 5000) {
+        outbox::nextBatch(bb, 50, 0);
+        if (bb.empty()) break;
+        for (auto &x : bb) seqs.push_back(x.seq);
+        outbox::ackUpTo(bb.back().seq);
+      }
+    };
+    outbox::setLowMem(true);                   // everything straight to flash
+    for (int i = 1; i <= 4000; i++) {          // 33 hours of readings every 30 s, ~4 MB into a 3 MB flash
+      outbox::push(i == 40 ? outbox::EVT : outbox::TEL, i, itemTs(i, T0 + i * 30));
+      outbox::maintain();                      // (the network task does this every loop)
+    }
+    outbox::setLowMem(false);
+    size_t freeNow = g_fsTotal - LittleFS.usedBytes();
+    std::vector<uint32_t> seqs;
+    drain(seqs);
+    bool inorder = true;
+    for (size_t i = 1; i < seqs.size(); i++) inorder &= seqs[i] > seqs[i - 1];
+    size_t recentRun = 0;                      // how many of the newest seqs are there without a gap
+    for (size_t i = seqs.size(); i-- > 1 && seqs[i] == seqs[i - 1] + 1;) recentRun++;
+    size_t oldKept = 0;
+    for (uint32_t q : seqs) if (q <= 1000) oldKept++;
+    bool hasEvent = false;
+    for (uint32_t q : seqs) hasEvent |= q == 40;
+    printf("      %zu readings left of 4000, newest run without a gap %zu, %zu of the first 1000 kept, first kept seq %u, free %zu B\n",
+           seqs.size(), recentRun + 1, oldKept, seqs.empty() ? 0 : seqs.front(), freeNow);
+    CHECK(inorder && seqs.back() == 4000, "thinned buffer: still in order, the newest reading is there");
+    CHECK(recentRun + 1 >= 300, "the newest readings are all kept (no gaps)");
+    CHECK(oldKept >= 15 && oldKept <= 60 && seqs.front() <= 40, "the oldest hours are thinned to about one reading per 15 minutes, not deleted");
+    CHECK(hasEvent, "an event in the thinned part stays");
+    CHECK(freeNow > 100000, "the flash is not full");
+
+    // much longer: thinning is not enough, the oldest are deleted, the newest stay
+    outbox::clear();
+    outbox::setLowMem(true);
+    for (int i = 1; i <= 30000; i++) {         // 10 days
+      outbox::push(outbox::TEL, i, itemTs(i, T0 + i * 30));
+      outbox::maintain();
+    }
+    outbox::setLowMem(false);
+    seqs.clear();
+    drain(seqs);
+    inorder = true;
+    for (size_t i = 1; i < seqs.size(); i++) inorder &= seqs[i] > seqs[i - 1];
+    recentRun = 0;
+    for (size_t i = seqs.size(); i-- > 1 && seqs[i] == seqs[i - 1] + 1;) recentRun++;
+    printf("      %zu readings left of 30000, newest run %zu, first kept seq %u\n", seqs.size(), recentRun + 1, seqs.empty() ? 0 : seqs.front());
+    CHECK(inorder && !seqs.empty() && seqs.back() == 30000 && recentRun + 1 >= 300, "10 days: the newest data is complete, in order");
+    CHECK(seqs.front() > 10000 && seqs.size() < 3000, "10 days: the very oldest is gone, the rest still fits the flash");
+    g_fsTotal = (size_t)1 << 30;
+    outbox::clear();
+
+    // a thinning that was cut short leaves .tmp files: the next start removes them
+    LittleFS.begin();
+    { File t = LittleFS.open("/ob/t0.tmp", "w"); t.print("junk"); t.close(); }
+    CHECK(outbox::begin() && !LittleFS.exists("/ob/t0.tmp"), "after a restart a leftover .tmp file of a cut-short thinning is removed");
+  }
   printf(fails ? "OUTBOX TEST FAILED\n" : "OUTBOX TEST PASSED\n");
   return fails ? 1 : 0;
 }
