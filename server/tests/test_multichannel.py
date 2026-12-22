@@ -495,3 +495,29 @@ def test_reversed_clamp_thresholds(app, admin, mc):
                                           "ch": [{"i": 1, "v": 230, "a": 2.8, "w": w}]}]})
         flag = ((d.last_state or {}).get("clamp_rev") or {}).get("1") or {}
         assert flag.get("flag") and flag["since"] == t + 60
+
+
+def test_drdy_option_greyed_out_without_a_signal(app, admin, mc):
+    d = db.session.get(Device, mc)   # (the fixture's app context is the one the requests use too)
+    assert devconfig.drdy_info(d)["usable"] is True              # older firmware / not reported yet: allowed
+    ingest.handle(FakeConn(), d, {"t": "state", "relay": [], "drdy_live": True})
+    assert d.last_state["drdy_live"] is True and devconfig.drdy_info(d)["usable"]
+    ingest.handle(FakeConn(), d, {"t": "state", "relay": [], "drdy_live": False})
+    assert d.last_state["drdy_live"] is False
+    info = devconfig.drdy_info(d)
+    assert info["usable"] is False and "DRDY" in info["why"]
+    cfg, errors = devconfig.parse_form(_form(drdy="on", report_s_drdy="15", read_s="5"), d)   # forced on: refused, Normal mode
+    assert not errors and cfg["drdy"] is False
+    db.session.commit()
+    page = admin.get(f"/meters/{mc}/configure").get_data(as_text=True)
+    assert "DRDY is not available" in page and "disabled" in page.split('id="dm_drdy"', 1)[1].split(">", 1)[0]
+    d.cfg = {**(d.cfg or {}), "drdy": True}                       # a meter already in DRDY mode keeps the option (to switch back)
+    db.session.commit()
+    info = devconfig.drdy_info(d)
+    assert info["usable"] is True and info["live"] is False
+    page = admin.get(f"/meters/{mc}/configure").get_data(as_text=True)
+    assert "no DRDY signal arrives" in page and "disabled" not in page.split('id="dm_drdy"', 1)[1].split(">", 1)[0]
+    d.cfg = {**(d.cfg or {}), "drdy": False}                      # no DRDY pin at all (config.h): greyed out too
+    d.caps = {**d.caps, "drdy": False}
+    db.session.commit()
+    assert devconfig.drdy_info(d)["usable"] is False and "no DRDY pin" in devconfig.drdy_info(d)["why"]

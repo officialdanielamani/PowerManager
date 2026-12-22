@@ -201,15 +201,18 @@
           <span class="input-group-text">/ kWh</span></div>
         <div class="form-text">Cost of each session and of the history range. Locked in when a session starts (changing it does not change past or running sessions). Empty = no cost shown.</div></div>
       <div class="mb-3"><label class="form-label">Data</label>
-        {% set has_drdy = d.is_mc and (d.caps or {}).get('drdy', true) %}
-        {% set dmode = 'drdy' if (val('drdy', 'on' if cfg.get('drdy') else 'off') == 'on' and has_drdy) else 'normal' %}
+        {% set has_drdy = d.is_mc %}
+        {% set dmode = 'drdy' if (val('drdy', 'on' if cfg.get('drdy') else 'off') == 'on' and drdy.usable) else 'normal' %}
         {% if has_drdy %}
         <div class="btn-group btn-group-sm mb-2" role="group" aria-label="Data mode">
           <input type="radio" class="btn-check" name="drdy" id="dm_normal" value="off" {{ 'checked' if dmode == 'normal' }}>
           <label class="btn btn-outline-primary" for="dm_normal">Normal mode</label>
-          <input type="radio" class="btn-check" name="drdy" id="dm_drdy" value="on" {{ 'checked' if dmode == 'drdy' }}>
-          <label class="btn btn-outline-primary" for="dm_drdy">DRDY</label>
+          <input type="radio" class="btn-check" name="drdy" id="dm_drdy" value="on" {{ 'checked' if dmode == 'drdy' }} {{ 'disabled' if not drdy.usable }}>
+          <label class="btn btn-outline-primary" for="dm_drdy" {% if not drdy.usable %}title="{{ drdy.why }}"{% endif %}>DRDY</label>
         </div>
+        {% if not drdy.usable %}<div class="form-text text-warning mb-2"><i class="bi bi-exclamation-triangle me-1"></i>DRDY is not available: {{ drdy.why }}</div>
+        {% elif drdy.live is sameas false %}<div class="form-text text-warning mb-2"><i class="bi bi-exclamation-triangle me-1"></i>DRDY is on but no DRDY signal arrives: {{ drdy.why }} The meter reads once a second meanwhile. Choose Normal mode if the wire is not fitted.</div>
+        {% endif %}
         {% endif %}
         <div data-dm="normal">
           <div class="d-flex align-items-center flex-wrap gap-2">
@@ -222,7 +225,7 @@
             Limits are checked on the meter every second regardless; events (trip, tamper, …) are sent right away.
             Offline the meter keeps ~500 readings, so shorter read intervals mean a shorter offline buffer (10 s ≈ 80 min).</div>
         </div>
-        {% if has_drdy %}
+        {% if has_drdy and drdy.usable %}
         <div data-dm="drdy">
           <div class="d-flex align-items-center flex-wrap gap-2">
             <span>Send every</span>

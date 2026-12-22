@@ -709,7 +709,7 @@ HANDLERS = {
 
 def _apply_state(device, state):
     keys = ("relay", "tripped", "tamper", "ups", "ac", "sess", "volt_out", "sensor_err", "mode", "sessions", "no_sensor", "aux",
-            "temp_high", "bat", "board_lost")
+            "temp_high", "bat", "board_lost", "drdy_live")
     clean = {k: state[k] for k in keys if k in state}
     for key in ("sess", "sessions"):   # kWh values that are not credible are shown as 0 (see _kwh)
         blocks = clean.get(key)

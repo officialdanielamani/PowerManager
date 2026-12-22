@@ -296,11 +296,27 @@ def _parse_sess(form, sfx, errors, label):
     return out
 
 
+def drdy_info(device):
+    """Can the DRDY data mode be chosen on this meter? Returns {"usable": bool, "why": text, "live": True | False | None}.
+    No DRDY pin in config.h (caps) = no; a meter that reports "drdy_live" false (no signal arriving on the pin: wire missing or
+    not connected) = no, because every window would wait for a signal that never comes. Unknown (older firmware, never reported)
+    stays usable. A meter that is already in DRDY mode keeps the option so it can be switched back."""
+    caps = device.caps or {}
+    live = (device.last_state or {}).get("drdy_live")
+    now_on = bool((device.cfg or {}).get("drdy"))
+    if not caps.get("drdy", True):
+        return {"usable": now_on, "live": None, "why": "This meter has no DRDY pin (PIN_DRDY is -1 in its config.h)."}
+    if live is False:
+        return {"usable": now_on, "live": False,
+                "why": "No DRDY signal arrives from the rbAmp: the DRDY wire is missing or not connected (config.h PIN_DRDY)."}
+    return {"usable": True, "live": live, "why": ""}
+
+
 def _parse_mc(form, device, cfg, errors):
     """Multi-channel fields: mode, DRDY, shared total limit, per-channel names / limits / sessions."""
     mode = form.get("mode", "shared")
     cfg["mode"] = mode if mode in MC_MODES else "shared"
-    cfg["drdy"] = form.get("drdy") == "on" and bool((device.caps or {}).get("drdy", True))
+    cfg["drdy"] = form.get("drdy") == "on" and drdy_info(device)["usable"]
     cfg["kwh_max"] = _num(form, "kwh_max", float, 0, 100000, "Max kWh (all channels)", errors, 0.0)
     a = form.get("kwh_action", DEFAULT_KWH_ACTION)
     cfg["kwh_action"] = a if a in KWH_ACTIONS else DEFAULT_KWH_ACTION
@@ -332,7 +348,7 @@ def parse_form(form, device):
     """Return (cfg, errors) from the Configure form."""
     errors = []
     cfg = default_for(device)
-    drdy = device.is_mc and form.get("drdy") == "on" and bool((device.caps or {}).get("drdy", True))
+    drdy = device.is_mc and form.get("drdy") == "on" and drdy_info(device)["usable"]
     if drdy:
         # DRDY data mode: every measurement window is recorded (no read interval); send every 1-90 s.
         cfg["report_s"] = _num(form, "report_s_drdy", int, 1, DRDY_SEND_MAX, "Send every (s)", errors, DRDY_SEND_DEFAULT)

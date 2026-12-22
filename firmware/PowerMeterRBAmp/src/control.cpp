@@ -29,6 +29,8 @@ static std::atomic<bool> sendReq_{false};  // time to send (report_s passed, eve
 static uint32_t lastSendReqMs_ = 0, lastReportMs_ = 0;
 static bool offlineEventSent_ = false;
 static SemaphoreHandle_t drdySem_ = nullptr;
+static volatile uint32_t drdyEdges_ = 0;  // falling edges seen on PIN_DRDY since the start
+static bool drdyLive_ = false;            // a DRDY signal is arriving (a wired rbAmp gives 5-10 edges a second): sent in the state, the server greys out the DRDY option without it
 static uint32_t relaySwitches_ = 0;
 
 static void bump() { stateVer_++; }
@@ -661,6 +663,9 @@ void stateJson(JsonObject o) {
   if (ups::enabled()) o["ups"] = g.ups;
   o["ac"] = g.ac;
   if (g.disabled) o["disabled"] = true;
+#if PIN_DRDY >= 0
+  o["drdy_live"] = drdyLive_;
+#endif
   if (battery::enabled() && !isnan(batPct_)) o["bat"] = (int)batPct_;
   if (g.voltOut) o["volt_out"] = true;
   if (g.boardLost) o["board_lost"] = g.boardLost;
@@ -881,6 +886,7 @@ static void pushFrames() {
 // ------------------------------------------------------------------ sensor
 
 static void IRAM_ATTR onDrdy() {
+  drdyEdges_ = drdyEdges_ + 1;
   BaseType_t woken = pdFALSE;
   if (drdySem_) xSemaphoreGiveFromISR(drdySem_, &woken);
   if (woken) portYIELD_FROM_ISR();
@@ -1617,6 +1623,22 @@ void task(void *) {
       vTaskDelayUntil(&last, pdMS_TO_TICKS(CONTROL_TICK_MS));
     }
     uint32_t now = millis();
+#if PIN_DRDY >= 0
+    {  // is anything driving DRDY? (an unconnected pin only has the pull-up, at most some noise)
+      static uint32_t rateAt = 0, rateEdges = 0;
+      if (msSince(now, rateAt) >= 2000) {
+        uint32_t e = drdyEdges_;
+        bool live = (uint32_t)(e - rateEdges) >= 6;  // 3 edges a second or more
+        rateAt = now;
+        rateEdges = e;
+        if (live != drdyLive_) {
+          StateLock l;
+          drdyLive_ = live;
+          bump();
+        }
+      }
+    }
+#endif
     if (!rbamp::present() && msSince(now, lastProbeMs) >= 5000) {
       lastProbeMs = now;
       sys::crumb(sys::CR_CONTROL, "sensor probe");
