@@ -17,6 +17,8 @@ enum { CR_BOOT = 0, CR_MAIN, CR_NET, CR_WEB, CR_CONTROL, CR_LED, CR_COUNT };
 void crumb(uint8_t slot, const char *where);
 void bootCheck();          // first thing in setup(): reset reason + report of the previous crash
 void bootDone();           // end of setup()
+uint32_t uptimeS();        // seconds since boot (does not start again at 0 after 49.7 days like millis() / 1000)
+bool prevUp(uint32_t &s);  // how long the run before this boot lasted (false = unknown, e.g. after a power-on)
 void tick();               // from loop(): uptime / heap for the crash report, clears the crash streak
 const char *resetReason(); // of this boot ("restart", "Firmware update (user time)", "Get reboot server (user time)", "CRASH ...")
 // "Last reset" of Get Meter Info: an error (crash, watchdog, brownout) stays there across normal restarts until a new error

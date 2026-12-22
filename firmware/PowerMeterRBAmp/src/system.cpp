@@ -7,6 +7,7 @@
 #include <esp_attr.h>
 #include <esp_idf_version.h>
 #include <esp_system.h>
+#include <esp_timer.h>
 #include <Preferences.h>
 
 #include "app_state.h"
@@ -14,6 +15,18 @@
 #include "storage.h"
 
 namespace sys {
+
+// Seconds since boot from the 64-bit timer: millis() / 1000 starts again at 0 after 49.7 days.
+uint32_t uptimeS() { return (uint32_t)(esp_timer_get_time() / 1000000LL); }
+
+// "45 s", "12 min 5 s", "6 h 12 min (22320 s)", "3 d 3 h 52 min (273120 s)" for the Last reset text
+static void fmtUp(uint32_t s, char *b, size_t n) {
+  unsigned long d = s / 86400, h = s % 86400 / 3600, m = s % 3600 / 60, sec = s % 60;
+  if (d) snprintf(b, n, "%lu d %lu h %lu min (%lu s)", d, h, m, (unsigned long)s);
+  else if (h) snprintf(b, n, "%lu h %lu min (%lu s)", h, m, (unsigned long)s);
+  else if (m) snprintf(b, n, "%lu min %lu s", m, sec);
+  else snprintf(b, n, "%lu s", sec);
+}
 
 static volatile uint32_t beats[HB_COUNT];
 static const uint32_t HB_LIMIT_MS[HB_COUNT] = {180000, 60000};  // net may block on TLS/HTTP
@@ -94,10 +107,12 @@ void checkHeartbeats() {
     stuckMs = (int32_t)(millis() - b);
     if (stuckMs <= (int32_t)HB_LIMIT_MS[i]) continue;
     Serial.printf("[system] task %d stuck for %ld ms, restarting\n", i, (long)stuckMs);
+    char upTxt[48];
+    fmtUp(uptimeS(), upTxt, sizeof(upTxt));
     {  // a restart the meter chose itself because of a problem: it stays in "Last reset" like a crash (the reset reason alone is just "restart")
       Preferences p;
       if (p.begin("rst", false)) {
-        p.putString("err", String("LR:") + (unsigned long)store::bootCount() + " Soft watchdog: task " + (i == HB_NET ? "net" : "web") + " stuck for " + String((long)(stuckMs / 1000)) + " s, the meter restarted itself");
+        p.putString("err", String("LR:") + (unsigned long)store::bootCount() + " Soft watchdog: task " + (i == HB_NET ? "net" : "web") + " stuck for " + String((long)(stuckMs / 1000)) + " s, the meter restarted itself [up " + upTxt + "]");
         p.end();
       }
     }
@@ -123,6 +138,12 @@ static String stickyErr;   // an error of an earlier (or this) boot, kept until 
 static String bootNote;    // this boot was asked by the server: "Firmware update (admin 2026-12-21 14:02)"
 static String clearedTxt;  // after clear_reset, until the next boot
 static bool crashedNow = false;
+static bool prevUpKnown = false;  // the uptime of the run before this boot (RTC memory; lost after a power-on)
+static uint32_t prevUpS = 0;
+bool prevUp(uint32_t &s) {
+  s = prevUpS;
+  return prevUpKnown;
+}
 static char crashTxt[200] = "";  // where the previous run crashed (shown on the meter info page)
 const char *crashText() { return crashTxt; }
 static const char *SLOT_NAMES[CR_COUNT] = {"boot step", "loop", "net", "web", "control", "led"};
@@ -173,7 +194,10 @@ void bootCheck() {
   bool crashed = reason == ESP_RST_PANIC || reason == ESP_RST_INT_WDT || reason == ESP_RST_TASK_WDT ||
                  reason == ESP_RST_WDT || reason == ESP_RST_BROWNOUT;
   bool valid = crash.magic == CRASH_MAGIC && reason != ESP_RST_POWERON;
+  prevUpKnown = valid;
+  prevUpS = valid ? crash.upS : 0;
   Serial.printf("[boot] reset reason: %s\n", resetReason());
+  if (valid) Serial.printf("[boot] the previous run lasted %lu s\n", (unsigned long)prevUpS);
   if (valid && crashed) {
     Serial.println("[crash] ===== the previous run crashed =====");
     Serial.printf("[crash] after %lu s of uptime, lowest free heap %lu B\n", (unsigned long)crash.upS,
@@ -184,7 +208,9 @@ void bootCheck() {
     }
     Serial.println("[crash] (send these lines with the crash log)");
     crash.streak = crash.upS < 120 ? crash.streak + 1 : 1;
-    int n = snprintf(crashTxt, sizeof(crashTxt), "up %lu s, heap min %lu B", (unsigned long)crash.upS, (unsigned long)crash.minHeap);
+    char upTxt[48];
+    fmtUp(crash.upS, upTxt, sizeof(upTxt));
+    int n = snprintf(crashTxt, sizeof(crashTxt), "up %s, heap min %lu B", upTxt, (unsigned long)crash.minHeap);
     for (int i = 0; i < CR_COUNT && n > 0 && n < (int)sizeof(crashTxt); i++)
       if (crash.where[i][0]) n += snprintf(crashTxt + n, sizeof(crashTxt) - n, "; %s: %s", SLOT_NAMES[i], crash.where[i]);
   } else {
@@ -241,7 +267,7 @@ void tick() {
   uint32_t now = millis();
   if (msSince(now, last) < 1000) return;
   last = now;
-  crash.upS = now / 1000;
+  crash.upS = uptimeS();
   crash.minHeap = ESP.getMinFreeHeap();
   if (crash.upS >= 120 && crash.streak) crash.streak = 0;  // stable run: next boot is normal
 }

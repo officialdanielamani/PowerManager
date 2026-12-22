@@ -268,6 +268,23 @@ def test_command_notes_who_and_when(app, meter):
         assert restarts.cause(d, {"reset": "CRASH", "boot_reset": "Firmware update (admin 2026-12-21 14:02)", "uptime": 5}, 1000) == "Asked by the server: Firmware update (admin 2026-12-21 14:02)"
 
 
+def test_info_keeps_this_boot_kept_error_and_previous_run(app, meter):
+    """The meter's boot_reset / reset_kept / prev_up must not be dropped on the way in: the page shows "This boot" and how long the
+    previous run lasted, and the restart cause is decided from this boot's reason, not from an error that is kept from earlier."""
+    from app.services import ingest, restarts
+    d, sent = meter
+    with app.app_context():
+        d = db.session.get(Device, d.id)
+        ingest.h_info(None, d, {"uptime": 40, "reset": "LR:7 CRASH (task watchdog) [up 6 h 12 min (22320 s), heap min 90000 B]", "reset_kept": True,
+                                "boot_reset": "Firmware update (admin 2026-12-21 14:02)", "prev_up": 22320})
+        info = d.last_info
+        assert info["boot_reset"].startswith("Firmware update") and info["reset_kept"] is True and info["prev_up"] == 22320
+        assert restarts.cause(d, info, 1000) == "Asked by the server: Firmware update (admin 2026-12-21 14:02)"
+        row = infolog.record(d, "manual", True)
+        db.session.commit()
+        assert row.info["prev_up"] == 22320
+
+
 def test_stale_reboot_hardware_profile_is_not_sent_after_days(app, meter):
     """A hardware profile that restarts the meter waited offline for days: it is cancelled when the meter is back, a fresh one is sent."""
     from app.models import Command

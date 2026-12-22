@@ -315,7 +315,7 @@ static void hState() {
   d["time_src"] = timekeep::sourceName();
   int64_t rtc = timekeep::rtcNow();
   if (rtc >= 0) d["rtc"] = (uint32_t)rtc;  // DS3231 fitted: its own time (0 = not readable)
-  d["uptime"] = millis() / 1000;
+  d["uptime"] = sys::uptimeS();
   d["ip"] = net::ipAddress();
   d["rssi"] = net::rssi();
   d["ssid"] = store::wifiSsid();

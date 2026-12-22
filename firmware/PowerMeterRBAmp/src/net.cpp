@@ -707,7 +707,7 @@ static void sendHello() {
   ota::stateJson(doc["ota"].to<JsonObject>());
   doc["proto"] = PROTO_VERSION;
   doc["boot"] = store::bootCount();
-  doc["up"] = millis() / 1000;
+  doc["up"] = sys::uptimeS();
   doc["tv"] = timekeep::valid() ? 1 : 0;
   doc["ts"] = timekeep::now();
   {
@@ -863,7 +863,11 @@ static void sendInfo() {
     }
   }
   ota::webJson(doc["ota"].to<JsonObject>());  // phase / failure reason of a firmware update, readable while the event queue is stuck
-  doc["uptime"] = millis() / 1000;
+  doc["uptime"] = sys::uptimeS();
+  {
+    uint32_t pu;
+    if (sys::prevUp(pu)) doc["prev_up"] = pu;  // how long the run before this boot lasted
+  }
   doc["boot"] = store::bootCount();
   doc["outbox"] = outbox::count();
   doc["time_src"] = timekeep::sourceName();

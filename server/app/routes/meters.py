@@ -668,7 +668,7 @@ def infolog_delete(pk):
 
 
 CSV_INFO = [("fw", "Firmware"), ("hw", "Hardware"), ("link", "Connection"), ("ssid", "Wi-Fi"), ("rssi", "Signal dBm"), ("ip", "IP"), ("heap", "Free heap B"),
-            ("heap_min", "Lowest heap B"), ("uptime", "Uptime s"), ("reset", "Last reset"), ("restart_cause", "Restart cause"), ("boot", "Boot count"), ("outbox", "Waiting to send"),
+            ("heap_min", "Lowest heap B"), ("uptime", "Uptime s"), ("prev_up", "Previous run s"), ("reset", "Last reset"), ("restart_cause", "Restart cause"), ("boot", "Boot count"), ("outbox", "Waiting to send"),
             ("stack", "Memory"), ("flash", "Flash"), ("nvs", "NVS"), ("time_src", "Time source")]
 
 

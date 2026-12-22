@@ -123,7 +123,7 @@ Each task writes a short "breadcrumb" (what it is doing now) into RTC memory, wh
 
 **Safe mode:** after 3 crashes in a row, each within 2 minutes of boot, the meter starts without the ESP-NOW mesh and without the DS3231, so it keeps measuring, enforcing limits and reporting. The banner shows `SAFE MODE`. A run that stays up for 2 minutes clears the count, so the next reboot is normal again.
 
-"Get meter info" on the server shows **Last reset** (power on / restart / CRASH … / brownout, plus SAFE MODE).
+"Get meter info" on the server shows **Last reset** (power on / restart / CRASH … / brownout, plus SAFE MODE). An error entry ends with the uptime of the failed run (`[up 6 h 12 min (22320 s), heap min …]`; the soft watchdog adds `[up …]` too); `prev_up` (seconds) says how long the run before this boot lasted for any restart (RTC memory: unknown after a power-on). Uptime values come from `sys::uptimeS()` (64-bit timer), never `millis() / 1000` (wraps after 49.7 days).
 
 ## 8. Offline buffer
 

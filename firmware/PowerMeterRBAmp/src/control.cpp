@@ -50,7 +50,7 @@ static void stampTime(JsonDocument &doc) {
     if (g.cfg.read_ms % 1000) doc["ms"] = (uint16_t)(tv.tv_usec / 1000);  // sub-second readings (DRDY)
     doc["tv"] = 1;
   } else {
-    doc["ts"] = millis() / 1000;  // uptime; server converts using hello.up
+    doc["ts"] = sys::uptimeS();  // uptime; server converts using hello.up
     doc["tv"] = 0;
     doc["boot"] = store::bootCount();
   }
