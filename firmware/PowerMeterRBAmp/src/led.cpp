@@ -113,7 +113,7 @@ void task(void *) {
       }
       if (disabled) show(RED, 20);                               // disabled by the server: very dim red
       else if (tripped) show(RED);                               // 3. over-current trip
-      else if (st != SESS_ACTIVE) show(blink(t, 1000) ? YELLOW : OFF);  // 4. quota / ended
+      else if (st != SESS_ACTIVE) show(blink(t, 1000) ? YELLOW : (net != NET_ONLINE ? RED : OFF));  // 4. quota / ended (yellow + red alternating = also not online)
       else if (tamper) show(blink(t, 1000) ? PURPLE : OFF);      // 5. panel open
       else if (!ac || voltOut) show((t % 3000) < 300 ? ORANGE : OFF);  // 6. AC lost / voltage out of range
       else if (net == NET_SETUP_AP || (apOnly && net == NET_WIFI_CONNECTING)) show(BLUE, breathe(t, 3000));  // 7

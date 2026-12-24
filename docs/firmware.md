@@ -149,7 +149,7 @@ Only the highest-priority active state is shown. One-shot patterns (marked ⚡) 
 | – | Disabled by the server | Very dim red, steady |
 | 2 | Boot / self-test | Short R → G → B sweep (once at power-on) |
 | 3 | Over-current tripped (latched) | **Red solid** (relay OFF) |
-| 4 | Quota exceeded / session expired | **Yellow blink** 1 Hz until renewed |
+| 4 | Quota exceeded / session expired | **Yellow blink** 1 Hz until renewed; **yellow / red alternating** when the meter is also not online (this state hides the offline red blink, priority 10) |
 | 5 | Panel open (tamper) | Purple blink 1 Hz |
 | 6 | AC lost (no voltage), PZEM not answering, **or voltage out of the operating range** | Orange short flash every 3 s |
 | 7 | Setup / AP mode (first boot or Wi-Fi fallback) | Blue slow breathe |
