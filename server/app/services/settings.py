@@ -125,6 +125,17 @@ def local_to_epoch(text):
     return int(dt.replace(tzinfo=tz()).timestamp())
 
 
+def parse_hhmm(raw):
+    """'8:5' / '08:05' -> '08:05', None when it is not a time of day."""
+    try:
+        h, m = str(raw or "").strip().split(":")[:2]
+        if 0 <= int(h) <= 23 and 0 <= int(m) <= 59:
+            return f"{int(h):02d}:{int(m):02d}"
+    except ValueError:
+        pass
+    return None
+
+
 def local_hhmm_to_utc_minute(hhmm):
     """Daily reset time in the display zone -> UTC minute-of-day, using today's offset."""
     h, m = (int(x) for x in hhmm.split(":"))

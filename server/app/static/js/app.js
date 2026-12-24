@@ -8,6 +8,14 @@ var PM = (function () {
     });
   }
 
+  function dur(sec) {   // "2 d 3 h 5 min", "3 h 5 min 9 sec", "5 min 9 sec"
+    sec = Math.max(0, Math.floor(sec));
+    var d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60;
+    if (d) return d + ' d ' + h + ' h ' + m + ' min';
+    if (h) return h + ' h ' + m + ' min ' + s + ' sec';
+    return m + ' min ' + s + ' sec';
+  }
+
   function post(url, body) {
     return fetch(url, {
       method: 'POST', credentials: 'same-origin',
@@ -266,13 +274,6 @@ var PM = (function () {
   }
 
   // ------------------------------------------------------------ session time helpers
-  function dur(sec) {
-    sec = Math.max(0, Math.floor(sec));
-    var d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60;
-    if (d) return d + ' d ' + h + ' h ' + m + ' min';
-    if (h) return h + ' h ' + m + ' min ' + s + ' sec';
-    return m + ' min ' + s + ' sec';
-  }
   // {pct, text, cls}: how much of the session time is used, and what is left
   function sessionTime(m, now) {
     if (m.sess_mode === 'none') return null;
@@ -536,13 +537,6 @@ var PM = (function () {
     }
     // ---- session timer (ticks every second between live updates)
     var lastLive = opt.initial, clockOffset = 0;
-    function dur(sec) {
-      sec = Math.max(0, Math.floor(sec));
-      var d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60;
-      if (d) return d + ' d ' + h + ' h ' + m + ' min';
-      if (h) return h + ' h ' + m + ' min ' + s + ' sec';
-      return m + ' min ' + s + ' sec';
-    }
     function tick() {
       var m = lastLive, now = Date.now() / 1000 + clockOffset;
       var ended = !!m.sess_ended;  // with "power off, end at time limit" a quota session keeps running
@@ -800,7 +794,7 @@ var PM = (function () {
   };
   document.addEventListener('DOMContentLoaded', function () { webNotify.start(); if (webNotify.enabled()) webNotify.check(); });
 
-  return {post: post, poll: poll, toast: toast, esc: esc, bindActions: bindActions, updateMeterCard: updateMeterCard, meterInfo: meterInfo,
+  return {post: post, poll: poll, toast: toast, esc: esc, dur: dur, bindActions: bindActions, updateMeterCard: updateMeterCard, meterInfo: meterInfo,
           dashboard: dashboard, sessionTime: sessionTime, dur: dur, webNotify: webNotify};
 })();
 

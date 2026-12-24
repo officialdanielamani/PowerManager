@@ -100,14 +100,6 @@ def fit(items, n):
     return [norm(a) for a in (list(items or []) + [None] * n)[:n]]
 
 
-def _hhmm(raw):
-    try:
-        h, m = str(raw or "").strip().split(":")[:2]
-        h, m = int(h), int(m)
-        return f"{h:02d}:{m:02d}" if 0 <= h <= 23 and 0 <= m <= 59 else None
-    except ValueError:
-        return None
-
 
 def _minutes(hhmm):
     h, m = hhmm.split(":")
@@ -128,7 +120,7 @@ def parse_sched(form, pref, j, errors, label):
     for k in range(SCHED_MAX):
         if form.get(f"{pref}_s{k}_use_{j}") != "on":
             continue
-        start, end = _hhmm(form.get(f"{pref}_s{k}_start_{j}")), _hhmm(form.get(f"{pref}_s{k}_end_{j}"))
+        start, end = settings.parse_hhmm(form.get(f"{pref}_s{k}_start_{j}")), settings.parse_hhmm(form.get(f"{pref}_s{k}_end_{j}"))
         if not start or not end:
             errors.append(f"{label} schedule {k + 1}: enter a start and an end time")
             continue
@@ -154,7 +146,7 @@ def sched_doc(rows):
     """Schedule rows as the meter wants them (minutes of the local day, week day bits / [year, month, day])."""
     out = []
     for s in (rows or [])[:SCHED_MAX]:
-        if not (_hhmm(s.get("start")) and _hhmm(s.get("end"))):
+        if not (settings.parse_hhmm(s.get("start")) and settings.parse_hhmm(s.get("end"))):
             continue
         row = {"on": bool(s.get("on", True)), "start": _minutes(s["start"]), "end": _minutes(s["end"])}
         d = _date(s.get("date"))

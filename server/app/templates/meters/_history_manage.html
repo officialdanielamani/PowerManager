@@ -74,7 +74,7 @@
   var url = "{{ url_for('meters.history_repair', pk=d.id) }}", isAdmin = true;
   var inA = document.getElementById('repAmax'), inW = document.getElementById('repWmax'), inV = document.getElementById('repVmax');
   function num(el) { return el.value === '' ? 0 : +el.value; }   // 0 / empty = that check is off
-  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]; }); }
+  var esc = PM.esc;
   function fill(l) { inA.value = l.a_max == null ? '' : l.a_max; inW.value = l.w_max == null ? '' : l.w_max; inV.value = l.v_max == null ? '' : l.v_max; }
   function suggest() { PM.post(url, {mode: 'suggest', ch: +document.getElementById('repCh').value}).then(function (r) { if (r.ok) fill(r.limits); }); }
   function body(mode) {

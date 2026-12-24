@@ -2,7 +2,7 @@
    Options (range, series, channels, colours, hidden cards / table columns) can be saved in this browser: localStorage "pm-hist-<meter>". */
 PM.historyCard = function (opt, taredFn) {
   var SRC_NAME = {raw: 'all readings', h: 'hourly summary', d: 'daily summary'};   // which stored data the graph uses (not the Raw / Tared view)
-  var esc = PM.esc, toast = PM.toast;
+  var esc = PM.esc, dur = PM.dur, toast = PM.toast;
   function fmt(v, d) { return v == null ? '–' : Number(v).toFixed(d); }
   function $(id) { return document.getElementById(id); }
   var full = !!opt.full, KEY = 'pm-hist-' + (opt.key || '0');
@@ -186,11 +186,6 @@ PM.historyCard = function (opt, taredFn) {
     }
   };
   function resetPick() { pick.a = pick.b = null; if (chart) chart.update('none'); renderPick(); }
-  function dur(sec) {
-    sec = Math.max(0, Math.round(sec));
-    var d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60;
-    return (d ? d + ' d ' : '') + (h || d ? h + ' h ' : '') + (m || h || d ? m + ' min' : '') + (!d && !h && !m ? s + ' s' : (!d && !h && s ? ' ' + s + ' s' : ''));
-  }
   function renderPick() {
     var out = $('pickOut');
     if (!out) return;

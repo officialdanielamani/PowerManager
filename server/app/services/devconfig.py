@@ -88,16 +88,6 @@ WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 WEEKDAY_NAMES = {"mon": "Monday", "tue": "Tuesday", "wed": "Wednesday", "thu": "Thursday", "fri": "Friday", "sat": "Saturday", "sun": "Sunday"}
 
 
-def _hhmm(raw):
-    """'8:5' / '08:05' -> '08:05', None when it is not a time."""
-    try:
-        h, m = str(raw or "").strip().split(":")[:2]
-        if 0 <= int(h) <= 23 and 0 <= int(m) <= 59:
-            return f"{int(h):02d}:{int(m):02d}"
-    except ValueError:
-        pass
-    return None
-
 
 def parse_week(form, sfx, errors, label, needed):
     """Days of the week with their own reset time: checkbox wk_<day><sfx> + time wk_<day>_at<sfx> -> {"mon": "08:00", ...}."""
@@ -105,7 +95,7 @@ def parse_week(form, sfx, errors, label, needed):
     for d in WEEKDAYS:
         if form.get(f"wk_{d}{sfx}") not in ("on", "1", "true", True):
             continue
-        t = _hhmm(form.get(f"wk_{d}_at{sfx}"))
+        t = settings.parse_hhmm(form.get(f"wk_{d}_at{sfx}"))
         if t is None:
             errors.append(f"{label}{WEEKDAY_NAMES[d]}: time must be HH:MM")
             t = "00:00"
@@ -119,7 +109,7 @@ def week_utc_minutes(week):
     """{"mon": "08:00"} in the display time zone -> sorted UTC minutes of the week (Monday 00:00 UTC = 0) for the meter."""
     out = set()
     for i, d in enumerate(WEEKDAYS):
-        t = _hhmm((week or {}).get(d))
+        t = settings.parse_hhmm((week or {}).get(d))
         if t:
             out.add(settings.local_week_to_utc(i, t))
     return sorted(out)
